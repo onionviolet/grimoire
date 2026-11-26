@@ -76,3 +76,6 @@ target/
 # Marker written by `pnpm use-local-vpkmerge` so postinstall does not overwrite
 # a locally built engine. Machine-specific; never committed.
 resources/vpkmerge/.local-build
+
+# Local builds, captures and scratch kept inside the project
+.local/
