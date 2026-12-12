@@ -43,3 +43,7 @@ record.
 - **Two 3D viewers.** In Foundry, the Parts editor's viewer can open beside the
   fork model plate. Not checked in the app.
 - **Not run:** the app itself, a packaged build, CI, and any Source 2 behavior.
+
+## Post-1.35.1 cherry-picks
+
+- 2026-12-12: upstream `9e27b819` (`fix(linux): make the bundled 7za executable so .7z mods install (#607)`, fixing upstream issue 606) taken ahead of the next absorb. The 7zip-bin 5.2.0 tarball ships every 7za as 0644, and electron-builder keeps that mode, so packaged Linux and macOS builds could not spawn the bundled extractor. Only conflict: the `fs`/`path` imports in `extract.ts` (kept the fork's `relative` import).
