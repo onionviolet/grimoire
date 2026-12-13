@@ -1,0 +1,124 @@
+import { mkdtempSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const userData = { dir: '' };
+vi.mock('../utils/paths', () => ({ getUserDataPath: () => userData.dir }));
+vi.mock('./crashAdvisories', () => ({
+    refreshCrashAdvisories: vi.fn(() => Promise.resolve()),
+    getCrashAdvisories: vi.fn(() => []),
+    dismissCrashAdvisory: vi.fn(() => Promise.resolve([])),
+}));
+vi.mock('./foundryCatalog', () => ({
+    foundryBuildDiff: vi.fn(),
+    foundryBuildFingerprintKey: vi.fn(() => Promise.resolve('build-a')),
+}));
+vi.mock('./mods', () => ({ scanModsReadOnly: vi.fn() }));
+vi.mock('./metadata', () => ({ getModMetadata: () => undefined }));
+vi.mock('./deadlock', () => ({ isReservedPriorityVpkPath: (path: string) => path.includes('citadel/grimoire') }));
+vi.mock('./vdataCheck', () => ({
+    checkOutdatedVdata: vi.fn(() => Promise.resolve()),
+    outdatedVdataSnapshot: vi.fn(() => undefined),
+}));
+vi.mock('./vpk', () => ({ parseVpkDirectoryCached: vi.fn(() => []) }));
+
+import { dismissCrashAdvisory, getCrashAdvisories } from './crashAdvisories';
+import { foundryBuildDiff, foundryBuildFingerprintKey } from './foundryCatalog';
+import { scanModsReadOnly } from './mods';
+import { outdatedVdataSnapshot } from './vdataCheck';
+import { parseVpkDirectoryCached } from './vpk';
+import {
+    LAUNCH_PREFLIGHT_REQUIRED,
+    acknowledgeLaunchPreflight,
+    assertLaunchPreflightClear,
+    getLaunchPreflight,
+    resetLaunchPreflightForTests,
+} from './launchPreflight';
+
+const mod = (id: string, enabled = true, path = `/game/citadel/addons/${id}_dir.vpk`) =>
+    ({ id, name: id, fileName: `${id}_dir.vpk`, path, metaKey: `${id}_dir.vpk`, enabled, priority: 1, size: 100, installedAt: '' });
+
+const advisory = (modId: string) => ({ id: `crash-${modId}`, modId, modName: modId, entry: 'panorama/layout/hud.vxml_c',
+    error: 'Failed', crashedAt: 1, gameBuild: '42', attribution: 'recorded' as const, enabled: true });
+
+beforeEach(() => {
+    userData.dir = mkdtempSync(join(tmpdir(), 'launch-preflight-'));
+    resetLaunchPreflightForTests();
+    vi.mocked(getCrashAdvisories).mockReturnValue([]);
+    vi.mocked(foundryBuildFingerprintKey).mockResolvedValue('build-a');
+    vi.mocked(foundryBuildDiff).mockResolvedValue({ fingerprint: 'build-a', baseline: false, changes: [] });
+    vi.mocked(outdatedVdataSnapshot).mockReturnValue(undefined);
+    vi.mocked(parseVpkDirectoryCached).mockReturnValue([]);
+});
+
+afterEach(() => {
+    rmSync(userData.dir, { recursive: true, force: true });
+    vi.clearAllMocks();
+});
+
+describe('launch preflight', () => {
+    it('reports a crash suspect only while its mod is enabled', async () => {
+        vi.mocked(scanModsReadOnly).mockResolvedValue([mod('crashy'), mod('off', false)]);
+        vi.mocked(getCrashAdvisories).mockReturnValue([advisory('crashy'), advisory('off')]);
+        const result = await getLaunchPreflight('/game');
+        expect(result.crashSuspects.map(item => item.modId)).toEqual(['crashy']);
+        await expect(assertLaunchPreflightClear('/game')).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+    });
+
+    it('flags Panorama code the update changed, not images, same-content entries or Locker artifacts', async () => {
+        vi.mocked(scanModsReadOnly).mockResolvedValue([mod('hud'), mod('art'), mod('locker', true, '/game/citadel/grimoire/locker_dir.vpk')]);
+        vi.mocked(foundryBuildDiff).mockResolvedValue({ fingerprint: 'build-a', baseline: false, changes: [
+            { path: 'panorama/layout/hud/hud.vxml_c', kind: 'changed' },
+            { path: 'panorama/scripts/hud/hud.vjs_c', kind: 'changed' },
+            { path: 'panorama/images/hud/icon_png.vtex_c', kind: 'changed' },
+            { path: 'panorama/styles/menu.vcss_c', kind: 'resized-only' },
+        ] });
+        vi.mocked(parseVpkDirectoryCached).mockImplementation(path => path.includes('hud')
+            ? ['panorama/layout/hud/hud.vxml_c', 'panorama/styles/menu.vcss_c']
+            : ['panorama/images/hud/icon_png.vtex_c', 'panorama/layout/hud/hud.vxml_c']);
+        const result = await getLaunchPreflight('/game');
+        // The Locker artifact overrides the same layout but is never reported.
+        expect(result.patchRisks.map(risk => risk.modId)).toEqual(['hud', 'art']);
+        expect(result.patchRisks[0].panoramaPaths).toEqual(['panorama/layout/hud/hud.vxml_c', 'panorama/scripts/hud/hud.vjs_c']);
+    });
+
+    it('stays quiet on the first build Grimoire sees', async () => {
+        vi.mocked(scanModsReadOnly).mockResolvedValue([mod('hud')]);
+        vi.mocked(foundryBuildDiff).mockResolvedValue({ fingerprint: 'build-a', baseline: true, changes: [] });
+        vi.mocked(parseVpkDirectoryCached).mockReturnValue(['panorama/layout/hud/hud.vxml_c']);
+        expect((await getLaunchPreflight('/game')).patchRisks).toEqual([]);
+    });
+
+    it('reports a mod whose vdata lacks current game fields', async () => {
+        vi.mocked(scanModsReadOnly).mockResolvedValue([mod('stats')]);
+        vi.mocked(outdatedVdataSnapshot).mockReturnValue([{ entry: 'scripts/heroes.vdata_c', missing: 3, sample: ['a'] }]);
+        const [risk] = (await getLaunchPreflight('/game')).patchRisks;
+        expect(risk.vdataPaths).toEqual(['scripts/heroes.vdata_c']);
+    });
+
+    it('launch anyway clears only reported findings and lasts until the next build', async () => {
+        vi.mocked(scanModsReadOnly).mockResolvedValue([mod('stats'), mod('crashy')]);
+        vi.mocked(outdatedVdataSnapshot).mockReturnValue([{ entry: 'scripts/heroes.vdata_c', missing: 3, sample: ['a'] }]);
+        vi.mocked(getCrashAdvisories).mockReturnValue([advisory('crashy')]);
+        const first = await getLaunchPreflight('/game');
+
+        await acknowledgeLaunchPreflight('/game', { crashSuspectIds: ['crash-crashy', 'crash-unknown'], patchRiskKeys: [first.patchRisks[0].key, 'forged'] });
+        expect(dismissCrashAdvisory).toHaveBeenCalledTimes(1);
+        expect(dismissCrashAdvisory).toHaveBeenCalledWith('crash-crashy');
+
+        vi.mocked(getCrashAdvisories).mockReturnValue([]);
+        resetLaunchPreflightForTests();
+        expect((await getLaunchPreflight('/game')).patchRisks.map(risk => risk.modId)).toEqual(['crashy']);
+        await expect(assertLaunchPreflightClear('/game')).rejects.toThrow();
+
+        // A new game build asks again.
+        vi.mocked(foundryBuildFingerprintKey).mockResolvedValue('build-b');
+        expect((await getLaunchPreflight('/game')).patchRisks.map(risk => risk.modId)).toEqual(['stats', 'crashy']);
+    });
+
+    it('lets the launch through when nothing is flagged', async () => {
+        vi.mocked(scanModsReadOnly).mockResolvedValue([mod('fine')]);
+        await expect(assertLaunchPreflightClear('/game')).resolves.toBeUndefined();
+    });
+});

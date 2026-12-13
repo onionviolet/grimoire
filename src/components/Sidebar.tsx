@@ -52,6 +52,7 @@ import { DEFAULT_SIDEBAR_HERO, getSidebarHeroImageStyle, getHeroRenderPath, reso
 import { useAppStore } from '../stores/appStore';
 import UpdateModal from './UpdateModal';
 import { CrashLaunchIndicator } from './CrashAdvisories';
+import { confirmModdedLaunch } from '../stores/launchPreflightStore';
 import { useCrashLaunchSuspect } from '../stores/crashAdvisoryStore';
 import Tx from './translation/Tx';
 import { knockOnLogo } from '../lib/loaderToy';
@@ -654,6 +655,8 @@ export default function Sidebar() {
     setLaunchPending('modded');
     setToast(null);
     try {
+      // Review flagged mods before the shuffle touches anything.
+      if (!(await confirmModdedLaunch())) return;
       // Re-roll the shuffled skins (no-op unless "Shuffle on launch" is armed)
       // before the game mounts addons. Skipped when a vanilla stash is pending:
       // launchModded restores that stash first, so a shuffle here would operate

@@ -21,6 +21,7 @@ import { clearTaskbarGameStatus, taskbarGameStatusRevision, updateTaskbarGameSta
 import { scanMods, scanModsReadOnly } from '../services/mods';
 import { CHAT_WHEEL_UNBIND_REQUIRED, mayHaveCustomChatWheelBindings } from '../services/chatWheel';
 import { recordCrashLaunchConfiguration, recordVanillaCrashLaunch } from '../services/crashAdvisories';
+import { acknowledgeLaunchPreflight, assertLaunchPreflightClear, getLaunchPreflight } from '../services/launchPreflight';
 import { auditInstalledSafety } from '../services/modSafetyAudit';
 import { pruneModQuarantine, pruneModSafetyPathCache } from '../services/modSafety';
 import { assertNoModTrial, launchModTrial, resumeModTrial, reviewModTrial } from '../services/modTrial';
@@ -68,7 +69,24 @@ ipcMain.handle('launch-modded', async (): Promise<void> => {
     const path = getActiveDeadlockPath();
     if (!path) throw new Error('No Deadlock path configured');
     await assertNoModTrial(path);
+    // Mod trials and isolation skip this gate: their job is to launch suspects.
+    await assertLaunchPreflightClear(path);
     await launchConfiguredModded(path);
+});
+
+ipcMain.handle('launch-preflight', async () => {
+    const path = getActiveDeadlockPath();
+    if (!path) throw new Error('No Deadlock path configured');
+    return getLaunchPreflight(path);
+});
+
+ipcMain.handle('acknowledge-launch-preflight', async (_event, selection: unknown) => {
+    const path = getActiveDeadlockPath();
+    if (!path) throw new Error('No Deadlock path configured');
+    const value = selection as { crashSuspectIds?: unknown; patchRiskKeys?: unknown } | null;
+    const strings = (list: unknown): string[] => Array.isArray(list)
+        ? list.filter((item): item is string => typeof item === 'string' && item.length <= 128).slice(0, 500) : [];
+    return acknowledgeLaunchPreflight(path, { crashSuspectIds: strings(value?.crashSuspectIds), patchRiskKeys: strings(value?.patchRiskKeys) });
 });
 
 function trialPath(id: string, replaceIds: string[]): string {

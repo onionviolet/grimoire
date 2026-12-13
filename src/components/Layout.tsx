@@ -22,6 +22,7 @@ OneClickSuspiciousFilesData,
 } from '../types/electron';
 import AppUpdateBanner from './AppUpdateBanner';
 import { CrashAdvisoryHost } from './CrashAdvisories';
+import { LaunchPreflightHost } from './launch/LaunchPreflightHost';
 import DiscordPresence from './DiscordPresence';
 import DownloadQueueIndicator from './DownloadQueueIndicator';
 import ForgeInstallModal from './ForgeInstallModal';
@@ -343,6 +344,7 @@ export default function Layout() {
       {/* Headless: drives opt-in Discord Rich Presence from the active route. */}
       <DiscordPresence />
       <CrashAdvisoryHost />
+      <LaunchPreflightHost />
       <LockerViewerHost />
       <Sidebar />
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">

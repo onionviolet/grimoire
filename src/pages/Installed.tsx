@@ -53,6 +53,7 @@ import { useBulkUndoOffer } from '../lib/useBulkUndoOffer';
 import { isChatWheelAddon } from '../lib/chatWheelAddon';
 import { readPref, writePref } from '../lib/uiPrefs';
 import { showToast } from '../stores/toastStore';
+import { confirmModdedLaunch } from '../stores/launchPreflightStore';
 import { useAppStore, type BrowseArtistRef } from '../stores/appStore';
 import { useModUpdatesStore } from '../stores/modUpdatesStore';
 import { useModUpdateCheckStore } from '../stores/modUpdateCheckStore';
@@ -2653,7 +2654,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
         showToast(t('installed.solo.partial', { count: failures }), { tone: 'warning' });
       }
       try {
-        await launchModded();
+        if (await confirmModdedLaunch()) await launchModded();
       } catch (err) {
         showToast(String(err).replace(/^Error:\s*/, ''), { tone: 'error' });
       }

@@ -962,6 +962,14 @@ export async function launchModded(): Promise<void> {
   return window.electronAPI.launchModded();
 }
 
+export function getLaunchPreflight(): Promise<import('../types/launchPreflight').LaunchPreflight> {
+  return window.electronAPI.getLaunchPreflight();
+}
+
+export function acknowledgeLaunchPreflight(selection: { crashSuspectIds: string[]; patchRiskKeys: string[] }): Promise<import('../types/launchPreflight').LaunchPreflight> {
+  return window.electronAPI.acknowledgeLaunchPreflight(selection);
+}
+
 export async function launchVanilla(): Promise<void> {
   return window.electronAPI.launchVanilla();
 }

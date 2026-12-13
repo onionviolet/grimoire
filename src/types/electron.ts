@@ -1467,6 +1467,8 @@ export interface ElectronAPI {
 
     // Launch
     launchModded: () => Promise<void>;
+    getLaunchPreflight: () => Promise<import('./launchPreflight').LaunchPreflight>;
+    acknowledgeLaunchPreflight: (selection: { crashSuspectIds: string[]; patchRiskKeys: string[] }) => Promise<import('./launchPreflight').LaunchPreflight>;
     launchModTrial: (id: string, replaceIds: string[]) => Promise<void>;
     reviewModTrial: (id: string, replaceIds: string[]) => Promise<{ names: string[]; total: number; incomplete: boolean } | null>;
     onModTrialFinished: (callback: (restored: boolean) => void) => () => void;

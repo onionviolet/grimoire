@@ -6240,6 +6240,23 @@
     "viewForMod": "View possible crash cause: {{name}}",
     "launchHint": "Possible crash cause: {{name}}"
   },
+  "launchPreflight": {
+    "crashTitle": "Deadlock will likely crash",
+    "patchTitle": "Some mods may not work with this game update",
+    "crashExplanation_one": "This mod crashed Deadlock on the current game build. Launching it again will likely crash the game, and Steam may then ask you to verify game files.",
+    "crashExplanation_other": "These mods crashed Deadlock on the current game build. Launching them again will likely crash the game, and Steam may then ask you to verify game files.",
+    "patchExplanation_one": "The last game update changed files this mod replaces. Until the mod is updated it may crash Deadlock or break its menus.",
+    "patchExplanation_other": "The last game update changed files these mods replace. Until they are updated they may crash Deadlock or break its menus.",
+    "panoramaReason": "Replaces game menu files (Panorama) that the update changed.",
+    "vdataReason": "Its game data is missing fields the current game expects.",
+    "morePaths_one": "{{count}} more file",
+    "morePaths_other": "{{count}} more files",
+    "verifyNote": "Launch anyway hides these warnings until the next game update or a new crash.",
+    "launchAnyway": "Launch anyway",
+    "disableAndLaunch_one": "Disable it and launch",
+    "disableAndLaunch_other": "Disable {{count}} mods and launch",
+    "disableFailed": "Couldn't disable the flagged mods: {{error}}"
+  },
   "crashHistory": {
     "title": "Deadlock crashes",
     "description": "Crash reports found in your game and Steam folders. Click a report to view it.",

@@ -1,0 +1,100 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { Button, ModalHeader } from '../common/ui';
+import { Modal } from '../common/Modal';
+import { acknowledgeLaunchPreflight, disableMod } from '../../lib/api';
+import { useLaunchPreflightStore } from '../../stores/launchPreflightStore';
+import { useCrashAdvisoryStore } from '../../stores/crashAdvisoryStore';
+import { useAppStore } from '../../stores/appStore';
+import { showToast } from '../../stores/toastStore';
+
+const PATHS_SHOWN = 3;
+
+/** Mounted once. Opens only when a modded launch asks for review. */
+export function LaunchPreflightHost() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const review = useLaunchPreflightStore(state => state.review);
+  const close = useLaunchPreflightStore(state => state.close);
+  const [busy, setBusy] = useState<'disable' | 'launch' | null>(null);
+  const crashes = review?.crashSuspects ?? [];
+  const risks = review?.patchRisks ?? [];
+  const modIds = [...new Set([...crashes.map(item => item.modId), ...risks.map(item => item.modId)])];
+
+  const finish = (launch: boolean) => {
+    setBusy(null);
+    close(launch);
+  };
+
+  const disableAndLaunch = async () => {
+    setBusy('disable');
+    try {
+      for (const id of modIds) await disableMod(id);
+      void useAppStore.getState().loadMods();
+      finish(true);
+    } catch (err) {
+      showToast(t('launchPreflight.disableFailed', { error: String(err).replace(/^Error:\s*/, '') }), { tone: 'error' });
+      void useAppStore.getState().loadMods();
+      finish(false);
+    }
+  };
+
+  const launchAnyway = async () => {
+    setBusy('launch');
+    try {
+      await acknowledgeLaunchPreflight({ crashSuspectIds: crashes.map(item => item.id), patchRiskKeys: risks.map(item => item.key) });
+      void useCrashAdvisoryStore.getState().refresh();
+      finish(true);
+    } catch (err) {
+      showToast(String(err).replace(/^Error:\s*/, ''), { tone: 'error' });
+      finish(false);
+    }
+  };
+
+  return <Modal open={!!review} onClose={() => { if (!busy) finish(false); }} size="md" labelledBy="launch-preflight-title">
+    <ModalHeader titleId="launch-preflight-title"
+      title={crashes.length ? t('launchPreflight.crashTitle') : t('launchPreflight.patchTitle')}
+      onClose={() => { if (!busy) finish(false); }} />
+    {review && <div className="space-y-4 p-4">
+      {crashes.length > 0 && <section className="space-y-2">
+        <p className="text-sm text-text-primary">{t('launchPreflight.crashExplanation', { count: crashes.length })}</p>
+        <ul className="space-y-1">
+          {crashes.map(item => <li key={item.id} className="text-sm text-text-primary">
+            <span className="font-mod-title break-words">{item.modName}</span>
+            <span className="block break-all font-mono text-2xs text-text-secondary">{item.entry}</span>
+          </li>)}
+        </ul>
+      </section>}
+      {risks.length > 0 && <section className="space-y-2">
+        <p className="text-sm text-text-primary">{t('launchPreflight.patchExplanation', { count: risks.length })}</p>
+        <ul className="max-h-56 space-y-2 overflow-y-auto">
+          {risks.map(item => {
+            const paths = [...item.panoramaPaths, ...item.vdataPaths];
+            return <li key={item.key} className="text-sm text-text-primary">
+              <span className="font-mod-title break-words">{item.modName}</span>
+              {item.panoramaPaths.length > 0 && <span className="block text-xs text-text-secondary">{t('launchPreflight.panoramaReason')}</span>}
+              {item.vdataPaths.length > 0 && <span className="block text-xs text-text-secondary">{t('launchPreflight.vdataReason')}</span>}
+              {paths.slice(0, PATHS_SHOWN).map(path => <span key={path} className="block break-all font-mono text-2xs text-text-secondary">{path}</span>)}
+              {paths.length > PATHS_SHOWN && <span className="block text-2xs text-text-tertiary">{t('launchPreflight.morePaths', { count: paths.length - PATHS_SHOWN })}</span>}
+            </li>;
+          })}
+        </ul>
+      </section>}
+      <p className="text-xs text-text-secondary">{t('launchPreflight.verifyNote')}</p>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="ghost" disabled={!!busy} onClick={() => finish(false)}>{t('common.actions.cancel')}</Button>
+        <Button variant="secondary" disabled={!!busy} onClick={() => {
+          finish(false);
+          navigate('/recovery?focus=isolation');
+        }}>{t('recovery.tools.isolationTitle')}</Button>
+        <Button variant="secondary" disabled={!!busy} isLoading={busy === 'launch'} onClick={() => void launchAnyway()}>
+          {t('launchPreflight.launchAnyway')}
+        </Button>
+        <Button variant="primary" disabled={!!busy} isLoading={busy === 'disable'} onClick={() => void disableAndLaunch()}>
+          {t('launchPreflight.disableAndLaunch', { count: modIds.length })}
+        </Button>
+      </div>
+    </div>}
+  </Modal>;
+}
