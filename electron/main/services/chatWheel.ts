@@ -1,4 +1,3 @@
-import { app } from 'electron';
 import { existsSync } from 'fs';
 import { promises as fs } from 'fs';
 import { join } from 'path';
@@ -8,6 +7,7 @@ import { chatLaneMenuNames, compileChatLaneVpk, readChatLaneConfig } from './cha
 import { parseVpkDirectoryCached } from './vpk';
 import type { Mod } from './mods';
 import { CHAT_WHEEL_RESOURCE } from '../../../src/lib/chatWheelAddon';
+import { getBundledResourcesPath } from '../utils/paths';
 export const CHAT_WHEEL_UNBIND_REQUIRED = 'Unbind custom chat wheel menus in Deadlock while their wheel is loaded, then close the game before continuing.';
 
 export function suppliesChatWheel(mod: Pick<Mod, 'sourceSection' | 'path'>): boolean {
@@ -24,7 +24,7 @@ export async function mayHaveCustomChatWheelBindings(mod: Pick<Mod, 'sourceSecti
 }
 
 function chatWheelResourceRoot(): string {
-    return app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources');
+    return getBundledResourcesPath();
 }
 
 /** The converter runs in Node on every desktop platform; only its data needs packaging. */

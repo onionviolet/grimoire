@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import { app, webContents, type Session } from 'electron';
+import { getBundledResourcesPath } from '../utils/paths';
 import { randomUUID } from 'node:crypto';
 import { readFilterUpdate, fetchFilterUpdate, saveFilterUpdate, removeFilterUpdate, filterBundleHash, type BrowserFilterBundle } from './browserFilterUpdates';
 import type { BrowserFilterListInfo, BrowserCustomListInfo, BrowserFilterUpdateReview } from '../../../src/types/browserFilter';
@@ -176,14 +177,11 @@ export async function reloadBrowserFilter(): Promise<BrowserFilterStats> {
 }
 
 /** Directory the bundled filter lists ship in: repo resources/ in dev,
- *  process.resourcesPath/filters in the packaged app (extraResources). */
+ *  filters/ beside app.asar in the packaged app (extraResources). */
 function getFiltersDir(): string | null {
     try {
-        if (typeof app !== 'undefined' && app?.isPackaged) {
-            return path.join(process.resourcesPath, 'filters');
-        }
-        if (typeof app !== 'undefined' && app?.getAppPath) {
-            return path.join(app.getAppPath(), 'resources', 'filters');
+        if (typeof app !== 'undefined') {
+            return path.join(getBundledResourcesPath(), 'filters');
         }
     } catch {
         // Ignored under unit tests

@@ -9,6 +9,7 @@ import { modTempPath } from './modTemps';
 import { captureModBackup } from './modBackups';
 import { metaKeyFor } from './deadlock';
 import { loadSettings } from './settings';
+import { getBundledResourcesPath } from '../utils/paths';
 import {
     scanMods,
     disableModUnlocked,
@@ -166,9 +167,7 @@ export function vpkmergeBinaryPath(): string {
             `Mod merging is not available on ${process.platform}-${process.arch}. Supported: linux x64, macOS arm64, Windows x64.`
         );
     }
-    const baseDir = app.isPackaged
-        ? join(process.resourcesPath, 'vpkmerge')
-        : join(app.getAppPath(), 'resources', 'vpkmerge');
+    const baseDir = join(getBundledResourcesPath(), 'vpkmerge');
     const full = join(baseDir, assetName);
     if (!existsSync(full)) {
         throw new Error(

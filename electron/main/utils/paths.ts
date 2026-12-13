@@ -1,5 +1,5 @@
 import { app } from 'electron';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import { createHash } from 'crypto';
 
 /**
@@ -7,6 +7,17 @@ import { createHash } from 'crypto';
  */
 export function getUserDataPath(): string {
     return app.getPath('userData');
+}
+
+/**
+ * Directory holding the app's extraResources (chatlane, filters, vpkmerge).
+ * Packaged: the folder that contains app.asar. This equals
+ * process.resourcesPath for electron-builder output, but the Nix package runs
+ * a shared nixpkgs Electron, whose resourcesPath points into that Electron's
+ * own store path and has none of our files. Dev: the repo's resources/.
+ */
+export function getBundledResourcesPath(): string {
+    return app.isPackaged ? dirname(app.getAppPath()) : join(app.getAppPath(), 'resources');
 }
 
 /**
