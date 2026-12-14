@@ -35,6 +35,14 @@ describe('confirmModdedLaunch', () => {
     await expect(second).resolves.toBe(true);
   });
 
+  it('opens the dialog for an unverified-only review and does not launch unless the user chooses to', async () => {
+    vi.mocked(getLaunchPreflight).mockResolvedValue({ crashSuspects: [], patchRisks: [], unverified: [{ reason: 'build-unreadable' }] });
+    const pending = confirmModdedLaunch();
+    await vi.waitFor(() => expect(useLaunchPreflightStore.getState().review?.unverified).toHaveLength(1));
+    useLaunchPreflightStore.getState().close(false);
+    await expect(pending).resolves.toBe(false);
+  });
+
   it('defers to the launch when the review itself fails', async () => {
     vi.mocked(getLaunchPreflight).mockRejectedValue(new Error('no path'));
     await expect(confirmModdedLaunch()).resolves.toBe(true);

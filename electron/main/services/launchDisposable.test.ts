@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
+import { createHash } from 'crypto';
 import { join, resolve, sep } from 'path';
 
 /**
@@ -12,7 +13,7 @@ import { join, resolve, sep } from 'path';
  * real Deadlock install or the real Grimoire profile.
  */
 
-const h = vi.hoisted(() => ({ userData: '', game: '', starts: 0 }));
+const h = vi.hoisted(() => ({ userData: '', game: '', starts: 0, settings: {} as Record<string, unknown> }));
 vi.mock('electron', () => ({
     app: { getPath: () => h.userData, isPackaged: false },
     shell: { openExternal: vi.fn(async () => { h.starts++; }) },
@@ -23,7 +24,8 @@ vi.mock('./settings', async (importOriginal) => ({
     ...(await importOriginal<typeof import('./settings')>()),
     getActiveDeadlockPath: () => h.game,
     isDevModeEnabled: () => false,
-    loadSettings: () => ({ steamLaunchOptions: '' }) as never,
+    loadSettings: () => ({ steamLaunchOptions: '', activeProfileId: null, ...h.settings }) as never,
+    saveSettings: (next: Record<string, unknown>) => { h.settings = { ...next }; },
 }));
 vi.mock('./modSafetyAudit', () => ({ assertActiveModsSafety: vi.fn(async () => undefined), moveToDisabledLibrary: vi.fn() }));
 vi.mock('./modSafety', async (importOriginal) => ({
@@ -51,6 +53,9 @@ vi.mock('child_process', async () => {
 });
 
 import { shell } from 'electron';
+import { healLockerVpks } from './lockerVpk';
+import { setModMetadata } from './metadata';
+import { getCrashAdvisories } from './crashAdvisories';
 import { launchModded, launchVanilla, readStash, recoverFromStashOnStartup, restoreFromStash } from './launch';
 import {
     LAUNCH_PREFLIGHT_REQUIRED,
@@ -59,7 +64,7 @@ import {
     getLaunchPreflight,
     resetLaunchPreflightForTests,
 } from './launchPreflight';
-import { disableMod, runExclusiveModMutation, scanMods } from './mods';
+import { disableMod, reorderMods, runExclusiveModMutation, scanMods } from './mods';
 import { launchModTrial, assertNoModTrial } from './modTrial';
 import { recoverInterruptedUnlocked } from './profileRecovery';
 import { fixGameinfo, getGameinfoStatus } from './system';
@@ -151,13 +156,34 @@ function stockAfter(game: Game) { writePak(game, { [HUD]: 'NEW hud', [HUD_SCRIPT
 /** The route behind ipcMain 'launch-modded': trial check, gate, then launch. */
 async function ordinaryLaunch(): Promise<void> {
     await assertLaunchPreflightClear(h.game);
-    await launchModded({ deadlockPath: h.game });
+    // The handler's beforeLaunch also scans the library. Cursor pack reconcile and the loaded-mod snapshot are not exercised.
+    await launchModded({ deadlockPath: h.game, beforeLaunch: async () => { await scanMods(h.game); } });
 }
 
 /** Every mount in declared order, any key, as the engine reads the block top to bottom. */
 function mountOrder(content: string): string[] {
     return findSearchPathsBlock(content)!.body.split(/\r?\n/).map(line => line.replace(/\/\/.*$/, '').trim()).filter(Boolean)
         .map(line => /^\S+\s+"?([^"\s]+)"?/.exec(line)?.[1].toLowerCase() ?? '').filter(Boolean);
+}
+
+/** Every file under userData (profiles, journals, stash, metadata) by path and content hash, plus the settings object. */
+function userDataState(): Record<string, string> {
+    const state: Record<string, string> = { 'settings:activeProfileId': String(h.settings.activeProfileId ?? null) };
+    const walk = (dir: string, rel = '') => {
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+            const full = join(dir, entry.name);
+            if (entry.isDirectory()) walk(full, `${rel}${entry.name}/`);
+            else state[`${rel}${entry.name}`] = createHash('sha256').update(readFileSync(full)).digest('hex');
+        }
+    };
+    walk(h.userData);
+    return state;
+}
+
+/** A saved profile and an active profile id, so preservation is observable. */
+function seedProfile(): void {
+    writeFileSync(join(h.userData, 'profiles.json'), JSON.stringify({ profiles: [{ id: 'prof-1', name: 'Ranked', mods: ['pak01_dir.vpk', 'pak02_dir.vpk'] }] }));
+    h.settings = { activeProfileId: 'prof-1' };
 }
 
 function fileState(game: Game): Record<string, string> {
@@ -177,6 +203,8 @@ beforeEach(() => {
     h.userData = mkdtempSync(join(tmpdir(), 'grimoire-disposable-ud-'));
     roots.push(h.userData);
     h.starts = 0;
+    h.settings = {};
+    vi.mocked(getCrashAdvisories).mockReturnValue([]);
     vi.mocked(shell.openExternal).mockClear();
     resetLaunchPreflightForTests();
 });
@@ -279,10 +307,33 @@ describe('route start counts (fake launcher)', () => {
         expect(h.starts).toBe(1);
 
         const flagged = (await scanMods(h.game)).find(mod => mod.fileName === 'pak02_dir.vpk')!;
+        const gameinfoBefore = readFileSync(game.gameinfo);
         await disableMod(h.game, flagged.id);
+        // A plain mod toggle never rewrites gameinfo.gi.
+        expect(readFileSync(game.gameinfo).equals(gameinfoBefore)).toBe(true);
         expect(existsSync(join(game.addons, 'pak02_dir.vpk'))).toBe(false);
         await ordinaryLaunch();
         expect(h.starts).toBe(2);
+    });
+});
+
+describe('recorded crash suspect (second kind of confirmed block)', () => {
+    it('stops the route twice, then starts once after the suspect is disabled', async () => {
+        const game = newGame(); h.game = game.root;
+        stockBefore(game);
+        writeMod(game, 'pak01_dir.vpk', { [ICON]: 'art' });
+        writeMod(game, 'pak02_dir.vpk', { [ICON]: 'crashy' }, PAD + 5);
+        await getLaunchPreflight(game.root);
+        const crashy = (await scanMods(game.root)).find(mod => mod.fileName === 'pak02_dir.vpk')!;
+        vi.mocked(getCrashAdvisories).mockReturnValue([{ id: 'crash-1', modId: crashy.id, modName: 'crashy', entry: HUD, error: 'Failed',
+            crashedAt: 1, gameBuild: 'x', attribution: 'recorded' as const, enabled: true }] as never);
+        resetLaunchPreflightForTests();
+        await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+        await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+        expect(h.starts).toBe(0);
+        await disableMod(game.root, crashy.id);
+        await ordinaryLaunch();
+        expect(h.starts).toBe(1);
     });
 });
 
@@ -320,15 +371,24 @@ describe('combinations, innocent overrides and unreadable evidence (current beha
         expect(risky(await getLaunchPreflight(swapped.root))).toEqual(['pak01_dir.vpk', 'pak02_dir.vpk']);
     });
 
-    it('asks again after the same two mods are reordered', async () => {
+    it('keeps an acknowledgement when unrelated art is added ahead, and asks again when overlapping mods swap order', async () => {
         const game = newGame(); h.game = game.root;
-        await afterUpdate(game, { 'pak01_dir.vpk': { [HUD]: 'A' }, 'pak02_dir.vpk': { [HUD_SCRIPT]: 'B' } });
+        await afterUpdate(game, { 'pak01_dir.vpk': { [HUD]: 'A' }, 'pak02_dir.vpk': { [HUD]: 'B' }, 'pak03_dir.vpk': { [ICON]: 'unrelated art' } });
+        const [a, b, art] = ['pak01_dir.vpk', 'pak02_dir.vpk', 'pak03_dir.vpk'].map(name => scanMods(game.root).then(mods => mods.find(mod => mod.fileName === name)!.id));
+        const ids = await Promise.all([a, b, art]);
+        resetLaunchPreflightForTests();
         const review = await getLaunchPreflight(game.root);
+        expect(review.patchRisks.map(r => r.modId).sort()).toEqual([ids[0], ids[1]].sort());
         await acknowledgeLaunchPreflight(game.root, { crashSuspectIds: [], patchRiskKeys: review.patchRisks.map(r => r.key) });
         await expect(assertLaunchPreflightClear(game.root)).resolves.toBeUndefined();
-        // Swap the two files' contents between the slots: same ids and sizes, opposite order of content.
-        writeMod(game, 'pak01_dir.vpk', { [HUD_SCRIPT]: 'B' });
-        writeMod(game, 'pak02_dir.vpk', { [HUD]: 'A' });
+
+        // Unrelated art moves to the front: positions shift, the overlapping pair keeps its relative order.
+        await reorderMods(game.root, [ids[2], ids[0], ids[1]]);
+        resetLaunchPreflightForTests();
+        await expect(assertLaunchPreflightClear(game.root)).resolves.toBeUndefined();
+
+        // The two overlapping mods swap, with no byte of either file changed: which HUD layout wins changed.
+        await reorderMods(game.root, [ids[2], ids[1], ids[0]]);
         resetLaunchPreflightForTests();
         await expect(assertLaunchPreflightClear(game.root)).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
     });
@@ -381,10 +441,20 @@ describe('Fix Configuration on a disposable gameinfo.gi', () => {
         expect(h.starts).toBe(1);
         expect(readFileSync(game.gameinfo, 'utf8')).toBe(original);
 
+        // A Locker-managed VPK waits in addons, as it does before the first repair. Seed a saved profile too.
+        writeMod(game, 'pak03_dir.vpk', { [ICON]: 'locker cards' }, PAD + 3);
+        setModMetadata('pak03_dir.vpk', { modName: 'Locker Cards', lockerCosmetics: [] as never });
+        seedProfile();
+        await scanMods(game.root);
+        const profileBefore = userDataState();
         const before = fileState(game);
         const { gameinfo: _unused, ...rest } = before as Record<string, string>; void _unused;
         mkdirSync(join(game.citadel, 'addons1')); mkdirSync(join(game.citadel, 'addons2')); mkdirSync(join(game.citadel, 'addons10'));
+        // The fix-gameinfo handler: repair, then migrate Locker VPKs into the grimoire folder.
         expect(fixGameinfo(game.root)).toMatchObject({ configured: true, reason: 'ok' });
+        await healLockerVpks(game.root);
+        expect(existsSync(join(game.grimoire, 'pak01_dir.vpk'))).toBe(true);
+        expect(existsSync(join(game.addons, 'pak03_dir.vpk'))).toBe(false);
         const repaired = readFileSync(game.gameinfo, 'utf8');
         const paths = mountOrder(repaired);
         const wanted = ['citadel/grimoire', 'citadel/addons', 'citadel/addons1', 'citadel/addons2', 'citadel/addons10',
@@ -400,7 +470,14 @@ describe('Fix Configuration on a disposable gameinfo.gi', () => {
 
         // Mods, order and the profile folder are untouched by the repair.
         const after = fileState(game) as Record<string, string>;
-        for (const key of Object.keys(rest)) if (!key.startsWith('gameinfo')) expect(after[key]).toBe(rest[key]);
+        for (const key of Object.keys(rest)) if (!key.startsWith('gameinfo') && key !== 'addons/pak03_dir.vpk') expect(after[key]).toBe(rest[key]);
+        const profileAfter = userDataState();
+        expect(profileAfter['profiles.json']).toBe(profileBefore['profiles.json']);
+        expect(profileAfter['settings:activeProfileId']).toBe('prof-1');
+        // A second pass of the handler is also a no-op for files and profile.
+        const settled = fileState(game);
+        await healLockerVpks(game.root);
+        expect(fileState(game)).toEqual(settled);
 
         // Launch after repair: gate unchanged, one start.
         await ordinaryLaunch();
@@ -429,8 +506,11 @@ describe('vanilla restoration and cancel', () => {
         stockBefore(game);
         writeMod(game, 'pak01_dir.vpk', { [ICON]: 'one' });
         writeMod(game, 'pak02_dir.vpk', { [ICON]: 'two' }, PAD + 11);
+        seedProfile();
+        await scanMods(game.root);
         const original = fileState(game);
-        // Cancel in the dialog never reaches main: no IPC call, no start.
+        const userBefore = userDataState();
+        // Cancel in the dialog never reaches main: no IPC call, no start (the store test covers the renderer half).
         expect(h.starts).toBe(0);
         expect(fileState(game)).toEqual(original);
 
@@ -445,6 +525,10 @@ describe('vanilla restoration and cancel', () => {
         await restoreFromStash(game.root, stash!);
         expect(await readStash()).toBeNull();
         expect(fileState(game)).toEqual(original);
+        const userAfter = userDataState();
+        expect(userAfter['profiles.json']).toBe(userBefore['profiles.json']);
+        expect(userAfter['settings:activeProfileId']).toBe('prof-1');
+        expect(Object.keys(userAfter).filter(key => /stash/i.test(key))).toEqual([]);
     });
 
     it('recovers an interrupted vanilla session on the next start, to the same files', async () => {
@@ -475,8 +559,10 @@ describe('one-launch mod trial', () => {
         writeFileSync(parked, vpkBytes({ [ICON]: 'trial candidate' }, PAD + 13));
         resetLaunchPreflightForTests();
         await expect(assertLaunchPreflightClear(game.root)).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
-        const original = fileState(game);
+        seedProfile();
         const target = (await scanMods(game.root)).find(mod => mod.fileName === 'pak05_dir.vpk')!;
+        const original = fileState(game);
+        const userBefore = userDataState();
         expect(target.enabled).toBe(false);
 
         const finished: boolean[] = [];
@@ -488,6 +574,10 @@ describe('one-launch mod trial', () => {
 
         await runExclusiveModMutation(() => recoverInterruptedUnlocked(game.root), { exemptFromModTrial: true });
         expect(fileState(game)).toEqual(original);
+        const userAfter = userDataState();
+        expect(userAfter['profiles.json']).toBe(userBefore['profiles.json']);
+        expect(userAfter['settings:activeProfileId']).toBe('prof-1');
+        expect(Object.keys(userAfter).filter(key => /journal/i.test(key) && !key.includes('/blobs/'))).toEqual([]);
         expect(h.starts).toBe(1);
     });
 });

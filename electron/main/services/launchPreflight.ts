@@ -100,13 +100,25 @@ function contentDigest(mod: Mod, flagged: string[]): string {
 }
 
 /**
- * Acknowledgement key. It binds the build, the mod, its file content, the
- * findings and the mod's place in the load order, so a swapped file, a new
- * finding or a reorder asks again.
+ * Ids of the enabled mods that ship any of the same Panorama or data paths as
+ * this mod, in load order, this mod included. Those mods decide which copy of a
+ * shared file wins, so their order and membership matter to the finding. A mod
+ * with no shared paths does not: enabling unrelated art keeps an acknowledgement.
  */
-function patchRiskKey(buildKey: string, mod: Mod, order: number, flagged: string[]): string {
+function overlapOrder(mods: Mod[], mod: Mod): string[] {
+    const own = new Set((parseVpkDirectoryCached(mod.path) ?? []).filter(isReviewedEntry).map(path => path.toLowerCase()));
+    return mods.filter(other => other === mod
+        || (parseVpkDirectoryCached(other.path) ?? []).some(path => own.has(path.toLowerCase()))).map(other => other.id);
+}
+
+/**
+ * Acknowledgement key. It binds the build, the mod, its file content, the
+ * findings and the load order among mods that share its files, so a swapped
+ * file, a new finding or a reorder that changes a winner asks again.
+ */
+function patchRiskKey(buildKey: string, mods: Mod[], mod: Mod, flagged: string[]): string {
     return createHash('sha256')
-        .update(JSON.stringify([buildKey, mod.id, mod.size, order, contentDigest(mod, flagged)])).digest('hex');
+        .update(JSON.stringify([buildKey, mod.id, mod.size, overlapOrder(mods, mod), contentDigest(mod, flagged)])).digest('hex');
 }
 
 /** Enabled user mods. Locker artifacts are Grimoire-built and are not user choices. */
@@ -128,7 +140,7 @@ async function patchRisks(deadlockPath: string, mods: Mod[], buildKey: string): 
     const index = await currentPatchIndex(deadlockPath, buildKey);
     const acknowledged = new Set((await loadAcks(buildKey)).keys);
     const risks: LaunchPatchRisk[] = [];
-    for (const [order, mod] of mods.entries()) {
+    for (const mod of mods) {
         const vdataPaths = (outdatedVdataSnapshot(mod.path) ?? []).map(item => item.entry);
         let panoramaPaths: string[] = [];
         if (index) {
@@ -136,7 +148,7 @@ async function patchRisks(deadlockPath: string, mods: Mod[], buildKey: string): 
             panoramaPaths = [...new Set([...review.changedPaths, ...review.relatedPaths])].filter(isPanoramaCode).sort();
         }
         if (vdataPaths.length || panoramaPaths.length) {
-            const key = patchRiskKey(buildKey, mod, order, [...panoramaPaths, ...vdataPaths]);
+            const key = patchRiskKey(buildKey, mods, mod, [...panoramaPaths, ...vdataPaths]);
             if (acknowledged.has(key)) continue;
             risks.push({ key, modId: mod.id, modName: modName(mod), panoramaPaths: panoramaPaths.slice(0, 20), vdataPaths: vdataPaths.slice(0, 20) });
         }
