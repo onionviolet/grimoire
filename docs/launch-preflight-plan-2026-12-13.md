@@ -12,6 +12,21 @@ Main 2fee9576, package 1.35.2. The installed executable reports 1.35.1. Check th
 
 **G3. Trials have a different path.** The IPC handler explicitly skips the ordinary preflight for trials and isolation. Inspect the effective set after trial staging and before process creation. Preserve the diagnostic use of isolation for uncertain cases. A confirmed broken dependency and an unconfirmed suspect need different outcomes.
 
+## What the scanner can know before launch
+
+Codex proposal, December 13. Classify the consequence separately from confidence. The goal is to prevent an unusable setup and explain it without making a guaranteed crash prediction.
+
+| Evidence | Classification and next check |
+|---|---|
+| A required active archive segment is missing, or the selected mount cannot load the requested profile | Demonstrable configuration defect. Stop that route and show the exact repair. A missing mount can simply mean no mods load. |
+| Winning HUD layout imports a missing required stylesheet or script | Identify the dependency chain and prove no provider supplies it, including stock and generated files. Stop a confirmed unusable configuration. A generic HUD error can originate in a nested include. |
+| Stock changed under a layout, style or script override | Compare old stock, new stock and the final override, including panel names, snippet contracts, classes and events. Explain possible missing UI or behavior. A changed file alone warrants review. |
+| Old full-file vdata, outdated model attachment or incompatible rig | Reuse [data checks](../electron/main/services/vdataCheck.ts) and [rig comparisons](../electron/main/services/heroRigCompatibility.ts) where applicable. Report omitted fields, broken camera or animation separately from startup failure. |
+| Newer compiler or reader available | Record versions, test a known-good current resource of that type and re-read the packaged output. Unknown parser support is a tool limitation. A version mismatch alone says little about the game. |
+| Same crash signature recorded after a specific load | Compare the recorded build, effective order, content digests and the resource actually named. Exclude masked providers. A vanilla occurrence weakens attribution. Avoid inducing a real crash. |
+
+Use [the patch comparison](../electron/main/services/compatibility.ts) and [launch records](../electron/main/services/crashAdvisories.ts) before adding another index. Compare A alone, B alone, A+B and reversed order in fixtures. Measure both false blocks and known misses. A successful startup still leaves map, hero, shop and reconnect behavior untested. On patch day invalidate only evidence whose dependencies changed when dependency coverage is complete. Otherwise mark the affected scope unknown.
+
 ## Proposed sequence
 
 1. **Know what will load.** Check game build, root and search paths before attributing faults to a mod. Reproduce the missing add-on path on a disposable Windows configuration. Preview Fix Configuration, repeat it, inspect the result and restore the original. Enumerate installed mods and show which are disabled, shadowed, active or unresolved. Resolve the real winning files across profile order, loose resources, generated packs and [Locker](locker-global-mods.md). Include external files that can affect that launch. Explain unscanned coverage.
