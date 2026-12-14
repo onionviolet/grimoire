@@ -38,6 +38,19 @@ describe('fatal crash diagnostics', () => {
             .toMatchObject({ entry: 'panorama/layout/citadel_hud_top_bar_player.vxml_c' });
     });
 
+    it('reads a required layout the engine marks corrupt (Dec 14 startup crash, real dump lines)', () => {
+        const comments = [
+            "Assert( Content being marked corrupt.  bMissingFilesOnly = false, pFile specified as 'file://{resources}/layout/hud.xml', reason: 'Failed to load a layout that is required.' ) basefilesystem.cpp(6414)",
+            '319(4.307322):  ***** Parsing error on panorama\\layout\\hud.xml:  Failed to add include for file: s2r://panorama/styles/hud.vcss_c',
+            '317(4.307211):  ***** Parsing error on panorama\\styles\\features\\ql_feat_crosshair_stats.css(1):  panorama\\styles\\features\\ql_feat_crosshair_stats.css is trying to import s2r://panorama/styles/ability_property_icons.vcss_c, but that file has already been included either from the layout file directly, or from a different @import.',
+        ].join('\n');
+        const found = fatalResourceError(comments);
+        expect(found).toMatchObject({ entry: 'panorama/layout/hud.vxml_c' });
+        expect(found?.error).toContain('Failed to add include');
+        // A corrupt-content note for a file the game does not require is not a fatal error.
+        expect(fatalResourceError("Content being marked corrupt.  bMissingFilesOnly = true, pFile specified as 'file://{resources}/layout/hud.xml', reason: 'Missing file.'")).toBeNull();
+    });
+
     it('supports a fatal vdata resource error', () => {
         expect(fatalResourceError("FATAL ERROR: Unable to load 'scripts/abilities.vdata': Unknown enum value"))
             .toMatchObject({ entry: 'scripts/abilities.vdata_c' });

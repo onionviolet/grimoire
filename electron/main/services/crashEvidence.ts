@@ -19,11 +19,24 @@ export function crashResourcePath(value: string): string | null {
     return /\.(vxml_c|vdata_c)$/.test(path) ? path : null;
 }
 
+/**
+ * Where a line states a fatal load failure. Two forms are fatal: "FATAL ERROR:",
+ * and the engine marking a required layout corrupt, which ends the game the same
+ * way (2026-12-14: "Content being marked corrupt ... reason: 'Failed to load a
+ * layout that is required.'", with no FATAL ERROR line in the dump).
+ */
+function fatalStart(line: string): number {
+    const fatal = line.indexOf('FATAL ERROR:');
+    if (fatal !== -1) return fatal;
+    const corrupt = line.indexOf('Content being marked corrupt');
+    return corrupt !== -1 && line.includes('Failed to load a layout that is required') ? corrupt : -1;
+}
+
 /** Only explicit fatal messages qualify. Nearby warnings alone never name a mod. */
 export function fatalResourceError(comments: string): Pick<CrashEvidence, 'entry' | 'error'> | null {
     const lines = comments.replace(/\0/g, '').split(/\r?\n/);
     for (const line of lines) {
-        const fatal = line.indexOf('FATAL ERROR:');
+        const fatal = fatalStart(line);
         if (fatal === -1) continue;
         const message = line.slice(fatal).slice(0, 1200);
         for (const quote of message.matchAll(/['"]([^'"\r\n]+)['"]/g)) {
