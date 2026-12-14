@@ -188,6 +188,7 @@ import { startSaltIngest } from './services/saltIngest';
 import {
     MIN_WINDOW_HEIGHT,
     MIN_WINDOW_WIDTH,
+    boundsToPersist,
     centerInWorkArea,
     isTitleBarReachable,
     resolveInitialBounds,
@@ -392,19 +393,23 @@ function createWindow(): void {
     // the maximized flag itself. Debounced because move/resize fire rapidly
     // during a drag.
     let saveBoundsTimer: NodeJS.Timeout | null = null;
+    // Set only by user-driven move/resize/maximize (will-* events do not fire for
+    // programmatic changes), so a startup clamp to a smaller display is not saved.
+    let userAdjusted = false;
+    const markAdjusted = () => { userAdjusted = true; };
     const writeBounds = () => {
         if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isMinimized()) return;
         try {
             const bounds = mainWindow.getNormalBounds();
             saveSettings({
                 ...loadSettings(),
-                windowBounds: {
+                windowBounds: boundsToPersist(settings.windowBounds, {
                     x: bounds.x,
                     y: bounds.y,
                     width: bounds.width,
                     height: bounds.height,
                     isMaximized: mainWindow.isMaximized(),
-                },
+                }, userAdjusted),
             });
         } catch (err) {
             console.warn('[Main] Failed to persist window bounds:', err);
@@ -417,6 +422,10 @@ function createWindow(): void {
             writeBounds();
         }, 400);
     };
+    mainWindow.on('will-resize', markAdjusted);
+    mainWindow.on('will-move', markAdjusted);
+    mainWindow.on('maximize', markAdjusted);
+    mainWindow.on('unmaximize', markAdjusted);
     mainWindow.on('resize', persistBounds);
     mainWindow.on('move', persistBounds);
     mainWindow.on('maximize', persistBounds);

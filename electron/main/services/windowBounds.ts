@@ -90,3 +90,18 @@ export function centerInWorkArea(current: Rectangle, workArea: Rectangle): Recta
         height,
     };
 }
+
+/**
+ * The rectangle to write back to settings. When the window was shrunk only
+ * to fit a smaller display or work area at startup (a different monitor, an
+ * RDP session, a changed scale factor) and the user has not moved, resized or
+ * maximized it since, the saved rectangle stays as it was: persisting the
+ * clamped size would permanently lose the size set on the larger display.
+ */
+export function boundsToPersist(
+    saved: AppSettings['windowBounds'],
+    current: NonNullable<AppSettings['windowBounds']>,
+    userAdjusted: boolean
+): NonNullable<AppSettings['windowBounds']> {
+    return userAdjusted || !saved ? current : saved;
+}

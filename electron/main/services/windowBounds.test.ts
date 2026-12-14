@@ -4,6 +4,7 @@ import {
     DEFAULT_WINDOW_WIDTH,
     MIN_WINDOW_HEIGHT,
     MIN_WINDOW_WIDTH,
+    boundsToPersist,
     centerInWorkArea,
     isTitleBarReachable,
     resolveInitialBounds,
@@ -112,5 +113,28 @@ describe('centerInWorkArea', () => {
 
     it('shrinks a window larger than the work area to fit', () => {
         expect(centerInWorkArea({ x: 0, y: 0, width: 2560, height: 1400 }, PRIMARY)).toEqual(PRIMARY);
+    });
+});
+
+describe('boundsToPersist', () => {
+    // Saved on a big monitor, restored on a 1033x542 work area (scale 1.86).
+    const SMALL = { x: 0, y: 0, width: 1033, height: 542 };
+    const saved = { x: 539, y: 100, width: 1837, height: 943, isMaximized: false };
+
+    it('keeps the saved size when the startup clamp shrank the window and the user did nothing', () => {
+        const initial = resolveInitialBounds(saved, [SMALL]);
+        expect(initial.width).toBeLessThan(saved.width);
+        const current = { x: 539, y: 100, width: initial.width + 4, height: initial.height + 3, isMaximized: false };
+        expect(boundsToPersist(saved, current, false)).toEqual(saved);
+    });
+
+    it('saves the current rectangle once the user adjusted the window', () => {
+        const current = { x: 10, y: 10, width: 1000, height: 600, isMaximized: false };
+        expect(boundsToPersist(saved, current, true)).toEqual(current);
+    });
+
+    it('saves the current rectangle when nothing was saved before', () => {
+        const current = { x: 10, y: 10, width: 1280, height: 800, isMaximized: false };
+        expect(boundsToPersist(undefined, current, false)).toEqual(current);
     });
 });
