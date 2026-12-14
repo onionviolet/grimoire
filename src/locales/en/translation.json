@@ -6264,6 +6264,8 @@
     "brokenDetail": "{{entry}} loads {{missing}}",
     "brokenDoubleLoadDetail": "{{entry}} imports {{missing}}, which {{layout}} already includes",
     "brokenDoubleLoadReason": "Deadlock refuses a style file loaded twice this way, so this screen fails to load. When the screen is the HUD, the game stops at startup.",
+    "brokenPanelTypeDetail": "{{entry}} line {{line}} creates a {{type}} panel",
+    "brokenPanelTypeReason": "The current game no longer has this panel type, so the HUD fails to load and the game stops at startup. The mod was made for an older version of Deadlock.",
     "brokenSupplier": "{{name}} is disabled and provides it. Enabling it may fix this.",
     "unreadableExplanation_one": "Grimoire could not read this mod's menu files, so it cannot tell what they load.",
     "unreadableExplanation_other": "Grimoire could not read these mods' menu files, so it cannot tell what they load.",

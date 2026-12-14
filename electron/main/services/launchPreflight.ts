@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { existsSync, promises as fs } from 'fs';
+import { existsSync, promises as fs, readFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { buildAssetClaimsIndex, type AssetClaimsIndex } from '../../../src/lib/assetClaims';
 import type { LaunchBrokenDependency, LaunchCrashSuspect, LaunchPatchRisk, LaunchPreflight, LaunchUnverified } from '../../../src/types/launchPreflight';
@@ -10,7 +10,7 @@ import { getCitadelPath, isReservedPriorityVpkPath } from './deadlock';
 import { foundryBuildDiff, foundryBuildFingerprintKey } from './foundryCatalog';
 import { getModMetadata } from './metadata';
 import { scanModsReadOnly, type Mod } from './mods';
-import { doubleStyleLoads, type PanoramaReference, panoramaReferences, vpkmergeProblem } from './panoramaDependencies';
+import { doubleStyleLoads, panelTypeNamedIn, type PanoramaPanelUse, panoramaPanelUses, type PanoramaReference, panoramaReferences, vpkmergeProblem } from './panoramaDependencies';
 import { checkOutdatedVdata, outdatedVdataSnapshot, staleModelsSnapshot, vdataCheckState } from './vdataCheck';
 import { parseVpkDirectoryCached, parseVpkEntryIndex } from './vpk';
 
@@ -167,6 +167,28 @@ function stockPaths(deadlockPath: string, buildKey: string): Set<string> | null 
     return stock.paths;
 }
 
+let gameBinaries: { buildKey: string; binaries: Buffer[] | null } | undefined;
+
+/**
+ * The binaries that register Panorama panel types, cached per build. Null when
+ * client.dll is missing (a partial install or another layout): the panel type
+ * check then stays silent rather than guessing.
+ */
+function panelTypeBinaries(deadlockPath: string, buildKey: string): Buffer[] | null {
+    if (gameBinaries?.buildKey === buildKey) return gameBinaries.binaries;
+    const paths = [join(getCitadelPath(deadlockPath), 'bin', 'win64', 'client.dll'),
+        join(deadlockPath, 'game', 'bin', 'win64', 'panorama.dll'), join(deadlockPath, 'game', 'bin', 'win64', 'panoramauiclient.dll')];
+    let binaries: Buffer[] | null;
+    try {
+        binaries = [readFileSync(paths[0]), ...paths.slice(1).filter(path => existsSync(path)).map(path => readFileSync(path))];
+    } catch { binaries = null; }
+    gameBinaries = { buildKey, binaries };
+    return binaries;
+}
+
+/** The layout the game cannot start without: when it fails to load, Deadlock stops at startup. */
+const REQUIRED_LAYOUT = 'panorama/layout/hud.vxml_c';
+
 /** A loose file under citadel/ or core/ also satisfies a load (both are Game search paths). */
 function looseFile(deadlockPath: string, path: string): boolean {
     return existsSync(join(getCitadelPath(deadlockPath), path)) || existsSync(join(deadlockPath, 'game', 'core', path));
@@ -228,6 +250,29 @@ async function reviewDependencies(deadlockPath: string, scan: Scan, buildKey: st
             review.broken.push({ modId: mod.id, modName: modName(mod), entry: twice.via, missing: twice.style, doubleLoadLayout: twice.layout });
         } else {
             review.probable.set(mod.id, [...new Set([...(review.probable.get(mod.id) ?? []), twice.style])].sort());
+        }
+    }
+    // A panel type the game no longer defines. Below the layout's top panel the engine builds each element by type
+    // name, and an unknown one fails the layout ("Unrecognized panel type"); in the HUD that stops the game.
+    const binaries = panelTypeBinaries(deadlockPath, buildKey);
+    if (binaries) {
+        const uses: Array<[Mod, PanoramaPanelUse]> = [];
+        for (const mod of withCode) {
+            if (review.unreadable.includes(mod)) continue;
+            for (const use of await panoramaPanelUses(mod.path) ?? []) if (!masked(scan, mod, use.from)) uses.push([mod, use]);
+        }
+        const defined = new Set(uses.filter(([, use]) => use.root).map(([, use]) => use.type));
+        const named = new Map<string, boolean>();
+        const known = (type: string) => defined.has(type) || (named.get(type) ?? named.set(type, panelTypeNamedIn(type, binaries)).get(type)!);
+        const reported = new Set<string>();
+        for (const [mod, use] of uses) {
+            if (use.root || !base.has(use.from) || known(use.type) || reported.has(`${use.from}|${use.type}`)) continue;
+            reported.add(`${use.from}|${use.type}`);
+            if (use.from === REQUIRED_LAYOUT) {
+                review.broken.push({ modId: mod.id, modName: modName(mod), entry: use.from, missing: use.type, unknownPanelType: { line: use.line } });
+            } else {
+                review.probable.set(mod.id, [...new Set([...(review.probable.get(mod.id) ?? []), `${use.from} (${use.type})`])].sort());
+            }
         }
     }
     review.broken = review.broken.slice(0, 50);
@@ -358,4 +403,5 @@ export function resetLaunchPreflightForTests(): void {
     patchIndex = undefined;
     acks = undefined;
     stock = undefined;
+    gameBinaries = undefined;
 }

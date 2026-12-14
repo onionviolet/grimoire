@@ -57,6 +57,12 @@ export interface LaunchBrokenDependency {
    * again although this layout already includes it, which Deadlock rejects.
    */
   doubleLoadLayout?: string;
+  /**
+   * Set when `missing` is a panel type, not a file: `entry` creates an element
+   * of that type at this line and no game binary defines it, so the engine
+   * cannot build it ("Unrecognized panel type") and the layout fails.
+   */
+  unknownPanelType?: { line: number };
 }
 
 /**

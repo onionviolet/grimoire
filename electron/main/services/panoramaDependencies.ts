@@ -46,7 +46,8 @@ const TOOLTIP = new RegExp(String.raw`file:\/\/\{resources\}\/(layout\/${PATH})\
 const PARTICLE = new RegExp(String.raw`particleName="(particles\/${PATH}\.vpcf)(?:_c)?"`, 'gi');
 const DUMP_TIMEOUT_MS = 60_000;
 
-const cache = new Map<string, PanoramaReference[]>();
+interface PanoramaDump { refs: PanoramaReference[]; panels: PanoramaPanelUse[] }
+const cache = new Map<string, PanoramaDump>();
 
 async function files(dir: string): Promise<string[]> {
     const found: string[] = [];
@@ -69,6 +70,67 @@ export function referencesInSource(from: string, text: string): PanoramaReferenc
     for (const match of text.matchAll(TOOLTIP)) refs.push({ from, to: `panorama/${match[1].toLowerCase()}.vxml_c`, kind: 'layout' });
     for (const match of text.matchAll(PARTICLE)) refs.push({ from, to: `${match[1].toLowerCase()}_c`, kind: 'particle' });
     return refs.filter(ref => ref.to !== from);
+}
+
+export interface PanoramaPanelUse {
+    /** Compiled layout entry, lowercase. */
+    from: string;
+    /** Element name as written, which Panorama reads as the panel type. */
+    type: string;
+    /** 1-based line in the decoded layout. */
+    line: number;
+    /**
+     * The layout's top panel. Panorama applies a layout to a panel that already
+     * exists, so the top element names a type for other layouts to use rather
+     * than one the engine must build: 16 stock top elements appear in no game
+     * binary and load (build 6913).
+     */
+    root: boolean;
+}
+
+const LAYOUT_STRUCTURE = new Set(['root', 'styles', 'scripts', 'include', 'snippets', 'snippet', 'script', 'layout']);
+
+/**
+ * Panel elements a decoded layout creates, with the top panel marked. Snippet
+ * bodies count as created panels: the layout instantiates them from script.
+ */
+export function panelTypesInLayout(from: string, text: string): PanoramaPanelUse[] {
+    if (!from.endsWith('.vxml_c')) return [];
+    const source = text.replace(/<!--[\s\S]*?-->/g, match => match.replace(/[^\n]/g, ' '));
+    const uses: PanoramaPanelUse[] = [];
+    let snippets = 0;
+    let rootSeen = false;
+    for (const match of source.matchAll(/<(\/?)([A-Za-z_][\w.-]*)/g)) {
+        const [, close, type] = match;
+        const lower = type.toLowerCase();
+        if (lower === 'snippets') { snippets += close ? -1 : 1; continue; }
+        if (close || LAYOUT_STRUCTURE.has(lower)) continue;
+        const root = !rootSeen && snippets === 0;
+        if (root) rootSeen = true;
+        uses.push({ from, type, line: source.slice(0, match.index).split('\n').length, root });
+    }
+    return uses;
+}
+
+/**
+ * True when a game binary names this panel type as a whole word (not inside a
+ * longer identifier). Calibrated on build 6913 against client.dll, panorama.dll
+ * and panoramauiclient.dll: every type stock hud.xml creates below its top
+ * panel is named there, and the two the August HUD pack created
+ * (CitadelChatWheel, CitadelRadialAbilities) are named in none of the 97
+ * binaries the game ships. The engine stopped on the first of them
+ * ("Unrecognized panel type: CitadelChatWheel", 2026-12-12).
+ */
+export function panelTypeNamedIn(type: string, binaries: Buffer[]): boolean {
+    const needle = Buffer.from(type, 'latin1');
+    const word = (byte: number | undefined) => byte !== undefined && (
+        (byte >= 0x30 && byte <= 0x39) || (byte >= 0x41 && byte <= 0x5a) || (byte >= 0x61 && byte <= 0x7a) || byte === 0x5f);
+    for (const binary of binaries) {
+        for (let at = binary.indexOf(needle); at !== -1; at = binary.indexOf(needle, at + 1)) {
+            if (!word(binary[at - 1]) && !word(binary[at + needle.length])) return true;
+        }
+    }
+    return false;
 }
 
 export interface PanoramaDoubleLoad {
@@ -132,8 +194,7 @@ export function doubleStyleLoads(refs: PanoramaReference[]): PanoramaDoubleLoad[
     return found;
 }
 
-/** Null means the files could not be read: unknown, never "no references". */
-export async function panoramaReferences(vpkPath: string): Promise<PanoramaReference[] | null> {
+async function panoramaDump(vpkPath: string): Promise<PanoramaDump | null> {
     let signature: string;
     try {
         const stat = await fs.stat(vpkPath, { bigint: true });
@@ -144,20 +205,32 @@ export async function panoramaReferences(vpkPath: string): Promise<PanoramaRefer
     const dir = await fs.mkdtemp(join(tmpdir(), 'grimoire-panorama-'));
     try {
         await runVpkmergeStdout(['panorama', 'dump', '--vpk', vpkPath, '--out-dir', dir, '--panorama-only', '--no-raw'], DUMP_TIMEOUT_MS);
-        const refs: PanoramaReference[] = [];
+        const dump: PanoramaDump = { refs: [], panels: [] };
         for (const file of await files(dir)) {
             const from = `${relative(dir, file).split(sep).join('/').toLowerCase()}_c`;
-            refs.push(...referencesInSource(from, await fs.readFile(file, 'utf8')));
+            const text = await fs.readFile(file, 'utf8');
+            dump.refs.push(...referencesInSource(from, text));
+            dump.panels.push(...panelTypesInLayout(from, text));
         }
-        cache.set(signature, refs);
+        cache.set(signature, dump);
         if (cache.size > 200) cache.delete(cache.keys().next().value as string);
-        return refs;
+        return dump;
     } catch (error) {
         console.warn('[launch-preflight] Panorama dump failed:', error instanceof Error ? error.message : error);
         return null;
     } finally {
         await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
     }
+}
+
+/** Null means the files could not be read: unknown, never "no references". */
+export async function panoramaReferences(vpkPath: string): Promise<PanoramaReference[] | null> {
+    return (await panoramaDump(vpkPath))?.refs ?? null;
+}
+
+/** Panel elements in the mod's layouts. Null means the files could not be read. */
+export async function panoramaPanelUses(vpkPath: string): Promise<PanoramaPanelUse[] | null> {
+    return (await panoramaDump(vpkPath))?.panels ?? null;
 }
 
 /**

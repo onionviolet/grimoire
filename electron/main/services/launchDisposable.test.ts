@@ -985,6 +985,76 @@ describe('Panorama dependencies (confirmed, probable, unknown)', () => {
         });
     });
 
+    // December 12: the August HUD pack created a CitadelChatWheel panel the update had removed, and the game stopped at
+    // startup ("Unrecognized panel type"). This check needs no recorded crash: it compares the types a HUD creates with
+    // the names in the game's own binaries.
+    describe('panel types the game no longer defines', () => {
+        function writeBinaries(game: Game, types: string[]): void {
+            const client = join(game.citadel, 'bin', 'win64');
+            const engine = join(game.root, 'game', 'bin', 'win64');
+            mkdirSync(client, { recursive: true });
+            mkdirSync(engine, { recursive: true });
+            writeFileSync(join(client, 'client.dll'), Buffer.from(`MZ\0${types.join('\0')}\0`, 'latin1'));
+            writeFileSync(join(engine, 'panorama.dll'), Buffer.from('MZ\0Panel\0Label\0Image\0', 'latin1'));
+        }
+        // The real required layout (engine: file://{resources}/layout/hud.xml), not this file's HUD fixture path.
+        const MAIN_HUD = 'panorama/layout/hud.vxml_c';
+        const TIP = 'panorama/layout/tooltips/hero_tooltip.vxml_c';
+        async function ready(types: string[]): Promise<Game> {
+            const game = await primed();
+            writePak(game, { [HUD]: 'NEW hud', [HUD_SCRIPT]: 'NEW script', [ICON]: 'icon2', [COMMON]: 'common', [MAIN_HUD]: 'stock hud', [TIP]: 'tip' }, 1_700_100_000);
+            resetLaunchPreflightForTests();
+            if (types.length) writeBinaries(game, types);
+            return game;
+        }
+        const hud = (inner: string) => `<root><styles><include src="s2r://${COMMON}" /></styles><Hud>${inner}</Hud></root>`;
+
+        it('blocks a HUD that creates an unknown panel type before any crash, with zero starts; disabling it launches', async () => {
+            const game = await ready(['Hud', 'CitadelDamageImpact']);
+            writeMod(game, 'pak04_dir.vpk', { [MAIN_HUD]: hud('<Panel />\n<CitadelDamageImpact />\n<CitadelChatWheel id="ChatWheel" />') }, PAD + 5);
+            expect(getCrashAdvisories()).toEqual([]);
+            const review = await getLaunchPreflight(game.root);
+            expect(review.brokenDependencies).toEqual([{ modId: 'pak04_dir.vpk', modName: 'Pak04', entry: MAIN_HUD,
+                missing: 'CitadelChatWheel', unknownPanelType: { line: 3 } }]);
+            await acknowledgeLaunchPreflight(game.root, { crashSuspectIds: [], patchRiskKeys: review.patchRisks.map(p => p.key) });
+            await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+            await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+            expect(h.starts).toBe(0);
+
+            await disableMod(game.root, await idOf(game, 'pak04_dir.vpk'));
+            resetLaunchPreflightForTests();
+            expect((await getLaunchPreflight(game.root)).brokenDependencies).toEqual([]);
+            await ordinaryLaunch();
+            expect(h.starts).toBe(1);
+        });
+
+        it('passes the same HUD when the game still defines every type, and a type another layout defines at its top', async () => {
+            const game = await ready(['Hud', 'CitadelChatWheel']);
+            writeMod(game, 'pak04_dir.vpk', {
+                [MAIN_HUD]: hud('<CitadelChatWheel />\n<SortedAbilityIcon />'),
+                'panorama/layout/hero_ability_order_icon.vxml_c': '<root><SortedAbilityIcon><Image /></SortedAbilityIcon></root>',
+            }, PAD + 5);
+            const review = await getLaunchPreflight(game.root);
+            expect(review.brokenDependencies).toEqual([]);
+            expect(review.patchRisks.flatMap(risk => risk.missingPaths)).toEqual([]);
+        });
+
+        it('keeps an unknown type outside the HUD reviewable, and ignores a masked HUD copy', async () => {
+            const game = await ready(['Hud']);
+            writeMod(game, 'pak04_dir.vpk', { [MAIN_HUD]: hud('<Panel />') }, PAD + 5);
+            writeMod(game, 'pak05_dir.vpk', { [MAIN_HUD]: hud('<CitadelChatWheel />'), [TIP]: '<root><Tip><CitadelHeroStats /></Tip></root>' }, PAD + 6);
+            const review = await getLaunchPreflight(game.root);
+            expect(review.brokenDependencies).toEqual([]);
+            expect(review.patchRisks.find(risk => risk.modId === 'pak05_dir.vpk')?.missingPaths).toEqual([`${TIP} (CitadelHeroStats)`]);
+        });
+
+        it('stays silent when the game binaries cannot be read', async () => {
+            const game = await ready([]);
+            writeMod(game, 'pak04_dir.vpk', { [MAIN_HUD]: hud('<CitadelChatWheel />') }, PAD + 5);
+            expect((await getLaunchPreflight(game.root)).brokenDependencies).toEqual([]);
+        });
+    });
+
     it('counts files the game mounts from core and loose files as provided (split_label ships in core/pak01)', async () => {
         const game = await primed();
         const core = join(game.root, 'game', 'core');
