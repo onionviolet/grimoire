@@ -20,6 +20,8 @@ export function LaunchPreflightHost() {
   const [busy, setBusy] = useState<'disable' | 'launch' | null>(null);
   const crashes = review?.crashSuspects ?? [];
   const risks = review?.patchRisks ?? [];
+  // An unverified check cannot be acknowledged: only cancel or isolation remain.
+  const unverified = (review?.unverified.length ?? 0) > 0;
   const modIds = [...new Set([...crashes.map(item => item.modId), ...risks.map(item => item.modId)])];
 
   const finish = (launch: boolean) => {
@@ -54,9 +56,10 @@ export function LaunchPreflightHost() {
 
   return <Modal open={!!review} onClose={() => { if (!busy) finish(false); }} size="md" labelledBy="launch-preflight-title">
     <ModalHeader titleId="launch-preflight-title"
-      title={crashes.length ? t('launchPreflight.crashTitle') : t('launchPreflight.patchTitle')}
+      title={unverified ? t('launchPreflight.unverifiedTitle') : crashes.length ? t('launchPreflight.crashTitle') : t('launchPreflight.patchTitle')}
       onClose={() => { if (!busy) finish(false); }} />
     {review && <div className="space-y-4 p-4">
+      {unverified && <p className="text-sm text-text-primary">{t('launchPreflight.unverifiedExplanation')}</p>}
       {crashes.length > 0 && <section className="space-y-2">
         <p className="text-sm text-text-primary">{t('launchPreflight.crashExplanation', { count: crashes.length })}</p>
         <ul className="space-y-1">
@@ -81,19 +84,19 @@ export function LaunchPreflightHost() {
           })}
         </ul>
       </section>}
-      <p className="text-xs text-text-secondary">{t('launchPreflight.verifyNote')}</p>
+      {!unverified && <p className="text-xs text-text-secondary">{t('launchPreflight.verifyNote')}</p>}
       <div className="flex flex-wrap justify-end gap-2">
         <Button variant="ghost" disabled={!!busy} onClick={() => finish(false)}>{t('common.actions.cancel')}</Button>
         <Button variant="secondary" disabled={!!busy} onClick={() => {
           finish(false);
           navigate('/recovery?focus=isolation');
         }}>{t('recovery.tools.isolationTitle')}</Button>
-        <Button variant="secondary" disabled={!!busy} isLoading={busy === 'launch'} onClick={() => void launchAnyway()}>
+        {!unverified && <Button variant="secondary" disabled={!!busy} isLoading={busy === 'launch'} onClick={() => void launchAnyway()}>
           {t('launchPreflight.launchAnyway')}
-        </Button>
-        <Button variant="primary" disabled={!!busy} isLoading={busy === 'disable'} onClick={() => void disableAndLaunch()}>
+        </Button>}
+        {!unverified && <Button variant="primary" disabled={!!busy} isLoading={busy === 'disable'} onClick={() => void disableAndLaunch()}>
           {t('launchPreflight.disableAndLaunch', { count: modIds.length })}
-        </Button>
+        </Button>}
       </div>
     </div>}
   </Modal>;

@@ -11,13 +11,13 @@ beforeEach(() => useLaunchPreflightStore.setState({ review: null, settle: null }
 
 describe('confirmModdedLaunch', () => {
   it('launches straight away when nothing is flagged', async () => {
-    vi.mocked(getLaunchPreflight).mockResolvedValue({ crashSuspects: [], patchRisks: [] });
+    vi.mocked(getLaunchPreflight).mockResolvedValue({ crashSuspects: [], patchRisks: [], unverified: [] });
     await expect(confirmModdedLaunch()).resolves.toBe(true);
     expect(useLaunchPreflightStore.getState().review).toBeNull();
   });
 
   it('waits for the review dialog and follows its choice', async () => {
-    vi.mocked(getLaunchPreflight).mockResolvedValue({ crashSuspects: [crash], patchRisks: [] });
+    vi.mocked(getLaunchPreflight).mockResolvedValue({ crashSuspects: [crash], patchRisks: [], unverified: [] });
     const pending = confirmModdedLaunch();
     await vi.waitFor(() => expect(useLaunchPreflightStore.getState().review).not.toBeNull());
     useLaunchPreflightStore.getState().close(false);
@@ -25,7 +25,7 @@ describe('confirmModdedLaunch', () => {
   });
 
   it('cancels an earlier review when launch is clicked again', async () => {
-    vi.mocked(getLaunchPreflight).mockResolvedValue({ crashSuspects: [crash], patchRisks: [] });
+    vi.mocked(getLaunchPreflight).mockResolvedValue({ crashSuspects: [crash], patchRisks: [], unverified: [] });
     const first = confirmModdedLaunch();
     await vi.waitFor(() => expect(useLaunchPreflightStore.getState().review).not.toBeNull());
     const second = confirmModdedLaunch();

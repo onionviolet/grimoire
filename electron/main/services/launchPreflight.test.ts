@@ -21,7 +21,7 @@ vi.mock('./vdataCheck', () => ({
     checkOutdatedVdata: vi.fn(() => Promise.resolve()),
     outdatedVdataSnapshot: vi.fn(() => undefined),
 }));
-vi.mock('./vpk', () => ({ parseVpkDirectoryCached: vi.fn(() => []) }));
+vi.mock('./vpk', () => ({ parseVpkDirectoryCached: vi.fn(() => []), parseVpkEntryIndex: vi.fn(() => null) }));
 
 import { dismissCrashAdvisory, getCrashAdvisories } from './crashAdvisories';
 import { foundryBuildDiff, foundryBuildFingerprintKey } from './foundryCatalog';
@@ -115,6 +115,16 @@ describe('launch preflight', () => {
         // A new game build asks again.
         vi.mocked(foundryBuildFingerprintKey).mockResolvedValue('build-b');
         expect((await getLaunchPreflight('/game')).patchRisks.map(risk => risk.modId)).toEqual(['stats', 'crashy']);
+    });
+
+    it('treats a failed build lookup as unverified, not clear', async () => {
+        vi.mocked(scanModsReadOnly).mockResolvedValue([mod('fine')]);
+        vi.mocked(foundryBuildFingerprintKey).mockRejectedValue(new Error('pak01 missing'));
+        expect((await getLaunchPreflight('/game')).unverified).toEqual([{ reason: 'build-unreadable' }]);
+        await expect(assertLaunchPreflightClear('/game')).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+        // No enabled mods means nothing to check, so nothing is unverified.
+        vi.mocked(scanModsReadOnly).mockResolvedValue([]);
+        expect((await getLaunchPreflight('/game')).unverified).toEqual([]);
     });
 
     it('lets the launch through when nothing is flagged', async () => {

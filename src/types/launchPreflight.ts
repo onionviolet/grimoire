@@ -15,7 +15,7 @@ export interface LaunchCrashSuspect {
 }
 
 export interface LaunchPatchRisk {
-  /** Opaque acknowledgement key: build, mod and mod size. */
+  /** Opaque acknowledgement key: build, mod, file content, findings and load order. */
   key: string;
   modId: string;
   modName: string;
@@ -25,7 +25,17 @@ export interface LaunchPatchRisk {
   vdataPaths: string[];
 }
 
+/**
+ * A check that could not run. Unknown is not clear: the launch stops until the
+ * evidence exists, and Launch anyway cannot acknowledge it.
+ */
+export interface LaunchUnverified {
+  /** `build-unreadable`: the game build could not be read, so no update comparison was possible. */
+  reason: 'build-unreadable';
+}
+
 export interface LaunchPreflight {
   crashSuspects: LaunchCrashSuspect[];
   patchRisks: LaunchPatchRisk[];
+  unverified: LaunchUnverified[];
 }

@@ -51,3 +51,29 @@ Then use a packaged Windows candidate and a known-good setup under install and l
 ## December 13 Windows verification
 
 Source baseline 2fee9576. Typecheck passed. Default lint stopped in the untracked .local/relsim/grimoire checkout on missing @babel/core. ESLint excluding .local and .reasonix reported zero errors and 115 warnings. The full default Vitest run reported 7,156 passes, 28 failures and 33 skipped. Several failures timed out. Rerunning all eight affected files with --maxWorkers=1 and unchanged timeouts passed 128/128. This leaves parallel reliability open. Logs on this PC are under %TEMP% with prefix grimoire-dec13-plan. Before trusting recovery with a large mod collection, repeat the profile order cases with interrupted staging and verify the original order and active files after restart.
+
+## December 13 disposable-file run (W-GRIM, A11)
+
+Everything below used real files in temp folders and a counting stub for the Steam URL handler. No Deadlock or Steam start, no real install, gameinfo.gi, settings or profile touched. The test is `electron/main/services/launchDisposable.test.ts`. Logs are under `.local/coord-1214/` on this PC (red run `run2.log`, green runs `run3.log` to `run7.log`, gate `gate-192411-*.log`).
+
+**Prior failure, reproduced with real VPK files.** Acknowledge a flagged HUD layout, then replace the mod file with a different layout at the same slot, size and mtime, same game build: zero findings and the launch gate resolved. One extra byte restored the warning. A same-size swap made between the review dialog and the acknowledgement was also covered by the old acknowledgement. A rejected build lookup returned no finding and let the gate pass. This matches G1 and G2 above, now on the real scanner path.
+
+**Fixed in this change.**
+- The acknowledgement key now binds build, mod id, size, load-order position, the flagged paths and the path, CRC and size of every Panorama and game-data entry the mod ships, read from the VPK directory itself. Same-size swaps, a new flagged entry and a reorder ask again. An unchanged file keeps its acknowledgement. Old stored keys will ask once.
+- A failed build lookup with at least one enabled mod returns an `unverified` finding. The main-process gate rejects it, and the review dialog shows it with Cancel and isolation only. Launch anyway and Disable cannot clear it, so there is no loop. With no enabled mod nothing is unverified.
+
+**Fake launcher start counts.** Clean set: 1. Confirmed block, two attempts: 0. After disabling the flagged mod: 1. Same-size swap after review: 0. Failed build lookup: 0. Unchanged acknowledged file: 1, size change: 0. Missing add-on path, ordinary Launch Modded: 1 (current behavior). One-launch trial with a flagged mod enabled: 1 (the gate is skipped by design). Vanilla launch: 1, then stash restore and startup recovery returned every file to its original bytes and place. Cancel in the review dialog never reaches main: 0.
+
+**Fix Configuration on a disposable gameinfo.gi.** A byte copy of the live gameinfo.gi (stock, no add-on, Mod or Write paths) and the committed stock fixture both repair to the order grimoire, addons, addons1, addons2, addons10, language mounts, citadel, core. The second repair is byte identical and the one-time backup equals the original. Mod files and the profile folder are unchanged. This proves declared mount order only. Whether the engine loads those folders in that order is not tested.
+
+**Observed, not changed (policy or out of scope).**
+- Ordinary Launch Modded does not consult the game configuration. With the add-on path missing it starts the game with no mod folder mounted. Stopping that route and offering Fix Configuration is proposed policy and needs Weibao's decision.
+- The scanner judges each mod on its own files. For A (layout) and B (script), A alone, B alone and A+B each flag the same mods. It does not know B supplies what A pairs with.
+- An innocent override (art the update changed, a layout it did not change) is not flagged. An unreadable mod directory is not flagged by this check; the install-time safety scan, mocked in the test, is the backstop.
+- No build baseline is written while no mod is enabled. A mod enabled after an update then meets a silent first build.
+- Not yet fixed: the 3 s crash refresh and 15 s data-check waits swallow timeouts and errors, and a missing patch index is cached for the session.
+- Trials and isolation skip the gate by design. Whether a trial of a confirmed unusable setup should stop is a policy question.
+
+**Still unproven.** The installed 1.35.1 executable and the packaged GUI path (Settings, Game Configuration, Fix Configuration, the review dialog, the new unverified dialog). Engine mount order and a real Deadlock start. Parallel full-suite reliability (eight previously failing files pass single-worker).
+
+**Next check.** Package a candidate from this source, install it per current authority, and drive Fix Configuration, the review dialog and the unverified dialog against a disposable game folder and profile on the PC.

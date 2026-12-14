@@ -19,7 +19,7 @@ export const useLaunchPreflightStore = create<LaunchPreflightState>((set, get) =
 }));
 
 export function hasLaunchFindings(review: LaunchPreflight): boolean {
-  return review.crashSuspects.length > 0 || review.patchRisks.length > 0;
+  return review.crashSuspects.length > 0 || review.patchRisks.length > 0 || review.unverified.length > 0;
 }
 
 /**

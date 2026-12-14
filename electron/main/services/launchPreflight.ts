@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import { promises as fs } from 'fs';
 import { dirname, join } from 'path';
-import type { LaunchCrashSuspect, LaunchPatchRisk, LaunchPreflight } from '../../../src/types/launchPreflight';
+import type { LaunchCrashSuspect, LaunchPatchRisk, LaunchPreflight, LaunchUnverified } from '../../../src/types/launchPreflight';
 import { getUserDataPath } from '../utils/paths';
 import { dismissCrashAdvisory, getCrashAdvisories, refreshCrashAdvisories } from './crashAdvisories';
 import { indexPatchChanges, reviewPatchChanges } from './compatibility';
@@ -10,7 +10,7 @@ import { foundryBuildDiff, foundryBuildFingerprintKey } from './foundryCatalog';
 import { getModMetadata } from './metadata';
 import { scanModsReadOnly, type Mod } from './mods';
 import { checkOutdatedVdata, outdatedVdataSnapshot } from './vdataCheck';
-import { parseVpkDirectoryCached } from './vpk';
+import { parseVpkDirectoryCached, parseVpkEntryIndex } from './vpk';
 
 /**
  * The modded launch gate. Deadlock loads a broken Panorama layout or game data
@@ -83,8 +83,30 @@ async function saveAcks(value: AckState): Promise<void> {
     await fs.rename(`${path}.tmp`, path);
 }
 
-function patchRiskKey(buildKey: string, mod: Mod): string {
-    return createHash('sha256').update(JSON.stringify([buildKey, mod.id, mod.size])).digest('hex');
+/** Entries a review depends on: the mod's Panorama code and game data. */
+const isReviewedEntry = (path: string): boolean => isPanoramaCode(path) || /\.vdata_c$/i.test(path);
+
+/**
+ * Digest of what the finding is about: the flagged entries and every Panorama
+ * or game-data entry the mod ships, as the VPK directory records them (path,
+ * CRC, size). The directory is read from the file itself, not a cache keyed on
+ * size and mtime, so a same-size replacement changes the digest.
+ */
+function contentDigest(mod: Mod, flagged: string[]): string {
+    const index = parseVpkEntryIndex(mod.path);
+    const rows = (index ?? []).filter(entry => isReviewedEntry(entry.path))
+        .map(entry => `${entry.path.toLowerCase()}:${entry.crc}:${entry.size}`).sort();
+    return createHash('sha256').update(JSON.stringify([index ? 'read' : 'unreadable', flagged, rows])).digest('hex');
+}
+
+/**
+ * Acknowledgement key. It binds the build, the mod, its file content, the
+ * findings and the mod's place in the load order, so a swapped file, a new
+ * finding or a reorder asks again.
+ */
+function patchRiskKey(buildKey: string, mod: Mod, order: number, flagged: string[]): string {
+    return createHash('sha256')
+        .update(JSON.stringify([buildKey, mod.id, mod.size, order, contentDigest(mod, flagged)])).digest('hex');
 }
 
 /** Enabled user mods. Locker artifacts are Grimoire-built and are not user choices. */
@@ -106,9 +128,7 @@ async function patchRisks(deadlockPath: string, mods: Mod[], buildKey: string): 
     const index = await currentPatchIndex(deadlockPath, buildKey);
     const acknowledged = new Set((await loadAcks(buildKey)).keys);
     const risks: LaunchPatchRisk[] = [];
-    for (const mod of mods) {
-        const key = patchRiskKey(buildKey, mod);
-        if (acknowledged.has(key)) continue;
+    for (const [order, mod] of mods.entries()) {
         const vdataPaths = (outdatedVdataSnapshot(mod.path) ?? []).map(item => item.entry);
         let panoramaPaths: string[] = [];
         if (index) {
@@ -116,6 +136,8 @@ async function patchRisks(deadlockPath: string, mods: Mod[], buildKey: string): 
             panoramaPaths = [...new Set([...review.changedPaths, ...review.relatedPaths])].filter(isPanoramaCode).sort();
         }
         if (vdataPaths.length || panoramaPaths.length) {
+            const key = patchRiskKey(buildKey, mod, order, [...panoramaPaths, ...vdataPaths]);
+            if (acknowledged.has(key)) continue;
             risks.push({ key, modId: mod.id, modName: modName(mod), panoramaPaths: panoramaPaths.slice(0, 20), vdataPaths: vdataPaths.slice(0, 20) });
         }
     }
@@ -124,11 +146,14 @@ async function patchRisks(deadlockPath: string, mods: Mod[], buildKey: string): 
 
 export async function getLaunchPreflight(deadlockPath: string): Promise<LaunchPreflight> {
     const mods = await activeMods(deadlockPath);
-    if (mods.length === 0) return { crashSuspects: [], patchRisks: [] };
+    if (mods.length === 0) return { crashSuspects: [], patchRisks: [], unverified: [] };
     const buildKey = await foundryBuildFingerprintKey(deadlockPath).catch(() => '');
+    // Without a build there is nothing to compare against. That is unknown, never clear.
+    const unverified: LaunchUnverified[] = buildKey ? [] : [{ reason: 'build-unreadable' }];
     return {
         crashSuspects: await crashSuspects(mods),
         patchRisks: buildKey ? await patchRisks(deadlockPath, mods, buildKey) : [],
+        unverified,
     };
 }
 
@@ -154,7 +179,7 @@ export async function acknowledgeLaunchPreflight(
 /** The main-process half of the gate. The renderer reviews first, so this only trips on a stale review. */
 export async function assertLaunchPreflightClear(deadlockPath: string): Promise<void> {
     const result = await getLaunchPreflight(deadlockPath);
-    if (result.crashSuspects.length || result.patchRisks.length) throw new Error(LAUNCH_PREFLIGHT_REQUIRED);
+    if (result.crashSuspects.length || result.patchRisks.length || result.unverified.length) throw new Error(LAUNCH_PREFLIGHT_REQUIRED);
 }
 
 export function resetLaunchPreflightForTests(): void {
