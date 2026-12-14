@@ -1,14 +1,15 @@
 import { createHash } from 'crypto';
 import { promises as fs } from 'fs';
 import { dirname, join } from 'path';
-import type { LaunchCrashSuspect, LaunchPatchRisk, LaunchPreflight, LaunchUnverified } from '../../../src/types/launchPreflight';
+import type { LaunchBrokenDependency, LaunchCrashSuspect, LaunchPatchRisk, LaunchPreflight, LaunchUnverified } from '../../../src/types/launchPreflight';
 import { getUserDataPath } from '../utils/paths';
 import { dismissCrashAdvisory, getCrashAdvisories, refreshCrashAdvisories } from './crashAdvisories';
 import { indexPatchChanges, reviewPatchChanges } from './compatibility';
-import { isReservedPriorityVpkPath } from './deadlock';
+import { getCitadelPath, isReservedPriorityVpkPath } from './deadlock';
 import { foundryBuildDiff, foundryBuildFingerprintKey } from './foundryCatalog';
 import { getModMetadata } from './metadata';
 import { scanModsReadOnly, type Mod } from './mods';
+import { panoramaReferences } from './panoramaDependencies';
 import { checkOutdatedVdata, outdatedVdataSnapshot } from './vdataCheck';
 import { parseVpkDirectoryCached, parseVpkEntryIndex } from './vpk';
 
@@ -121,9 +122,74 @@ function patchRiskKey(buildKey: string, mods: Mod[], mod: Mod, flagged: string[]
         .update(JSON.stringify([buildKey, mod.id, mod.size, overlapOrder(mods, mod), contentDigest(mod, flagged)])).digest('hex');
 }
 
-/** Enabled user mods. Locker artifacts are Grimoire-built and are not user choices. */
-async function activeMods(deadlockPath: string): Promise<Mod[]> {
-    return (await scanModsReadOnly(deadlockPath)).filter(mod => mod.enabled && !isReservedPriorityVpkPath(mod.path));
+interface Scan { mods: Mod[]; providers: Mod[]; disabled: Mod[] }
+
+/**
+ * Enabled user mods, plus every enabled package that can supply a file. Locker
+ * artifacts are Grimoire-built: they are not user choices and are not reviewed,
+ * but a layout they ship still satisfies another mod's include.
+ */
+async function activeScan(deadlockPath: string): Promise<Scan> {
+    const all = await scanModsReadOnly(deadlockPath);
+    const providers = all.filter(mod => mod.enabled);
+    return { mods: providers.filter(mod => !isReservedPriorityVpkPath(mod.path)), providers, disabled: all.filter(mod => !mod.enabled) };
+}
+
+let stock: { buildKey: string; paths: Set<string> | null } | undefined;
+
+/** Entry paths of the current base pack, cached per build. Null: unreadable, so unknown. */
+function stockPaths(deadlockPath: string, buildKey: string): Set<string> | null {
+    if (stock?.buildKey === buildKey) return stock.paths;
+    const index = parseVpkEntryIndex(join(getCitadelPath(deadlockPath), 'pak01_dir.vpk'));
+    stock = { buildKey, paths: index ? new Set(index.map(entry => entry.path.toLowerCase())) : null };
+    return stock.paths;
+}
+
+interface DependencyReview {
+    broken: LaunchBrokenDependency[];
+    /** Mod id to files a reference cannot find, where the evidence is weaker than a block. */
+    probable: Map<string, string[]>;
+    unverified: LaunchUnverified[];
+}
+
+/**
+ * Follows what each reviewed mod's Panorama files load and checks that the
+ * current game or an enabled mod provides it. A missing include or script in a
+ * file that replaces a base-game file, with no other mod shipping the same path,
+ * is confirmed. A missing style import, a file nothing in the base game loads,
+ * or a path another mod also ships (so the winner is unknown) is only probable.
+ */
+async function reviewDependencies(deadlockPath: string, scan: Scan, buildKey: string): Promise<DependencyReview> {
+    const review: DependencyReview = { broken: [], probable: new Map(), unverified: [] };
+    const withCode = scan.mods.filter(mod => (parseVpkDirectoryCached(mod.path) ?? []).some(isPanoramaCode));
+    if (!withCode.length) return review;
+    const base = stockPaths(deadlockPath, buildKey);
+    if (!base) return { ...review, unverified: [{ reason: 'build-unreadable' }] };
+    const shippers = new Map<string, string[]>();
+    for (const mod of scan.providers) {
+        for (const path of parseVpkDirectoryCached(mod.path) ?? []) {
+            const key = path.toLowerCase();
+            shippers.set(key, [...(shippers.get(key) ?? []), mod.id]);
+        }
+    }
+    for (const mod of withCode) {
+        const refs = await panoramaReferences(mod.path);
+        if (!refs) { review.unverified.push({ reason: 'dependencies-unreadable', modId: mod.id, modName: modName(mod) }); continue; }
+        for (const ref of refs) {
+            if (base.has(ref.to) || shippers.has(ref.to)) continue;
+            const replacesBase = base.has(ref.from);
+            const shared = (shippers.get(ref.from)?.length ?? 0) > 1;
+            if (ref.kind !== 'import' && replacesBase && !shared) {
+                const supplier = scan.disabled.find(other => (parseVpkDirectoryCached(other.path) ?? []).some(path => path.toLowerCase() === ref.to));
+                review.broken.push({ modId: mod.id, modName: modName(mod), entry: ref.from, missing: ref.to,
+                    ...(supplier ? { disabledSupplier: modName(supplier) } : {}) });
+            } else {
+                review.probable.set(mod.id, [...new Set([...(review.probable.get(mod.id) ?? []), ref.to])].sort());
+            }
+        }
+    }
+    review.broken = review.broken.slice(0, 50);
+    return review;
 }
 
 async function crashSuspects(mods: Mod[]): Promise<LaunchCrashSuspect[]> {
@@ -135,7 +201,7 @@ async function crashSuspects(mods: Mod[]): Promise<LaunchCrashSuspect[]> {
         .map(({ id, modId, modName, entry, crashedAt, gameBuild }) => ({ id, modId, modName, entry, crashedAt, gameBuild }));
 }
 
-async function patchRisks(deadlockPath: string, mods: Mod[], buildKey: string): Promise<LaunchPatchRisk[]> {
+async function patchRisks(deadlockPath: string, mods: Mod[], buildKey: string, probable: Map<string, string[]>): Promise<LaunchPatchRisk[]> {
     await waitAtMost(checkOutdatedVdata(deadlockPath, mods.map(mod => mod.path)), VDATA_CHECK_WAIT_MS);
     const index = await currentPatchIndex(deadlockPath, buildKey);
     const acknowledged = new Set((await loadAcks(buildKey)).keys);
@@ -147,25 +213,29 @@ async function patchRisks(deadlockPath: string, mods: Mod[], buildKey: string): 
             const review = reviewPatchChanges(parseVpkDirectoryCached(mod.path), index);
             panoramaPaths = [...new Set([...review.changedPaths, ...review.relatedPaths])].filter(isPanoramaCode).sort();
         }
-        if (vdataPaths.length || panoramaPaths.length) {
-            const key = patchRiskKey(buildKey, mods, mod, [...panoramaPaths, ...vdataPaths]);
+        const missingPaths = probable.get(mod.id) ?? [];
+        if (vdataPaths.length || panoramaPaths.length || missingPaths.length) {
+            const key = patchRiskKey(buildKey, mods, mod, [...panoramaPaths, ...vdataPaths, ...missingPaths]);
             if (acknowledged.has(key)) continue;
-            risks.push({ key, modId: mod.id, modName: modName(mod), panoramaPaths: panoramaPaths.slice(0, 20), vdataPaths: vdataPaths.slice(0, 20) });
+            risks.push({ key, modId: mod.id, modName: modName(mod), panoramaPaths: panoramaPaths.slice(0, 20), vdataPaths: vdataPaths.slice(0, 20),
+                missingPaths: missingPaths.slice(0, 20) });
         }
     }
     return risks;
 }
 
 export async function getLaunchPreflight(deadlockPath: string): Promise<LaunchPreflight> {
-    const mods = await activeMods(deadlockPath);
-    if (mods.length === 0) return { crashSuspects: [], patchRisks: [], unverified: [] };
+    const scan = await activeScan(deadlockPath);
+    if (scan.mods.length === 0) return { crashSuspects: [], patchRisks: [], brokenDependencies: [], unverified: [] };
     const buildKey = await foundryBuildFingerprintKey(deadlockPath).catch(() => '');
     // Without a build there is nothing to compare against. That is unknown, never clear.
-    const unverified: LaunchUnverified[] = buildKey ? [] : [{ reason: 'build-unreadable' }];
+    if (!buildKey) return { crashSuspects: await crashSuspects(scan.mods), patchRisks: [], brokenDependencies: [], unverified: [{ reason: 'build-unreadable' }] };
+    const dependencies = await reviewDependencies(deadlockPath, scan, buildKey);
     return {
-        crashSuspects: await crashSuspects(mods),
-        patchRisks: buildKey ? await patchRisks(deadlockPath, mods, buildKey) : [],
-        unverified,
+        crashSuspects: await crashSuspects(scan.mods),
+        patchRisks: await patchRisks(deadlockPath, scan.mods, buildKey, dependencies.probable),
+        brokenDependencies: dependencies.broken,
+        unverified: dependencies.unverified,
     };
 }
 
@@ -191,10 +261,26 @@ export async function acknowledgeLaunchPreflight(
 /** The main-process half of the gate. The renderer reviews first, so this only trips on a stale review. */
 export async function assertLaunchPreflightClear(deadlockPath: string): Promise<void> {
     const result = await getLaunchPreflight(deadlockPath);
-    if (result.crashSuspects.length || result.patchRisks.length || result.unverified.length) throw new Error(LAUNCH_PREFLIGHT_REQUIRED);
+    if (result.crashSuspects.length || result.patchRisks.length || result.brokenDependencies.length || result.unverified.length) throw new Error(LAUNCH_PREFLIGHT_REQUIRED);
+}
+
+export const LAUNCH_CONFIRMED_BREAK = 'LAUNCH_CONFIRMED_BREAK: A mod needs a file that nothing provides. Disable it or restore the file, then try again.';
+
+/**
+ * The part of the gate a one-launch trial keeps. A trial exists to try a suspect,
+ * so it skips the review of probable risks, but a confirmed missing file in the
+ * staged set cannot teach anything: stop before process creation and restore.
+ */
+export async function assertNoConfirmedBreak(deadlockPath: string): Promise<void> {
+    const scan = await activeScan(deadlockPath);
+    if (scan.mods.length === 0) return;
+    const buildKey = await foundryBuildFingerprintKey(deadlockPath).catch(() => '');
+    if (!buildKey) return;
+    if ((await reviewDependencies(deadlockPath, scan, buildKey)).broken.length) throw new Error(LAUNCH_CONFIRMED_BREAK);
 }
 
 export function resetLaunchPreflightForTests(): void {
     patchIndex = undefined;
     acks = undefined;
+    stock = undefined;
 }

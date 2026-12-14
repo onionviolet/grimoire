@@ -27,6 +27,12 @@ export async function assertNoModTrial(gamePath: string): Promise<void> {
     assertNoModTrialPending();
 }
 
+/** Clears the in-memory trial flags between tests. */
+export function resetModTrialForTests(): void {
+    pending = false;
+    setModTrialWindow(false);
+}
+
 function endTrial(): void {
     setModTrialWindow(false);
     pending = false;

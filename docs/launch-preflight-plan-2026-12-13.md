@@ -87,3 +87,33 @@ Everything below used real files in temp folders and a counting stub for the Ste
 **Still unproven.** The installed 1.35.1 executable and the packaged GUI path (Settings, Game Configuration, Fix Configuration, the review dialog, the unverified dialog and its hidden buttons). Engine mount order and a real Deadlock start. Real vdata findings. Parallel full-suite reliability: the default parallel `pnpm test` passed this time (606 files, 7,202 passes, 34 skipped, 0 failures), and the eight earlier failing files pass single-worker, so one green parallel run does not settle the earlier timeouts. ESLint on electron and src reported 0 errors and 115 warnings.
 
 **Next check.** Package a candidate from this source, install it per current authority, and drive Fix Configuration, the review dialog and the unverified dialog against a disposable game folder and profile on the PC.
+
+## December 13 dependency review and isolation run (W-GRIM, D5)
+
+Change records, in the order the work happened. Everything used disposable files, a decoder stand-in and the counting launcher. Real packages were read as data only, never modified.
+
+### 1. Missing Panorama dependencies, classified
+
+- **User goal.** Know before launch that a mod's menu files load something that does not exist, and say so plainly with a way back.
+- **What prior work got wrong.** The scanner only compared which Panorama files the update changed. It never followed what a mod's layouts load, so a layout including a style that no mod or game build supplies passed as clear. It also had no notion of confidence: everything flagged was one tier.
+- **Reference examined.** Read-only on this PC: the live pak01 directory (159,099 entries, 914 Panorama code entries) and the 94 mod packages in the live addons folder, plus `vpkmerge panorama dump` output written to `.local/coord-1214/dumps/`. Findings: compiled Panorama keeps its includes in a compressed block, so a raw string scan of stock found nothing; `vpkmerge panorama dump` rebuilds readable layout source with `<include src="s2r://...">` lines. On the current build all 1,102 stock layout and script includes resolve inside the base pack, but one stock style `@import` (citadel_base_styles to split_label) points at a file the base pack no longer ships. So a missing include is strong evidence and a missing `@import` is weak, and the QOL Lock layout pack (pak11, 262 Panorama entries, 87 of them replacing base files, 175 new) carries that same dangling import. pak37 ships uncompiled `.css`, `.js` and `.xml` files beside its compiled ones; the engine reads only compiled files, so those are inert.
+- **Alternative considered.** Scanning compiled bytes for path strings (fails on stock, only works on uncompressed mod builds), and trusting a missing `@import` as a block (rejected by the stock calibration above).
+- **Observable improvement.** `panoramaDependencies.ts` decodes via vpkmerge and lists loads. `launchPreflight.ts` classifies:
+  - confirmed: an include or script load, in a file that replaces a base file, that neither the build nor any enabled mod (Locker artifacts included) supplies, and no other mod ships the same path. The gate stops ordinary launch with no acknowledgement route, names the file and any disabled mod that supplies it, and offers Disable (reversible: re-enabling returns the same bytes).
+  - probable: a missing style import, a file the base game never loads, or a path another mod also ships (winner unknown). Reviewable, acknowledgement bound to content.
+  - incomplete: a mod's Panorama files could not be decoded. Blocks until the mod is disabled; never read as clear.
+  A needs B tests: A alone blocked, B alone clear, A+B clear in either order. A game update that removes a style a mod includes is confirmed. No decode runs when no enabled mod ships Panorama code. One-launch trials keep skipping the probable-risk review but now stop before process creation on a confirmed missing file in the staged set and restore the original files (0 starts).
+- **Still unsatisfactory.** Confirmed means the evidence is as strong as the base game's own record, not that a crash was observed; a missing layout may only break a screen. Only `src` includes and `@import` are followed, not script `$.CreatePanel` loads, image references, vdata or sound paths. Load order is not used to pick a winner, so shared paths stay probable. The vpkmerge dump has not been tried against a packaged install or a failing binary on a real run. Stock layouts are not decoded on the pre-update build, so a file the update removed that a mod used is caught only when the mod still includes it.
+
+### 2. Isolation of a bad combination
+
+- **User goal.** Find which mods break only together, without losing the setup.
+- **What prior work got wrong.** Nothing had shown the bisect handles a pair that fails only together, or that each trial stays behind the gate.
+- **Reference examined.** `modIsolation.ts`, `profileRecovery.ts` and `isolationTrials.ts` in this checkout, driven end to end with the fake launcher and a fake game that crashes only when two named mods are enabled.
+- **Alternative considered.** A new bisect; not needed, the delta strategy works.
+- **Observable improvement.** Four mods, one crashing pair: baseline plus 15 staged trials (16 launches, each through the same gate) isolate both members and ignore the two innocent mods, then restore the original files byte for byte. A 12-trial cap was too small, so trial count is the cost to report to users.
+- **Still unsatisfactory.** Feedback is manual, so the fake game answers for the player. No real crash was induced. 16 launches is a lot of restarts for four mods; a dependency or overlap hint could cut it.
+
+### State at handoff
+
+Commits so far: 88c8dada, c2a31514, plus the dependency slice commit. Not pushed. Gates: `.local/coord-1214/gate.ps1` (typecheck, eslint on changed files, ui:check, encoding, i18n, 10 focused files, 8 previously failing files single worker), logs `gate-195142-*.log`. The full parallel `pnpm test` was last run before this slice (7,202 pass) and is not rerun. Awaiting Weibao: no acknowledgement for confirmed or unreadable findings, the new English strings, and blocking on unreadable mods.

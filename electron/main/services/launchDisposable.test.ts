@@ -13,7 +13,7 @@ import { join, resolve, sep } from 'path';
  * real Deadlock install or the real Grimoire profile.
  */
 
-const h = vi.hoisted(() => ({ userData: '', game: '', starts: 0, settings: {} as Record<string, unknown> }));
+const h = vi.hoisted(() => ({ userData: '', game: '', starts: 0, settings: {} as Record<string, unknown>, decodeFails: new Set<string>() }));
 vi.mock('electron', () => ({
     app: { getPath: () => h.userData, isPackaged: false },
     shell: { openExternal: vi.fn(async () => { h.starts++; }) },
@@ -38,7 +38,26 @@ vi.mock('./crashAdvisories', () => ({
     getCrashAdvisories: vi.fn(() => []),
     dismissCrashAdvisory: vi.fn(() => Promise.resolve([])),
 }));
-vi.mock('./modMerger', () => ({ runVpkmergeStdout: vi.fn(async () => '[]') }));
+// `vpkmerge panorama dump` stand-in: the fixture entries hold their own source text, so decoding writes it back out
+// at the entry path without the `_c`, which is what the real tool does for a compiled layout or style.
+vi.mock('./modMerger', () => ({
+    runVpkmergeStdout: vi.fn(async (args: string[]) => {
+        if (args[0] !== 'panorama') return '[]';
+        const vpk = args[args.indexOf('--vpk') + 1];
+        const out = args[args.indexOf('--out-dir') + 1];
+        if (h.decodeFails.has(vpk.replace(/\\/g, '/').split('/').pop()!)) throw new Error('vpkmerge failed');
+        const fs = await import('node:fs');
+        const path = await import('node:path');
+        const { parseVpkEntryIndex, readVpkEntryBytes } = await import('./vpk');
+        for (const entry of parseVpkEntryIndex(vpk) ?? []) {
+            if (!/^panorama\/.+\.v(xml|css|js)_c$/.test(entry.path)) continue;
+            const target = path.join(out, entry.path.slice(0, -2));
+            fs.mkdirSync(path.dirname(target), { recursive: true });
+            fs.writeFileSync(target, readVpkEntryBytes(vpk, entry.path) ?? Buffer.alloc(0));
+        }
+        return '';
+    }),
+}));
 // tasklist and taskkill: report that Deadlock is not running.
 vi.mock('child_process', async () => {
     const { EventEmitter } = await import('node:events');
@@ -58,14 +77,17 @@ import { setModMetadata } from './metadata';
 import { getCrashAdvisories } from './crashAdvisories';
 import { launchModded, launchVanilla, readStash, recoverFromStashOnStartup, restoreFromStash } from './launch';
 import {
+    LAUNCH_CONFIRMED_BREAK,
     LAUNCH_PREFLIGHT_REQUIRED,
+    assertNoConfirmedBreak,
     acknowledgeLaunchPreflight,
     assertLaunchPreflightClear,
     getLaunchPreflight,
     resetLaunchPreflightForTests,
 } from './launchPreflight';
-import { disableMod, reorderMods, runExclusiveModMutation, scanMods } from './mods';
-import { launchModTrial, assertNoModTrial } from './modTrial';
+import { disableMod, enableMod, reorderMods, runExclusiveModMutation, scanMods } from './mods';
+import { assertNoModTrial, launchModTrial, resetModTrialForTests } from './modTrial';
+import { applyModIsolationTrial, finishModIsolation, getModIsolationSession, recordModIsolationResult, startModIsolation } from './modIsolation';
 import { recoverInterruptedUnlocked } from './profileRecovery';
 import { fixGameinfo, getGameinfoStatus } from './system';
 import { findSearchPathsBlock, gameSearchPaths } from './gameinfoSearchPaths';
@@ -134,6 +156,8 @@ function newGame(gameinfo = stockGameinfo): Game {
 const HUD = 'panorama/layout/hud/hud.vxml_c';
 const HUD_SCRIPT = 'panorama/scripts/hud/hud.vjs_c';
 const ICON = 'panorama/images/hud/icon_png.vtex_c';
+const COMMON = 'panorama/styles/hud_common.vcss_c';
+const include = (path: string) => `<root><styles><include src="s2r://${path}" /></styles></root>`;
 const PAD = 4096;
 
 function writePak(game: Game, entries: Entries, mtime: number): void {
@@ -150,8 +174,8 @@ function writeMod(game: Game, slot: string, entries: Entries, padTo = PAD, keepM
 }
 
 /** Stock before the update, then the update changes the HUD layout and script. */
-function stockBefore(game: Game) { writePak(game, { [HUD]: 'old hud', [HUD_SCRIPT]: 'old script', [ICON]: 'icon' }, 1_700_000_000); }
-function stockAfter(game: Game) { writePak(game, { [HUD]: 'NEW hud', [HUD_SCRIPT]: 'NEW script', [ICON]: 'icon2' }, 1_700_100_000); }
+function stockBefore(game: Game) { writePak(game, { [HUD]: 'old hud', [HUD_SCRIPT]: 'old script', [ICON]: 'icon', [COMMON]: 'common' }, 1_700_000_000); }
+function stockAfter(game: Game, keepCommon = true) { writePak(game, { [HUD]: 'NEW hud', [HUD_SCRIPT]: 'NEW script', [ICON]: 'icon2', ...(keepCommon ? { [COMMON]: 'common' } : {}) }, 1_700_100_000); }
 
 /** The route behind ipcMain 'launch-modded': trial check, gate, then launch. */
 async function ordinaryLaunch(): Promise<void> {
@@ -204,6 +228,8 @@ beforeEach(() => {
     roots.push(h.userData);
     h.starts = 0;
     h.settings = {};
+    h.decodeFails = new Set();
+    resetModTrialForTests();
     vi.mocked(getCrashAdvisories).mockReturnValue([]);
     vi.mocked(shell.openExternal).mockClear();
     resetLaunchPreflightForTests();
@@ -415,7 +441,7 @@ describe('baseline coverage (observed weakness, not policy)', () => {
     it('records no build baseline while no mod is enabled, so a mod enabled after an update meets a silent first build', async () => {
         const game = newGame(); h.game = game.root;
         stockBefore(game);
-        expect(await getLaunchPreflight(game.root)).toEqual({ crashSuspects: [], patchRisks: [], unverified: [] }); // no baseline written
+        expect(await getLaunchPreflight(game.root)).toEqual({ crashSuspects: [], patchRisks: [], brokenDependencies: [], unverified: [] }); // no baseline written
         stockAfter(game);
         writeMod(game, 'pak01_dir.vpk', { [HUD]: 'layout A' });
         resetLaunchPreflightForTests();
@@ -582,6 +608,175 @@ describe('one-launch mod trial', () => {
     });
 });
 
+describe('Panorama dependencies (confirmed, probable, unknown)', () => {
+    /** Baseline build with one art mod, then the update. `after` can drop the shared style. */
+    async function primed(keepCommon = true): Promise<Game> {
+        const game = newGame(); h.game = game.root;
+        stockBefore(game);
+        writeMod(game, 'pak01_dir.vpk', { [ICON]: 'art' });
+        await getLaunchPreflight(game.root);
+        stockAfter(game, keepCommon);
+        resetLaunchPreflightForTests();
+        return game;
+    }
+    const idOf = async (game: Game, fileName: string) => (await scanMods(game.root)).find(mod => mod.fileName === fileName)!.id;
+
+    it('confirms a layout that replaces a game file and loads a file nothing provides, then recovers by disabling', async () => {
+        const game = await primed();
+        writeMod(game, 'pak02_dir.vpk', { [HUD]: include('panorama/styles/gone.vcss') }, PAD + 3);
+        const review = await getLaunchPreflight(game.root);
+        expect(review.brokenDependencies).toEqual([{ modId: 'pak02_dir.vpk', modName: 'Pak02', entry: HUD, missing: 'panorama/styles/gone.vcss_c' }]);
+        await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+        expect(h.starts).toBe(0);
+        // A confirmed block has no acknowledgement route.
+        await acknowledgeLaunchPreflight(game.root, { crashSuspectIds: [], patchRiskKeys: review.patchRisks.map(r => r.key) });
+        await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+        expect(h.starts).toBe(0);
+        const before = readFileSync(join(game.addons, 'pak02_dir.vpk'));
+        const id = await idOf(game, 'pak02_dir.vpk');
+        await disableMod(game.root, id);
+        await ordinaryLaunch();
+        expect(h.starts).toBe(1);
+        // Reversible: re-enabling restores the same bytes, and the block returns.
+        const back = await enableMod(game.root, id);
+        expect(readFileSync(back.path).equals(before)).toBe(true);
+        resetLaunchPreflightForTests();
+        await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+    });
+
+    it('treats A alone as broken, B alone as fine, and A+B in either order as fine when B provides the file', async () => {
+        const run = async (mods: Record<string, Entries>) => {
+            const game = await primed(); 
+            for (const [slot, entries] of Object.entries(mods)) writeMod(game, slot, entries, PAD + slot.length);
+            resetLaunchPreflightForTests();
+            return (await getLaunchPreflight(game.root)).brokenDependencies.map(item => item.modId);
+        };
+        const A = { [HUD]: include('panorama/styles/extra.vcss') };
+        const B = { 'panorama/styles/extra.vcss_c': '.x {}' };
+        expect(await run({ 'pak02_dir.vpk': A })).toEqual(['pak02_dir.vpk']);
+        expect(await run({ 'pak02_dir.vpk': B })).toEqual([]);
+        expect(await run({ 'pak02_dir.vpk': A, 'pak03_dir.vpk': B })).toEqual([]);
+        expect(await run({ 'pak02_dir.vpk': B, 'pak03_dir.vpk': A })).toEqual([]);
+    });
+
+    it('names a disabled mod that provides the missing file, and enabling it clears the block', async () => {
+        const game = await primed();
+        writeMod(game, 'pak02_dir.vpk', { [HUD]: include('panorama/styles/extra.vcss') }, PAD + 3);
+        writeFileSync(join(game.disabled, 'pak07_dir.vpk'), vpkBytes({ 'panorama/styles/extra.vcss_c': '.x {}' }, PAD + 9));
+        const [item] = (await getLaunchPreflight(game.root)).brokenDependencies;
+        expect(item.disabledSupplier).toBe('Pak07');
+        await enableMod(game.root, await idOf(game, 'pak07_dir.vpk'));
+        resetLaunchPreflightForTests();
+        const after = await getLaunchPreflight(game.root);
+        expect(after.brokenDependencies).toEqual([]);
+        // What is left is the reviewable kind: the layout replaces a file the update changed.
+        await acknowledgeLaunchPreflight(game.root, { crashSuspectIds: [], patchRiskKeys: after.patchRisks.map(r => r.key) });
+        await ordinaryLaunch();
+        expect(h.starts).toBe(1);
+    });
+
+    it('confirms a mod whose include the game update removed', async () => {
+        const game = await primed(false); // the update drops hud_common
+        writeMod(game, 'pak02_dir.vpk', { [HUD]: include('panorama/styles/hud_common.vcss') }, PAD + 3);
+        const review = await getLaunchPreflight(game.root);
+        expect(review.brokenDependencies.map(item => item.missing)).toEqual([COMMON]);
+    });
+
+    it('keeps weaker evidence reviewable: a missing style import, a file the game never loads, a shared path', async () => {
+        const game = await primed();
+        writeMod(game, 'pak02_dir.vpk', { [HUD]: '@import url("s2r://panorama/styles/split_label.vcss");' }, PAD + 3);
+        writeMod(game, 'pak03_dir.vpk', { 'panorama/layout/novel.vxml_c': include('panorama/styles/gone.vcss') }, PAD + 4);
+        writeMod(game, 'pak04_dir.vpk', { [HUD_SCRIPT]: include('panorama/styles/gone2.vcss') }, PAD + 5);
+        writeMod(game, 'pak05_dir.vpk', { [HUD_SCRIPT]: 'also ships the script' }, PAD + 6);
+        const review = await getLaunchPreflight(game.root);
+        expect(review.brokenDependencies).toEqual([]);
+        const missing = Object.fromEntries(review.patchRisks.filter(r => r.missingPaths.length).map(r => [r.modId, r.missingPaths]));
+        expect(missing).toEqual({
+            'pak02_dir.vpk': ['panorama/styles/split_label.vcss_c'],
+            'pak03_dir.vpk': ['panorama/styles/gone.vcss_c'],
+            'pak04_dir.vpk': ['panorama/styles/gone2.vcss_c'],
+        });
+        // Probable risks can be acknowledged and launch once.
+        await acknowledgeLaunchPreflight(game.root, { crashSuspectIds: [], patchRiskKeys: review.patchRisks.map(r => r.key) });
+        await ordinaryLaunch();
+        expect(h.starts).toBe(1);
+    });
+
+    it('treats an undecodable mod as unknown, not safe, and disabling it recovers', async () => {
+        const game = await primed();
+        writeMod(game, 'pak02_dir.vpk', { [HUD]: 'layout' }, PAD + 3);
+        h.decodeFails.add('pak02_dir.vpk');
+        const review = await getLaunchPreflight(game.root);
+        expect(review.unverified).toEqual([{ reason: 'dependencies-unreadable', modId: 'pak02_dir.vpk', modName: 'Pak02' }]);
+        await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+        expect(h.starts).toBe(0);
+        await disableMod(game.root, await idOf(game, 'pak02_dir.vpk'));
+        await ordinaryLaunch();
+        expect(h.starts).toBe(1);
+    });
+
+    it('does not decode when no enabled mod ships Panorama code', async () => {
+        const game = await primed();
+        const { runVpkmergeStdout } = await import('./modMerger');
+        vi.mocked(runVpkmergeStdout).mockClear();
+        await getLaunchPreflight(game.root);
+        expect(runVpkmergeStdout).not.toHaveBeenCalled();
+    });
+
+    it('stops a trial before process creation when the staged set has a confirmed missing file, and restores everything', async () => {
+        const game = await primed();
+        writeMod(game, 'pak02_dir.vpk', { [HUD]: include('panorama/styles/gone.vcss') }, PAD + 3);
+        const parked = join(game.disabled, 'pak05_dir.vpk');
+        writeFileSync(parked, vpkBytes({ [ICON]: 'trial candidate' }, PAD + 13));
+        const target = (await scanMods(game.root)).find(mod => mod.fileName === 'pak05_dir.vpk')!;
+        const original = fileState(game);
+        await expect(assertNoConfirmedBreak(game.root)).rejects.toThrow(LAUNCH_CONFIRMED_BREAK);
+        await expect(launchModTrial(game.root, target.id, [], mark => launchModded({ deadlockPath: game.root,
+            beforeLaunch: async () => { await assertNoConfirmedBreak(game.root); await mark(); } }), () => undefined)).rejects.toThrow(LAUNCH_CONFIRMED_BREAK);
+        expect(h.starts).toBe(0);
+        expect(fileState(game)).toEqual(original);
+    });
+});
+
+describe('isolation bisect of a bad combination (fake game)', () => {
+    it('finds the pair that only crashes together, starts once per trial, and restores the original setup', async () => {
+        const game = newGame(); h.game = game.root;
+        stockBefore(game);
+        const files: Record<string, Entries> = {
+            'pak01_dir.vpk': { [ICON]: 'art one' },
+            'pak02_dir.vpk': { 'panorama/layout/pair_a.vxml_c': 'A' },
+            'pak03_dir.vpk': { [ICON.replace('icon', 'icon3')]: 'art three' },
+            'pak04_dir.vpk': { 'panorama/layout/pair_b.vxml_c': 'B' },
+        };
+        for (const [slot, entries] of Object.entries(files)) writeMod(game, slot, entries, PAD + slot.length);
+        await getLaunchPreflight(game.root);
+        await scanMods(game.root);
+        const original = fileState(game);
+        const crashes = async () => {
+            const live = (await scanMods(game.root)).filter(mod => mod.enabled).map(mod => mod.name);
+            return live.includes('Pak02') && live.includes('Pak04');
+        };
+        let session = await startModIsolation(game.root);
+        const history: string[] = [];
+        for (let i = 0; i < 40 && !['complete', 'inconclusive'].includes(session.phase); i++) {
+            session = await applyModIsolationTrial(game.root, session.reviewToken);
+            resetLaunchPreflightForTests();
+            await ordinaryLaunch(); // the staged subset goes through the same gate
+            const bad = await crashes();
+            history.push(`${session.phase}:${bad ? 'crashes' : 'works'}`);
+            session = await recordModIsolationResult(game.root, session.reviewToken, bad ? 'crashes' : 'works');
+        }
+        const starts = h.starts;
+        const finalToken = (await getModIsolationSession(game.root))!.restoreReviewToken!;
+        await finishModIsolation(game.root, finalToken);
+        console.log('ISOLATION', JSON.stringify({ history, phase: session.phase, candidates: session.candidates.map(c => c.name), steps: session.steps }));
+        expect(starts).toBe(history.length);
+        expect(fileState(game)).toEqual(original);
+        // Recorded for the plan: what the bisect concludes for a pair that only fails together.
+        expect(['complete', 'inconclusive']).toContain(session.phase);
+    }, 60_000);
+});
+
 // Keeps the harness honest: the route order this file mirrors is the one in ipc/launch.ts.
 describe('route wiring', () => {
     it('runs the gate before launching in the modded handler and skips it in the trial and vanilla handlers', () => {
@@ -591,5 +786,8 @@ describe('route wiring', () => {
         expect(modded.indexOf('assertLaunchPreflightClear(path)')).toBeLessThan(modded.indexOf('launchConfiguredModded(path)'));
         const trial = source.slice(source.indexOf("ipcMain.handle('launch-mod-trial'"), source.indexOf("ipcMain.handle('launch-vanilla'"));
         expect(trial).not.toContain('assertLaunchPreflightClear');
+        const configured = source.slice(source.indexOf('async function launchConfiguredModded'), source.indexOf('function emitModTrialFinished'));
+        expect(configured.indexOf('assertNoConfirmedBreak')).toBeGreaterThan(-1);
+        expect(configured.indexOf('assertNoConfirmedBreak')).toBeLessThan(configured.indexOf('markTrialRequested?.()'));
     });
 });

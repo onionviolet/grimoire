@@ -21,7 +21,7 @@ import { clearTaskbarGameStatus, taskbarGameStatusRevision, updateTaskbarGameSta
 import { scanMods, scanModsReadOnly } from '../services/mods';
 import { CHAT_WHEEL_UNBIND_REQUIRED, mayHaveCustomChatWheelBindings } from '../services/chatWheel';
 import { recordCrashLaunchConfiguration, recordVanillaCrashLaunch } from '../services/crashAdvisories';
-import { acknowledgeLaunchPreflight, assertLaunchPreflightClear, getLaunchPreflight } from '../services/launchPreflight';
+import { acknowledgeLaunchPreflight, assertLaunchPreflightClear, assertNoConfirmedBreak, getLaunchPreflight } from '../services/launchPreflight';
 import { auditInstalledSafety } from '../services/modSafetyAudit';
 import { pruneModQuarantine, pruneModSafetyPathCache } from '../services/modSafety';
 import { assertNoModTrial, launchModTrial, resumeModTrial, reviewModTrial } from '../services/modTrial';
@@ -46,6 +46,8 @@ async function launchConfiguredModded(deadlockPath: string, markTrialRequested?:
             deadlockPath,
             onRestoreComplete: emitRestore,
             beforeLaunch: async () => {
+                // A trial skips the review of probable risks, but not a confirmed missing file in the staged set.
+                if (markTrialRequested) await assertNoConfirmedBreak(deadlockPath);
                 await markTrialRequested?.();
                 await reconcileCursorPack(deadlockPath).catch((err) =>
                     console.error('[launch] Cursor pack reconcile failed:', err));

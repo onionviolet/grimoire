@@ -23,6 +23,24 @@ export interface LaunchPatchRisk {
   panoramaPaths: string[];
   /** `.vdata_c` entries whose copy in the mod lacks current game fields. */
   vdataPaths: string[];
+  /** Files its Panorama layouts or styles load that nothing provides, where the evidence is weaker than a confirmed block. */
+  missingPaths: string[];
+}
+
+/**
+ * Confirmed: a Panorama layout or script that replaces a base-game file loads a
+ * file that neither the current game nor any enabled mod provides. The base game
+ * never does this, so Deadlock will fail to load that screen.
+ */
+export interface LaunchBrokenDependency {
+  modId: string;
+  modName: string;
+  /** Compiled entry that holds the include. */
+  entry: string;
+  /** Compiled entry nothing provides. */
+  missing: string;
+  /** A disabled mod that ships the missing file, when one exists. */
+  disabledSupplier?: string;
 }
 
 /**
@@ -30,12 +48,16 @@ export interface LaunchPatchRisk {
  * evidence exists, and Launch anyway cannot acknowledge it.
  */
 export interface LaunchUnverified {
-  /** `build-unreadable`: the game build could not be read, so no update comparison was possible. */
-  reason: 'build-unreadable';
+  /** `build-unreadable`: the game build could not be read, so no update comparison was possible.
+   *  `dependencies-unreadable`: a mod's Panorama files could not be decoded, so what they load is unknown. */
+  reason: 'build-unreadable' | 'dependencies-unreadable';
+  modId?: string;
+  modName?: string;
 }
 
 export interface LaunchPreflight {
   crashSuspects: LaunchCrashSuspect[];
   patchRisks: LaunchPatchRisk[];
+  brokenDependencies: LaunchBrokenDependency[];
   unverified: LaunchUnverified[];
 }

@@ -16,12 +16,13 @@ vi.mock('./foundryCatalog', () => ({
 }));
 vi.mock('./mods', () => ({ scanModsReadOnly: vi.fn() }));
 vi.mock('./metadata', () => ({ getModMetadata: () => undefined }));
-vi.mock('./deadlock', () => ({ isReservedPriorityVpkPath: (path: string) => path.includes('citadel/grimoire') }));
+vi.mock('./deadlock', () => ({ isReservedPriorityVpkPath: (path: string) => path.includes('citadel/grimoire'), getCitadelPath: (path: string) => `${path}/game/citadel` }));
 vi.mock('./vdataCheck', () => ({
     checkOutdatedVdata: vi.fn(() => Promise.resolve()),
     outdatedVdataSnapshot: vi.fn(() => undefined),
 }));
-vi.mock('./vpk', () => ({ parseVpkDirectoryCached: vi.fn(() => []), parseVpkEntryIndex: vi.fn(() => null) }));
+vi.mock('./vpk', () => ({ parseVpkDirectoryCached: vi.fn(() => []), parseVpkEntryIndex: vi.fn(() => []) }));
+vi.mock('./panoramaDependencies', () => ({ panoramaReferences: vi.fn(async () => []) }));
 
 import { dismissCrashAdvisory, getCrashAdvisories } from './crashAdvisories';
 import { foundryBuildDiff, foundryBuildFingerprintKey } from './foundryCatalog';
