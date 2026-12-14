@@ -10,7 +10,7 @@ import { getCitadelPath, isReservedPriorityVpkPath } from './deadlock';
 import { foundryBuildDiff, foundryBuildFingerprintKey } from './foundryCatalog';
 import { getModMetadata } from './metadata';
 import { scanModsReadOnly, type Mod } from './mods';
-import { doubleStyleLoads, panelTypeNamedIn, type PanoramaPanelUse, panoramaPanelUses, type PanoramaReference, panoramaReferences, vpkmergeProblem } from './panoramaDependencies';
+import { doubleStyleLoads, entryReferences, panelTypeNamedIn, type PanoramaPanelUse, panoramaPanelUses, type PanoramaReference, panoramaReferences, vpkmergeProblem } from './panoramaDependencies';
 import { checkOutdatedVdata, outdatedVdataSnapshot, staleModelsSnapshot, vdataCheckState } from './vdataCheck';
 import { parseVpkDirectoryCached, parseVpkEntryIndex } from './vpk';
 
@@ -189,6 +189,42 @@ function panelTypeBinaries(deadlockPath: string, buildKey: string): Buffer[] | n
 /** The layout the game cannot start without: when it fails to load, Deadlock stops at startup. */
 const REQUIRED_LAYOUT = 'panorama/layout/hud.vxml_c';
 
+/**
+ * Style files hud.xml reaches through its includes and their @imports, each
+ * followed in the copy that loads: a mod's winning copy, otherwise the base
+ * game's, read entry by entry (a few seconds once per build, then cached). If
+ * the base files cannot be read the walk stops there, and the per-file rules
+ * still apply.
+ */
+async function hudStyleChain(deadlockPath: string, scan: Scan, base: Set<string>, winners: PanoramaReference[]): Promise<Set<string>> {
+    const modRefs = new Map<string, PanoramaReference[]>();
+    for (const ref of winners) modRefs.set(ref.from, [...(modRefs.get(ref.from) ?? []), ref]);
+    const citadel = join(getCitadelPath(deadlockPath), 'pak01_dir.vpk');
+    const core = join(deadlockPath, 'game', 'core', 'pak01_dir.vpk');
+    const chain = new Set([REQUIRED_LAYOUT]);
+    let frontier = [REQUIRED_LAYOUT];
+    while (frontier.length) {
+        const fromBase = frontier.filter(file => !scan.claims.winnerOf(file) && base.has(file));
+        const inCitadel = fromBase.length ? await entryReferences(citadel, fromBase) : [];
+        if (!inCitadel) return chain;
+        const read = new Set(inCitadel.map(ref => ref.from));
+        const rest = fromBase.filter(file => !read.has(file));
+        const baseRefs = [...inCitadel, ...(rest.length && existsSync(core) ? await entryReferences(core, rest) ?? [] : [])];
+        const next: string[] = [];
+        for (const file of frontier) {
+            const refs = scan.claims.winnerOf(file) ? modRefs.get(file) ?? [] : baseRefs.filter(ref => ref.from === file);
+            for (const ref of refs) {
+                if ((ref.kind === 'include' || ref.kind === 'import') && ref.to.endsWith('.vcss_c') && !chain.has(ref.to)) {
+                    chain.add(ref.to);
+                    next.push(ref.to);
+                }
+            }
+        }
+        frontier = next;
+    }
+    return chain;
+}
+
 /** A loose file under citadel/ or core/ also satisfies a load (both are Game search paths). */
 function looseFile(deadlockPath: string, path: string): boolean {
     return existsSync(join(getCitadelPath(deadlockPath), path)) || existsSync(join(deadlockPath, 'game', 'core', path));
@@ -212,7 +248,9 @@ interface DependencyReview {
  * file that replaces a base-game file is confirmed, and the finding names the
  * mods it outranks. A base-game layout whose nested style imports a file the
  * layout already includes is confirmed too: Deadlock rejects that import and
- * the layout fails. A missing style import, tooltip layout or particle, or a
+ * the layout fails. Inside hud.xml's style chain any failed include, import or
+ * self-import is confirmed, because one failure there stops the game at
+ * startup. Elsewhere a missing style import, tooltip layout or particle, or a
  * file nothing in the base game loads, is only probable.
  */
 async function reviewDependencies(deadlockPath: string, scan: Scan, buildKey: string): Promise<DependencyReview> {
@@ -231,15 +269,24 @@ async function reviewDependencies(deadlockPath: string, scan: Scan, buildKey: st
             if (masked(scan, mod, ref.from)) continue;
             winners.push(ref);
             sources.set(ref.from, mod);
-            if (base.has(ref.to) || scan.claims.winnerOf(ref.to) || looseFile(deadlockPath, ref.to)) continue;
-            if ((ref.kind === 'include' || ref.kind === 'script') && base.has(ref.from)) {
-                const supplier = scan.disabled.find(other => (parseVpkDirectoryCached(other.path) ?? []).some(path => path.toLowerCase() === ref.to));
-                const outranks = (scan.claims.byPath.get(ref.from)?.enabledClaimants ?? []).filter(id => id !== mod.id).map(id => names.get(id) ?? id);
-                review.broken.push({ modId: mod.id, modName: modName(mod), entry: ref.from, missing: ref.to,
-                    ...(supplier ? { disabledSupplier: modName(supplier) } : {}), ...(outranks.length ? { outranks } : {}) });
-            } else {
-                review.probable.set(mod.id, [...new Set([...(review.probable.get(mod.id) ?? []), ref.to])].sort());
-            }
+        }
+    }
+    const chain = await hudStyleChain(deadlockPath, scan, base, winners);
+    for (const ref of winners) {
+        const mod = sources.get(ref.from)!;
+        const resolved = base.has(ref.to) || scan.claims.winnerOf(ref.to) || looseFile(deadlockPath, ref.to);
+        if (resolved && ref.kind !== 'self') continue;
+        // In the HUD's style chain a failed include or import fails hud.xml, and the game stops at startup
+        // (2026-12-14: "Unable to @import style file" in hud.css, then "Failed to add include" in hud.xml).
+        const inChain = chain.has(ref.from) && ref.kind !== 'layout' && ref.kind !== 'particle';
+        if (inChain || ((ref.kind === 'include' || ref.kind === 'script') && base.has(ref.from))) {
+            const supplier = ref.kind === 'self' ? undefined
+                : scan.disabled.find(other => (parseVpkDirectoryCached(other.path) ?? []).some(path => path.toLowerCase() === ref.to));
+            const outranks = (scan.claims.byPath.get(ref.from)?.enabledClaimants ?? []).filter(id => id !== mod.id).map(id => names.get(id) ?? id);
+            review.broken.push({ modId: mod.id, modName: modName(mod), entry: ref.from, missing: ref.to,
+                ...(supplier ? { disabledSupplier: modName(supplier) } : {}), ...(outranks.length ? { outranks } : {}) });
+        } else {
+            review.probable.set(mod.id, [...new Set([...(review.probable.get(mod.id) ?? []), ref.to])].sort());
         }
     }
     // A layout, its stylesheet and a nested import can come from different packs.

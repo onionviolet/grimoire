@@ -1055,6 +1055,56 @@ describe('Panorama dependencies (confirmed, probable, unknown)', () => {
         });
     });
 
+    // December 14: a sheet in the HUD's style chain failed its @import, hud.css then failed, and hud.xml could not load.
+    // Any failed import in that chain stops the game, even in a style the base game includes and the mod only replaces.
+    describe('the HUD style chain', () => {
+        const MAIN_HUD = 'panorama/layout/hud.vxml_c';
+        const HUD_CSS = 'panorama/styles/hud.vcss_c';
+        const TIP_CSS = 'panorama/styles/tooltips/tooltip.vcss_c';
+        async function ready(): Promise<Game> {
+            const game = await primed();
+            writePak(game, { [HUD]: 'NEW hud', [HUD_SCRIPT]: 'NEW script', [ICON]: 'icon2', [COMMON]: 'common',
+                [MAIN_HUD]: '<root><styles><include src="s2r://panorama/styles/hud.vcss" /></styles><Hud /></root>',
+                [HUD_CSS]: '@import url("s2r://panorama/styles/hud_common.vcss");', [TIP_CSS]: '.tip {}' }, 1_700_100_000);
+            resetLaunchPreflightForTests();
+            return game;
+        }
+        const imports = (path: string) => `@import url("s2r://${path.replace(/_c$/, '')}");`;
+
+        it('blocks a replaced HUD sheet whose @import nothing provides, with zero starts, while the base hud.xml is untouched', async () => {
+            const game = await ready();
+            writeMod(game, 'pak04_dir.vpk', { [HUD_CSS]: imports('panorama/styles/features/gone_feature.vcss_c') }, PAD + 5);
+            const review = await getLaunchPreflight(game.root);
+            expect(review.brokenDependencies).toEqual([{ modId: 'pak04_dir.vpk', modName: 'Pak04', entry: HUD_CSS,
+                missing: 'panorama/styles/features/gone_feature.vcss_c' }]);
+            await acknowledgeLaunchPreflight(game.root, { crashSuspectIds: [], patchRiskKeys: review.patchRisks.map(p => p.key) });
+            await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+            expect(h.starts).toBe(0);
+        });
+
+        it('follows the chain through a sheet the mod adds, and keeps the same import outside the chain reviewable', async () => {
+            const game = await ready();
+            const FEATURE = 'panorama/styles/features/ql_feature.vcss_c';
+            writeMod(game, 'pak04_dir.vpk', { [HUD_CSS]: imports(FEATURE), [FEATURE]: imports('panorama/styles/features/gone_nested.vcss_c'),
+                [TIP_CSS]: imports('panorama/styles/gone_tip.vcss_c') }, PAD + 5);
+            const review = await getLaunchPreflight(game.root);
+            expect(review.brokenDependencies.map(item => `${item.entry}->${item.missing}`)).toEqual([`${FEATURE}->panorama/styles/features/gone_nested.vcss_c`]);
+            expect(review.patchRisks.find(risk => risk.modId === 'pak04_dir.vpk')?.missingPaths).toEqual(['panorama/styles/gone_tip.vcss_c']);
+        });
+
+        it('blocks a sheet in the chain that imports itself', async () => {
+            const game = await ready();
+            writeMod(game, 'pak04_dir.vpk', { [HUD_CSS]: `${imports('panorama/styles/hud_common.vcss_c')}${imports(HUD_CSS)}` }, PAD + 5);
+            expect((await getLaunchPreflight(game.root)).brokenDependencies).toEqual([{ modId: 'pak04_dir.vpk', modName: 'Pak04', entry: HUD_CSS, missing: HUD_CSS }]);
+        });
+
+        it('passes a replaced HUD sheet whose imports all resolve', async () => {
+            const game = await ready();
+            writeMod(game, 'pak04_dir.vpk', { [HUD_CSS]: imports('panorama/styles/hud_common.vcss_c') }, PAD + 5);
+            expect((await getLaunchPreflight(game.root)).brokenDependencies).toEqual([]);
+        });
+    });
+
     it('counts files the game mounts from core and loose files as provided (split_label ships in core/pak01)', async () => {
         const game = await primed();
         const core = join(game.root, 'game', 'core');

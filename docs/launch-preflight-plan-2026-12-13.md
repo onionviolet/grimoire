@@ -167,3 +167,22 @@ The live set with the private December QOL Lock candidate: no crash suspects, no
 Catch the startup error before launch across mods, combinations, and load orders. The December 14 crash is a regression case, not a list of filenames to ban. For each candidate, use the effective providers in the current build, report the failing dependency and mod, and verify zero process starts on a confirmed error. An unreadable build, missing reader or failed decode remains explicitly unverified. Recheck after changing order or disabling an override. A static pass cannot guarantee runtime safety.
 
 Codex checked the single-pack blind spot in a disposable game. The new three-provider test failed on 6fa2fe4e, then passed after joining winning references. It covers a layout, root style and nested style split across packs, a safe earlier override containing a commented import and recurrence after disabling it. The installed build still lacks this change. Next compare shipped and loose styles absent from mod dumps, missing or partial decode, conflicting providers after staging, and every launcher path with fake process starts. Preserve known valid direct reuses and test ambiguous order separately. Do not launch the live game for a negative control.
+
+## December 14, 2026 · Crash classes from the engine's own error list
+
+Goal (Weibao): catch every crash a file check can see, before any crash, instead of learning each one from a recorded crash.
+
+Method: the Panorama errors are compiled into the game, so the printable strings of `panorama.dll`, `panoramauiclient.dll` and `client.dll` (build 6913) list everything the engine can reject in a layout or style. Each was sorted by whether it depends on the current game and whether it can stop the game, then calibrated on decoded real packs (stock citadel and core, 82 installed addons, the August pak11, r2).
+
+| Engine error | Fatal? | Grimoire |
+|---|---|---|
+| `Unrecognized panel type: %s` (layout) | yes in hud.xml (Dec 12) | Block since a3d5d968: a type below a layout's top panel that no binary names and no layout defines at its top. Stock HUD 0, 81 addons 0, August pak11 flags `CitadelChatWheel` line 271 (the engine's line). |
+| `Unable to load layout file`, `Failed to add include`, `Unable to @import style file` | yes in the HUD chain (Dec 14) | Missing include or script in a replaced file: block. Now any failed include or import in the HUD's style chain (followed through the winning copy of each file, base files read entry by entry) blocks too. Stock chain resolves fully. |
+| `... already been included ... from a different @import` | yes (Dec 14) | Block since 5ae968da (include-first order). |
+| `A style file cannot import itself` | in the HUD chain | Block in the chain, otherwise reviewable. |
+| `Invalid property name`, `Unknown panel type in style selector` | no | Not checked. Stock ships the misspelled property `visibliltiy` and selectors naming types no binary has, and loads; pak37 uses `pointer-events` and loads. |
+| `Addons cannot add layouts`, `Addons cannot add ui scripts` | no for citadel/addons | Not checked. The August pak11 adds 85 scripts and a layout stock lacks, and ran; these limits apply to untrusted (custom game) addons. |
+| XML, `@define`, `@keyframes`, selector syntax, duplicate `<styles>` or root tags | no | Rejected when the mod is compiled; a shipped `_c` file already passed them. |
+| Script errors, missing child panels, events | runtime | Not file-checkable. |
+
+Limits: only hud.xml is known to be required; a failure in another layout is reviewable, not a block. Native crashes (models, particles, game data) are outside Panorama; their checks stay reviewable. The recorded-crash block remains the backstop for anything a file cannot show.

@@ -11,7 +11,9 @@ import { runVpkmergeStdout } from './modMerger';
  * source. Calibration on the 2026-12-13 Deadlock build (914 Panorama code
  * entries, 1,102 `src` includes and 5 distinct style imports): every layout and
  * script include resolved inside the base pack, and one style `@import` did not.
- * So a missing include is strong evidence and a missing `@import` is weak.
+ * So a missing include is strong evidence and a missing `@import` is weak,
+ * except inside hud.xml's style chain, where a failed import fails the HUD
+ * (2026-12-14) and the launch preflight treats it as confirmed.
  * Correction, 2026-12-13: that one import (split_label) resolves in
  * game/core/pak01_dir.vpk, which the game mounts as `Game core`. The base set
  * the caller checks against must include core.
@@ -25,8 +27,12 @@ import { runVpkmergeStdout } from './modMerger';
  * layout file from script, so script panel creation adds no file references.
  */
 
-/** include and script are strong evidence; import, tooltip layout and particle are weaker. */
-export type PanoramaReferenceKind = 'include' | 'script' | 'import' | 'layout' | 'particle';
+/**
+ * include and script are strong evidence; import, tooltip layout and particle are weaker.
+ * self is an include or import of the file itself, which Deadlock refuses
+ * ("A style file cannot import itself").
+ */
+export type PanoramaReferenceKind = 'include' | 'script' | 'import' | 'layout' | 'particle' | 'self';
 export interface PanoramaReference {
     /** Compiled entry path of the file that holds the reference, lowercase. */
     from: string;
@@ -69,7 +75,7 @@ export function referencesInSource(from: string, text: string): PanoramaReferenc
     for (const match of text.matchAll(IMPORT)) refs.push({ from, to: `${match[1].toLowerCase()}_c`, kind: 'import' });
     for (const match of text.matchAll(TOOLTIP)) refs.push({ from, to: `panorama/${match[1].toLowerCase()}.vxml_c`, kind: 'layout' });
     for (const match of text.matchAll(PARTICLE)) refs.push({ from, to: `${match[1].toLowerCase()}_c`, kind: 'particle' });
-    return refs.filter(ref => ref.to !== from);
+    return refs.map(ref => ref.to === from ? { ...ref, kind: 'self' as const } : ref);
 }
 
 export interface PanoramaPanelUse {
@@ -223,6 +229,43 @@ async function panoramaDump(vpkPath: string): Promise<PanoramaDump | null> {
     }
 }
 
+const entryCache = new Map<string, PanoramaReference[]>();
+
+/**
+ * References held by named entries of a large pack (the base game), decoded one
+ * entry at a time. Dumping all of citadel/pak01 takes about 30 s; a few entries
+ * take about a second, so the HUD's style chain can be followed through base
+ * files without decoding the whole game. Entries the pack lacks give no
+ * references. Null means the reader failed.
+ */
+export async function entryReferences(vpkPath: string, entries: string[]): Promise<PanoramaReference[] | null> {
+    let signature: string;
+    try {
+        const stat = await fs.stat(vpkPath, { bigint: true });
+        signature = `${vpkPath}|${stat.size}:${stat.mtimeNs}`;
+    } catch { return null; }
+    const wanted = entries.filter(entry => !entryCache.has(`${signature}|${entry}`));
+    if (wanted.length) {
+        const dir = await fs.mkdtemp(join(tmpdir(), 'grimoire-panorama-entries-'));
+        try {
+            await runVpkmergeStdout(['panorama', 'dump', '--vpk', vpkPath, '--out-dir', dir, '--no-raw',
+                ...wanted.flatMap(entry => ['--prefix', entry.replace(/_c$/, '')])], DUMP_TIMEOUT_MS);
+            const found = new Map<string, PanoramaReference[]>(wanted.map(entry => [entry, []]));
+            for (const file of await files(dir)) {
+                const from = `${relative(dir, file).split(sep).join('/').toLowerCase()}_c`;
+                if (found.has(from)) found.set(from, referencesInSource(from, await fs.readFile(file, 'utf8')));
+            }
+            for (const [entry, refs] of found) entryCache.set(`${signature}|${entry}`, refs);
+        } catch (error) {
+            console.warn('[launch-preflight] Panorama entry dump failed:', error instanceof Error ? error.message : error);
+            return null;
+        } finally {
+            await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+        }
+    }
+    return entries.flatMap(entry => entryCache.get(`${signature}|${entry}`) ?? []);
+}
+
 /** Null means the files could not be read: unknown, never "no references". */
 export async function panoramaReferences(vpkPath: string): Promise<PanoramaReference[] | null> {
     return (await panoramaDump(vpkPath))?.refs ?? null;
@@ -247,4 +290,4 @@ export async function vpkmergeProblem(): Promise<string | null> {
     }
 }
 
-export function resetPanoramaReferencesForTests(): void { cache.clear(); }
+export function resetPanoramaReferencesForTests(): void { cache.clear(); entryCache.clear(); }
