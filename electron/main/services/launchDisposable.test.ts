@@ -87,7 +87,7 @@ vi.mock('child_process', async () => {
 import { shell } from 'electron';
 import { healLockerVpks } from './lockerVpk';
 import { setModMetadata } from './metadata';
-import { getCrashAdvisories } from './crashAdvisories';
+import { dismissCrashAdvisory, getCrashAdvisories } from './crashAdvisories';
 import { launchModded, launchVanilla, readStash, recoverFromStashOnStartup, restoreFromStash } from './launch';
 import {
     LAUNCH_CONFIRMED_BREAK,
@@ -374,6 +374,75 @@ describe('recorded crash suspect (second kind of confirmed block)', () => {
         await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
         expect(h.starts).toBe(0);
         await disableMod(game.root, crashy.id);
+        await ordinaryLaunch();
+        expect(h.starts).toBe(1);
+    });
+});
+
+describe('confirmed crash culprit (December 12: Launch anyway dismissed the suspect and the game crashed again)', () => {
+    type Advisory = ReturnType<typeof getCrashAdvisories>[number];
+    let advisories: Advisory[] = [];
+    const advise = (modId: string, attribution: 'recorded' | 'last-known') => {
+        advisories = [{ id: `crash-${attribution}`, modId, modName: 'crashy', entry: HUD, error: 'Unrecognized panel type: CitadelChatWheel',
+            crashedAt: 1, gameBuild: 'x', attribution, enabled: true }] as Advisory[];
+    };
+    beforeEach(() => {
+        advisories = [];
+        vi.mocked(getCrashAdvisories).mockImplementation(() => advisories);
+        vi.mocked(dismissCrashAdvisory).mockImplementation(async (id: string) => { advisories = advisories.filter(item => item.id !== id); return advisories; });
+    });
+    afterEach(() => {
+        vi.mocked(dismissCrashAdvisory).mockImplementation(() => Promise.resolve([]));
+        vi.mocked(getCrashAdvisories).mockImplementation(() => []);
+        vi.mocked(dismissCrashAdvisory).mockClear();
+    });
+    const acknowledgeAll = async (root: string) => {
+        const review = await getLaunchPreflight(root);
+        await acknowledgeLaunchPreflight(root, { crashSuspectIds: review.crashSuspects.map(item => item.id), patchRiskKeys: review.patchRisks.map(item => item.key) });
+        return review;
+    };
+
+    it('cannot be acknowledged when the crash was recorded and its copy of the crashed file loads; disabling it is the way out', async () => {
+        const game = newGame(); h.game = game.root;
+        stockBefore(game);
+        writeMod(game, 'pak02_dir.vpk', { [HUD]: 'layout with a removed panel type' });
+        const crashy = (await scanMods(game.root)).find(mod => mod.fileName === 'pak02_dir.vpk')!;
+        advise(crashy.id, 'recorded');
+        const review = await acknowledgeAll(game.root);
+        expect(review.crashSuspects).toEqual([expect.objectContaining({ modId: crashy.id, attribution: 'recorded', confirmed: true })]);
+        // The renderer sent the id; the main process refused to dismiss it.
+        expect(dismissCrashAdvisory).not.toHaveBeenCalled();
+        await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+        await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+        expect(h.starts).toBe(0);
+        await disableMod(game.root, crashy.id);
+        await ordinaryLaunch();
+        expect(h.starts).toBe(1);
+    });
+
+    it('stays reviewable when only the last observed setup is known (policy for that case is still open)', async () => {
+        const game = newGame(); h.game = game.root;
+        stockBefore(game);
+        writeMod(game, 'pak02_dir.vpk', { [HUD]: 'layout' });
+        const crashy = (await scanMods(game.root)).find(mod => mod.fileName === 'pak02_dir.vpk')!;
+        advise(crashy.id, 'last-known');
+        const review = await acknowledgeAll(game.root);
+        expect(review.crashSuspects[0]).toMatchObject({ attribution: 'last-known', confirmed: false });
+        expect(dismissCrashAdvisory).toHaveBeenCalledWith('crash-last-known');
+        await ordinaryLaunch();
+        expect(h.starts).toBe(1);
+    });
+
+    it('stays reviewable when another enabled mod wins the crashed file, so the recorded copy no longer loads', async () => {
+        const game = newGame(); h.game = game.root;
+        stockBefore(game);
+        writeMod(game, 'pak01_dir.vpk', { [HUD]: 'replacement layout' });
+        writeMod(game, 'pak02_dir.vpk', { [HUD]: 'layout with a removed panel type' });
+        const crashy = (await scanMods(game.root)).find(mod => mod.fileName === 'pak02_dir.vpk')!;
+        advise(crashy.id, 'recorded');
+        const review = await getLaunchPreflight(game.root);
+        expect(review.crashSuspects[0]).toMatchObject({ modId: crashy.id, confirmed: false });
+        await acknowledgeAll(game.root);
         await ordinaryLaunch();
         expect(h.starts).toBe(1);
     });

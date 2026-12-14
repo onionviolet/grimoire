@@ -42,8 +42,8 @@ import {
 const mod = (id: string, enabled = true, path = `/game/citadel/addons/${id}_dir.vpk`) =>
     ({ id, name: id, fileName: `${id}_dir.vpk`, path, metaKey: `${id}_dir.vpk`, enabled, priority: 1, size: 100, installedAt: '' });
 
-const advisory = (modId: string) => ({ id: `crash-${modId}`, modId, modName: modId, entry: 'panorama/layout/hud.vxml_c',
-    error: 'Failed', crashedAt: 1, gameBuild: '42', attribution: 'recorded' as const, enabled: true });
+const advisory = (modId: string, attribution: 'recorded' | 'last-known' = 'recorded') => ({ id: `crash-${modId}`, modId, modName: modId,
+    entry: 'panorama/layout/hud.vxml_c', error: 'Failed', crashedAt: 1, gameBuild: '42', attribution, enabled: true });
 
 beforeEach(() => {
     userData.dir = mkdtempSync(join(tmpdir(), 'launch-preflight-'));
@@ -66,6 +66,15 @@ describe('launch preflight', () => {
         vi.mocked(getCrashAdvisories).mockReturnValue([advisory('crashy'), advisory('off')]);
         const result = await getLaunchPreflight('/game');
         expect(result.crashSuspects.map(item => item.modId)).toEqual(['crashy']);
+        await expect(assertLaunchPreflightClear('/game')).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+    });
+
+    it('never dismisses a confirmed suspect, even when the renderer sends its id', async () => {
+        vi.mocked(scanModsReadOnly).mockResolvedValue([mod('crashy')]);
+        vi.mocked(getCrashAdvisories).mockReturnValue([advisory('crashy')]);
+        expect((await getLaunchPreflight('/game')).crashSuspects).toEqual([expect.objectContaining({ attribution: 'recorded', confirmed: true })]);
+        await acknowledgeLaunchPreflight('/game', { crashSuspectIds: ['crash-crashy'], patchRiskKeys: [] });
+        expect(dismissCrashAdvisory).not.toHaveBeenCalled();
         await expect(assertLaunchPreflightClear('/game')).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
     });
 
@@ -103,7 +112,8 @@ describe('launch preflight', () => {
     it('launch anyway clears only reported findings and lasts until the next build', async () => {
         vi.mocked(scanModsReadOnly).mockResolvedValue([mod('stats'), mod('crashy')]);
         vi.mocked(outdatedVdataSnapshot).mockReturnValue([{ entry: 'scripts/heroes.vdata_c', missing: 3, sample: ['a'] }]);
-        vi.mocked(getCrashAdvisories).mockReturnValue([advisory('crashy')]);
+        // Only a last-known suspect can be dismissed here; a recorded one whose copy loads is confirmed (next test).
+        vi.mocked(getCrashAdvisories).mockReturnValue([advisory('crashy', 'last-known')]);
         const first = await getLaunchPreflight('/game');
 
         await acknowledgeLaunchPreflight('/game', { crashSuspectIds: ['crash-crashy', 'crash-unknown'], patchRiskKeys: [first.patchRisks[0].key, 'forged'] });

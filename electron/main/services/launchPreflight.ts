@@ -237,13 +237,17 @@ async function readerFindings(undecodable: Mod[], unchecked: Mod[]): Promise<Lau
     ];
 }
 
-async function crashSuspects(mods: Mod[]): Promise<LaunchCrashSuspect[]> {
+async function crashSuspects(scan: Scan): Promise<LaunchCrashSuspect[]> {
     // Pick up a crash dump written moments ago without letting diagnostics stall the launch.
     await waitAtMost(refreshCrashAdvisories(), CRASH_REFRESH_WAIT_MS);
-    const enabled = new Set(mods.map(mod => mod.id));
+    const enabled = new Map(scan.mods.map(mod => [mod.id, mod]));
+    // Advisories already require the current build and the same file content. Confirmed adds a launch-recorded mod set
+    // and a copy of the crashed file that wins load order: the December 12 HUD crash was exactly this, and launching
+    // it again only repeats the crash.
     return getCrashAdvisories()
         .filter(advisory => enabled.has(advisory.modId))
-        .map(({ id, modId, modName, entry, crashedAt, gameBuild }) => ({ id, modId, modName, entry, crashedAt, gameBuild }));
+        .map(({ id, modId, modName, entry, crashedAt, gameBuild, attribution }) => ({ id, modId, modName, entry, crashedAt, gameBuild, attribution,
+            confirmed: attribution === 'recorded' && !masked(scan, enabled.get(modId)!, entry) }));
 }
 
 interface PatchReview { risks: LaunchPatchRisk[]; unchecked: Mod[] }
@@ -282,11 +286,11 @@ export async function getLaunchPreflight(deadlockPath: string): Promise<LaunchPr
     if (scan.mods.length === 0) return { crashSuspects: [], patchRisks: [], brokenDependencies: [], unverified: [] };
     const buildKey = await foundryBuildFingerprintKey(deadlockPath).catch(() => '');
     // Without a build there is nothing to compare against. That is unknown, never clear.
-    if (!buildKey) return { crashSuspects: await crashSuspects(scan.mods), patchRisks: [], brokenDependencies: [], unverified: [{ reason: 'build-unreadable' }] };
+    if (!buildKey) return { crashSuspects: await crashSuspects(scan), patchRisks: [], brokenDependencies: [], unverified: [{ reason: 'build-unreadable' }] };
     const dependencies = await reviewDependencies(deadlockPath, scan, buildKey);
     const patch = await patchRisks(deadlockPath, scan, buildKey, dependencies.probable);
     return {
-        crashSuspects: await crashSuspects(scan.mods),
+        crashSuspects: await crashSuspects(scan),
         patchRisks: patch.risks,
         brokenDependencies: dependencies.broken,
         unverified: [...dependencies.unverified, ...await readerFindings(dependencies.unreadable, patch.unchecked)],
@@ -300,7 +304,8 @@ export async function acknowledgeLaunchPreflight(
 ): Promise<LaunchPreflight> {
     const current = await getLaunchPreflight(deadlockPath);
     for (const suspect of current.crashSuspects) {
-        if (selection.crashSuspectIds.includes(suspect.id)) await dismissCrashAdvisory(suspect.id);
+        // A confirmed culprit is never dismissed from the launch review, whatever the renderer sends.
+        if (!suspect.confirmed && selection.crashSuspectIds.includes(suspect.id)) await dismissCrashAdvisory(suspect.id);
     }
     const keys = current.patchRisks.map(risk => risk.key).filter(key => selection.patchRiskKeys.includes(key));
     if (keys.length) {

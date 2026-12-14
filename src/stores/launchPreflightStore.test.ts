@@ -5,7 +5,8 @@ vi.mock('../lib/api', () => ({ getLaunchPreflight: vi.fn() }));
 import { getLaunchPreflight } from '../lib/api';
 import { confirmModdedLaunch, useLaunchPreflightStore } from './launchPreflightStore';
 
-const crash = { id: 'c', modId: 'm', modName: 'Mod', entry: 'panorama/layout/hud.vxml_c', crashedAt: 1, gameBuild: '1' };
+const crash = { id: 'c', modId: 'm', modName: 'Mod', entry: 'panorama/layout/hud.vxml_c', crashedAt: 1, gameBuild: '1',
+  attribution: 'last-known' as const, confirmed: false };
 
 beforeEach(() => useLaunchPreflightStore.setState({ review: null, settle: null }));
 

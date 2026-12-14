@@ -6245,6 +6245,8 @@
     "patchTitle": "Some mods may not work with this game update",
     "crashExplanation_one": "This mod crashed Deadlock on the current game build. Launching it again will likely crash the game, and Steam may then ask you to verify game files.",
     "crashExplanation_other": "These mods crashed Deadlock on the current game build. Launching them again will likely crash the game, and Steam may then ask you to verify game files.",
+    "crashConfirmedExplanation_one": "Grimoire recorded this crash from a launch with this exact mod file loaded, so it will not launch it again. Disable or update the mod.",
+    "crashConfirmedExplanation_other": "Grimoire recorded these crashes from launches with these exact mod files loaded, so it will not launch them again. Disable or update the mods.",
     "patchExplanation_one": "The last game update changed files this mod replaces. Until the mod is updated it may crash Deadlock or break its menus.",
     "patchExplanation_other": "The last game update changed files these mods replace. Until they are updated they may crash Deadlock or break its menus.",
     "panoramaReason": "Replaces game menu files (Panorama) that the update changed.",

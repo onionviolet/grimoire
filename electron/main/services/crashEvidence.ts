@@ -125,7 +125,8 @@ export function steamGameSessions(log: string): SteamGameSession[] {
         if (!stamp || !line.includes('AppID 1422450 ')) continue;
         const time = new Date(`${stamp[1]}T${stamp[2]}`).getTime();
         if (!Number.isFinite(time)) continue;
-        const start = line.match(/adding PID (\d+) as a tracked process.*[\\/]deadlock\.exe"/i);
+        // Steam quotes the whole command line, so launch options can follow the executable inside the quotes.
+        const start = line.match(/adding PID (\d+) as a tracked process.*[\\/]deadlock\.exe(?=["\s]|$)/i);
         if (start) sessions.push({ pid: Number(start[1]), startedAt: time });
         const end = line.match(/no longer tracking PID (\d+), exit code (-?\d+)/);
         if (end) {

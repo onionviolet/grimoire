@@ -5,13 +5,20 @@
  * game update changed, or its copy of a `.vdata_c` lacks fields the game has.
  */
 export interface LaunchCrashSuspect {
-  /** Crash advisory id. Launching anyway dismisses it. */
+  /** Crash advisory id. Launching anyway dismisses it, unless the suspect is confirmed. */
   id: string;
   modId: string;
   modName: string;
   entry: string;
   crashedAt: number;
   gameBuild: string;
+  /** `recorded`: the crash came from a launch whose mod set Grimoire captured. `last-known`: only the last observed setup is known. */
+  attribution: 'recorded' | 'last-known';
+  /**
+   * Confirmed culprit: a recorded crash on this build, the same file content is still enabled, and its copy of the
+   * crashed file is the one the game loads. Launch anyway cannot dismiss it; disable or replace the mod instead.
+   */
+  confirmed: boolean;
 }
 
 export interface LaunchPatchRisk {

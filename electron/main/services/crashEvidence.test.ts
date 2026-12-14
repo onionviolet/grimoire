@@ -88,4 +88,20 @@ describe('Steam crash correlation', () => {
         expect(sessionForCrash(crash, sessions)?.startedAt).toBe(new Date('2026-10-07T06:12:32').getTime());
         expect(sessionForCrash({ ...crash, pid: 999 }, sessions)).toBeUndefined();
     });
+
+    it('reads the session when Steam logs the whole command line inside the quotes (Dec 12 crash, real log format)', () => {
+        // Copied from the real gameprocess_log.txt around the December 12 HUD crash. Launch options sit inside the quotes,
+        // so a pattern that needs `deadlock.exe"` found no session and every such crash was stored as last-known.
+        const log = [
+            '[2026-12-12 16:46:59] AppID 1422450 adding PID 95388 as a tracked process "D:\\Steam\\steamapps\\common\\Deadlock\\game\\bin\\win64\\deadlock.exe -steam -console +closecaption true +con_logfile qollock_console.log"',
+            '[2026-12-12 16:47:05] AppID 1422450 adding PID 94280 as a tracked process "D:\\Steam\\steamerrorreporter64.exe -pid=95388"',
+            '[2026-12-12 16:47:38] AppID 1422450 no longer tracking PID 95388, exit code 1',
+        ].join('\r\n');
+        const sessions = steamGameSessions(log);
+        expect(sessions).toEqual([{ pid: 95388, startedAt: new Date('2026-12-12T16:46:59').getTime(), endedAt: new Date('2026-12-12T16:47:38').getTime() }]);
+        const crash = { createdAt: new Date('2026-12-12T16:47:26').getTime(), pid: 95388, entry: 'panorama/layout/hud.vxml_c', error: '' };
+        expect(sessionForCrash(crash, sessions)?.pid).toBe(95388);
+        // A different executable whose name only ends in deadlock.exe is still not the game.
+        expect(steamGameSessions('[2026-12-12 16:46:59] AppID 1422450 adding PID 7 as a tracked process "D:\\x\\notdeadlock.exe -steam"')).toEqual([]);
+    });
 });

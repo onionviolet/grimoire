@@ -23,8 +23,10 @@ export function LaunchPreflightHost() {
   const broken = review?.brokenDependencies ?? [];
   // An unverified check cannot be acknowledged: only cancel or isolation remain.
   const unverified = (review?.unverified.length ?? 0) > 0;
+  // A mod that already crashed this build from the copy the game loads is a confirmed culprit, like a confirmed missing file.
+  const confirmedCrashes = crashes.filter(item => item.confirmed);
   // Confirmed or unknown findings cannot be acknowledged. Disabling the named mods stays available when every finding names one.
-  const blocked = unverified || broken.length > 0;
+  const blocked = unverified || broken.length > 0 || confirmedCrashes.length > 0;
   const canDisable = !(review?.unverified ?? []).some(item => !item.modId);
   const unreadable = (review?.unverified ?? []).filter(item => item.reason === 'dependencies-unreadable');
   const incomplete = (review?.unverified ?? []).filter(item => item.reason === 'data-check-incomplete');
@@ -93,6 +95,7 @@ export function LaunchPreflightHost() {
       </section>}
       {crashes.length > 0 && <section className="space-y-2">
         <p className="text-sm text-text-primary">{t('launchPreflight.crashExplanation', { count: crashes.length })}</p>
+        {confirmedCrashes.length > 0 && <p className="text-sm text-text-primary">{t('launchPreflight.crashConfirmedExplanation', { count: confirmedCrashes.length })}</p>}
         <ul className="space-y-1">
           {crashes.map(item => <li key={item.id} className="text-sm text-text-primary">
             <span className="font-mod-title break-words">{item.modName}</span>
