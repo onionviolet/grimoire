@@ -10,7 +10,7 @@ import { getCitadelPath, isReservedPriorityVpkPath } from './deadlock';
 import { foundryBuildDiff, foundryBuildFingerprintKey } from './foundryCatalog';
 import { getModMetadata } from './metadata';
 import { scanModsReadOnly, type Mod } from './mods';
-import { doubleStyleLoads, panoramaReferences, vpkmergeProblem } from './panoramaDependencies';
+import { doubleStyleLoads, type PanoramaReference, panoramaReferences, vpkmergeProblem } from './panoramaDependencies';
 import { checkOutdatedVdata, outdatedVdataSnapshot, staleModelsSnapshot, vdataCheckState } from './vdataCheck';
 import { parseVpkDirectoryCached, parseVpkEntryIndex } from './vpk';
 
@@ -200,11 +200,15 @@ async function reviewDependencies(deadlockPath: string, scan: Scan, buildKey: st
     const base = stockPaths(deadlockPath, buildKey);
     if (!base) return { ...review, unverified: [{ reason: 'build-unreadable' }] };
     const names = new Map(scan.providers.map(mod => [mod.id, modName(mod)]));
+    const winners: PanoramaReference[] = [];
+    const sources = new Map<string, Mod>();
     for (const mod of withCode) {
         const refs = await panoramaReferences(mod.path);
         if (!refs) { review.unreadable.push(mod); continue; }
         for (const ref of refs) {
             if (masked(scan, mod, ref.from)) continue;
+            winners.push(ref);
+            sources.set(ref.from, mod);
             if (base.has(ref.to) || scan.claims.winnerOf(ref.to) || looseFile(deadlockPath, ref.to)) continue;
             if ((ref.kind === 'include' || ref.kind === 'script') && base.has(ref.from)) {
                 const supplier = scan.disabled.find(other => (parseVpkDirectoryCached(other.path) ?? []).some(path => path.toLowerCase() === ref.to));
@@ -215,13 +219,15 @@ async function reviewDependencies(deadlockPath: string, scan: Scan, buildKey: st
                 review.probable.set(mod.id, [...new Set([...(review.probable.get(mod.id) ?? []), ref.to])].sort());
             }
         }
-        // Only this mod's winning copies load, so the style tree is judged from those.
-        for (const twice of doubleStyleLoads(refs.filter(ref => !masked(scan, mod, ref.from)))) {
-            if (twice.includedFirst && base.has(twice.layout)) {
-                review.broken.push({ modId: mod.id, modName: modName(mod), entry: twice.via, missing: twice.style, doubleLoadLayout: twice.layout });
-            } else {
-                review.probable.set(mod.id, [...new Set([...(review.probable.get(mod.id) ?? []), twice.style])].sort());
-            }
+    }
+    // A layout, its stylesheet and a nested import can come from different packs.
+    // Attribute the failure to the pack supplying the second import.
+    for (const twice of doubleStyleLoads(winners)) {
+        const mod = sources.get(twice.via)!;
+        if (twice.includedFirst && base.has(twice.layout)) {
+            review.broken.push({ modId: mod.id, modName: modName(mod), entry: twice.via, missing: twice.style, doubleLoadLayout: twice.layout });
+        } else {
+            review.probable.set(mod.id, [...new Set([...(review.probable.get(mod.id) ?? []), twice.style])].sort());
         }
     }
     review.broken = review.broken.slice(0, 50);

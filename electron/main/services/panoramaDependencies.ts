@@ -59,6 +59,8 @@ async function files(dir: string): Promise<string[]> {
 }
 
 export function referencesInSource(from: string, text: string): PanoramaReference[] {
+    if (from.endsWith('.vcss_c')) text = text.replace(/\/\*[\s\S]*?\*\//g, '');
+    if (from.endsWith('.vxml_c')) text = text.replace(/<!--[\s\S]*?-->/g, '');
     const refs: PanoramaReference[] = [];
     for (const match of text.matchAll(SRC)) {
         refs.push({ from, to: `${match[1].toLowerCase()}_c`, kind: match[1].toLowerCase().endsWith('.vjs') ? 'script' : 'include' });
@@ -99,7 +101,7 @@ export interface PanoramaDoubleLoad {
  * citadel_base_styles) and they load, as did an import of qollock_global from
  * hud.vcss. Only the nested shape, with the direct include first, is the one
  * the engine was seen to reject; includedFirst tells the two orders apart.
- * Reads only the references given, so pass one pack's files; an import inside
+ * Reads only the references given, so pass the winning files across packs; an import inside
  * a base-game style the pack does not ship is not followed.
  */
 export function doubleStyleLoads(refs: PanoramaReference[]): PanoramaDoubleLoad[] {
@@ -121,7 +123,11 @@ export function doubleStyleLoads(refs: PanoramaReference[]): PanoramaDoubleLoad[
                 walk(root, next, true);
             }
         };
-        order.forEach((style, index) => walk(index, style, false));
+        // The same intermediate can be reached both before and after the direct include.
+        order.forEach((style, index) => {
+            visited.clear();
+            walk(index, style, false);
+        });
     }
     return found;
 }

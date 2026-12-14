@@ -923,6 +923,28 @@ describe('Panorama dependencies (confirmed, probable, unknown)', () => {
         ]);
     });
 
+    it('blocks a nested style across three winners, recovers when masked and ignores comments', async () => {
+        const game = await primed(true);
+        const root = 'panorama/styles/root.vcss_c';
+        const via = 'panorama/styles/nested.vcss_c';
+        const duplicate = '@import url("s2r://' + COMMON + '");';
+        writeMod(game, 'pak02_dir.vpk', { [HUD]: include(COMMON) + include(root) }, PAD + 3);
+        writeMod(game, 'pak03_dir.vpk', { [root]: '@import url("s2r://' + via + '");' }, PAD + 4);
+        writeMod(game, 'pak05_dir.vpk', { [via]: duplicate }, PAD + 6);
+        const review = await getLaunchPreflight(game.root);
+        expect(review.brokenDependencies).toContainEqual(expect.objectContaining({
+            modId: 'pak05_dir.vpk', entry: via, missing: COMMON, doubleLoadLayout: HUD,
+        }));
+        await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+        expect(h.starts).toBe(0);
+        writeMod(game, 'pak04_dir.vpk', { [via]: '/* ' + duplicate + ' */ .safe {}' }, PAD + 5);
+        resetLaunchPreflightForTests();
+        expect((await getLaunchPreflight(game.root)).brokenDependencies).toEqual([]);
+        await disableMod(game.root, await idOf(game, 'pak04_dir.vpk'));
+        resetLaunchPreflightForTests();
+        expect((await getLaunchPreflight(game.root)).brokenDependencies).toHaveLength(1);
+    });
+
     it('finds a style a nested sheet imports again after the layout included it (December 14 startup crash)', async () => {
         const { doubleStyleLoads, referencesInSource } = await import('./panoramaDependencies');
         const layout = 'panorama/layout/hud.vxml_c';

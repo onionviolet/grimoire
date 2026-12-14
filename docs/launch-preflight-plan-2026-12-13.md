@@ -161,3 +161,9 @@ Read-only runs against the live install on the PC (build 6913, Steam 27334807, 8
 The live set with the private December QOL Lock candidate: no crash suspects, no confirmed breaks, no unknowns, four probable entries, all stale hero models that win load order (familiar_wip in pak17, yamato in pak25, unicorn in pak41, chrono in pak46). vdata-check found 0 of 83 mods with stale game data. Cold review 3.3 s, warm 0.14 s.
 
 **Awaiting Weibao.** New English copy: `readerUnavailableExplanation`, `dataIncompleteExplanation`, `brokenOutranks`, `modelReason`. Blocking on `reader-unavailable` and `data-check-incomplete` follows the existing unknown rule, which is itself undecided.
+
+## December 14, 2026 · Weibao's launch safety goal
+
+Catch the startup error before launch across mods, combinations, and load orders. The December 14 crash is a regression case, not a list of filenames to ban. For each candidate, use the effective providers in the current build, report the failing dependency and mod, and verify zero process starts on a confirmed error. An unreadable build, missing reader or failed decode remains explicitly unverified. Recheck after changing order or disabling an override. A static pass cannot guarantee runtime safety.
+
+Codex checked the single-pack blind spot in a disposable game. The new three-provider test failed on 6fa2fe4e, then passed after joining winning references. It covers a layout, root style and nested style split across packs, a safe earlier override containing a commented import and recurrence after disabling it. The installed build still lacks this change. Next compare shipped and loose styles absent from mod dumps, missing or partial decode, conflicting providers after staging, and every launcher path with fake process starts. Preserve known valid direct reuses and test ambiguous order separately. Do not launch the live game for a negative control.
