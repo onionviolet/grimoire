@@ -27,8 +27,10 @@ export function LaunchPreflightHost() {
   const blocked = unverified || broken.length > 0;
   const canDisable = !(review?.unverified ?? []).some(item => !item.modId);
   const unreadable = (review?.unverified ?? []).filter(item => item.reason === 'dependencies-unreadable');
+  const incomplete = (review?.unverified ?? []).filter(item => item.reason === 'data-check-incomplete');
+  const reader = (review?.unverified ?? []).find(item => item.reason === 'reader-unavailable');
   const modIds = [...new Set([...crashes.map(item => item.modId), ...risks.map(item => item.modId), ...broken.map(item => item.modId),
-    ...unreadable.flatMap(item => item.modId ? [item.modId] : [])])];
+    ...[...unreadable, ...incomplete].flatMap(item => item.modId ? [item.modId] : [])])];
 
   const finish = (launch: boolean) => {
     setBusy(null);
@@ -66,6 +68,14 @@ export function LaunchPreflightHost() {
       onClose={() => { if (!busy) finish(false); }} />
     {review && <div className="space-y-4 p-4">
       {(review?.unverified ?? []).some(item => item.reason === 'build-unreadable') && <p className="text-sm text-text-primary">{t('launchPreflight.unverifiedExplanation')}</p>}
+      {reader && <section className="space-y-1">
+        <p className="text-sm text-text-primary">{t('launchPreflight.readerUnavailableExplanation')}</p>
+        {reader.detail && <span className="block break-all font-mono text-2xs text-text-secondary">{reader.detail}</span>}
+      </section>}
+      {incomplete.length > 0 && <section className="space-y-2">
+        <p className="text-sm text-text-primary">{t('launchPreflight.dataIncompleteExplanation', { count: incomplete.length })}</p>
+        <ul className="space-y-1">{incomplete.map(item => <li key={item.modId} className="font-mod-title break-words text-sm text-text-primary">{item.modName}</li>)}</ul>
+      </section>}
       {unreadable.length > 0 && <section className="space-y-2">
         <p className="text-sm text-text-primary">{t('launchPreflight.unreadableExplanation', { count: unreadable.length })}</p>
         <ul className="space-y-1">{unreadable.map(item => <li key={item.modId} className="font-mod-title break-words text-sm text-text-primary">{item.modName}</li>)}</ul>
@@ -77,6 +87,7 @@ export function LaunchPreflightHost() {
             <span className="font-mod-title break-words">{item.modName}</span>
             <span className="block break-all font-mono text-2xs text-text-secondary">{t('launchPreflight.brokenDetail', { entry: item.entry, missing: item.missing })}</span>
             {item.disabledSupplier && <span className="block text-xs text-text-secondary">{t('launchPreflight.brokenSupplier', { name: item.disabledSupplier })}</span>}
+            {item.outranks?.length ? <span className="block text-xs text-text-secondary">{t('launchPreflight.brokenOutranks', { names: item.outranks.join(', ') })}</span> : null}
           </li>)}
         </ul>
       </section>}
@@ -93,12 +104,14 @@ export function LaunchPreflightHost() {
         <p className="text-sm text-text-primary">{t('launchPreflight.patchExplanation', { count: risks.length })}</p>
         <ul className="max-h-56 space-y-2 overflow-y-auto">
           {risks.map(item => {
-            const paths = [...item.panoramaPaths, ...item.vdataPaths, ...item.missingPaths];
+            const models = item.modelPaths ?? [];
+            const paths = [...item.panoramaPaths, ...item.vdataPaths, ...item.missingPaths, ...models];
             return <li key={item.key} className="text-sm text-text-primary">
               <span className="font-mod-title break-words">{item.modName}</span>
               {item.panoramaPaths.length > 0 && <span className="block text-xs text-text-secondary">{t('launchPreflight.panoramaReason')}</span>}
               {item.vdataPaths.length > 0 && <span className="block text-xs text-text-secondary">{t('launchPreflight.vdataReason')}</span>}
               {item.missingPaths.length > 0 && <span className="block text-xs text-text-secondary">{t('launchPreflight.missingReason')}</span>}
+              {models.length > 0 && <span className="block text-xs text-text-secondary">{t('launchPreflight.modelReason')}</span>}
               {paths.slice(0, PATHS_SHOWN).map(path => <span key={path} className="block break-all font-mono text-2xs text-text-secondary">{path}</span>)}
               {paths.length > PATHS_SHOWN && <span className="block text-2xs text-text-tertiary">{t('launchPreflight.morePaths', { count: paths.length - PATHS_SHOWN })}</span>}
             </li>;

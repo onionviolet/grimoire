@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
-import { promises as fs } from 'fs';
+import { existsSync, promises as fs } from 'fs';
 import { dirname, join } from 'path';
+import { buildAssetClaimsIndex, type AssetClaimsIndex } from '../../../src/lib/assetClaims';
 import type { LaunchBrokenDependency, LaunchCrashSuspect, LaunchPatchRisk, LaunchPreflight, LaunchUnverified } from '../../../src/types/launchPreflight';
 import { getUserDataPath } from '../utils/paths';
 import { dismissCrashAdvisory, getCrashAdvisories, refreshCrashAdvisories } from './crashAdvisories';
@@ -9,8 +10,8 @@ import { getCitadelPath, isReservedPriorityVpkPath } from './deadlock';
 import { foundryBuildDiff, foundryBuildFingerprintKey } from './foundryCatalog';
 import { getModMetadata } from './metadata';
 import { scanModsReadOnly, type Mod } from './mods';
-import { panoramaReferences } from './panoramaDependencies';
-import { checkOutdatedVdata, outdatedVdataSnapshot } from './vdataCheck';
+import { panoramaReferences, vpkmergeProblem } from './panoramaDependencies';
+import { checkOutdatedVdata, outdatedVdataSnapshot, staleModelsSnapshot, vdataCheckState } from './vdataCheck';
 import { parseVpkDirectoryCached, parseVpkEntryIndex } from './vpk';
 
 /**
@@ -122,7 +123,7 @@ function patchRiskKey(buildKey: string, mods: Mod[], mod: Mod, flagged: string[]
         .update(JSON.stringify([buildKey, mod.id, mod.size, overlapOrder(mods, mod), contentDigest(mod, flagged)])).digest('hex');
 }
 
-interface Scan { mods: Mod[]; providers: Mod[]; disabled: Mod[] }
+interface Scan { mods: Mod[]; providers: Mod[]; disabled: Mod[]; claims: AssetClaimsIndex }
 
 /**
  * Enabled user mods, plus every enabled package that can supply a file. Locker
@@ -132,17 +133,43 @@ interface Scan { mods: Mod[]; providers: Mod[]; disabled: Mod[] }
 async function activeScan(deadlockPath: string): Promise<Scan> {
     const all = await scanModsReadOnly(deadlockPath);
     const providers = all.filter(mod => mod.enabled);
-    return { mods: providers.filter(mod => !isReservedPriorityVpkPath(mod.path)), providers, disabled: all.filter(mod => !mod.enabled) };
+    // The scan returns enabled mods in the order the engine searches them
+    // (priority root, then addons, then overflow folders, lowest pakNN first).
+    // Position in that order is the priority, so the one written-down rule,
+    // "lowest enabled priority wins", picks the copy of a shared file that loads.
+    // Engine mount order itself is Grimoire's model, not observed in game here.
+    const claims = buildAssetClaimsIndex([], providers.map((mod, index) => ({ id: mod.id, enabled: true, priority: index,
+        entries: parseVpkDirectoryCached(mod.path) ?? [] })));
+    return { mods: providers.filter(mod => !isReservedPriorityVpkPath(mod.path)), providers, disabled: all.filter(mod => !mod.enabled), claims };
+}
+
+/** True when this mod's copy of a path is not the one the game loads, because another enabled mod outranks it. */
+function masked(scan: Scan, mod: Mod, path: string): boolean {
+    const winner = scan.claims.winnerOf(path);
+    return winner !== null && winner !== mod.id;
 }
 
 let stock: { buildKey: string; paths: Set<string> | null } | undefined;
 
-/** Entry paths of the current base pack, cached per build. Null: unreadable, so unknown. */
+/**
+ * Entry paths of the base game, cached per build: citadel/pak01 and core/pak01,
+ * the two packs the stock search paths mount. Core matters: it ships 62 Panorama
+ * files (panorama_base, popups_shared, tooltip_base, split_label...), and before
+ * 2026-12-13 a mod including one of them read as a confirmed missing file.
+ * Null: citadel's pack is unreadable, so unknown. A missing core pack only
+ * narrows the base set.
+ */
 function stockPaths(deadlockPath: string, buildKey: string): Set<string> | null {
     if (stock?.buildKey === buildKey) return stock.paths;
     const index = parseVpkEntryIndex(join(getCitadelPath(deadlockPath), 'pak01_dir.vpk'));
-    stock = { buildKey, paths: index ? new Set(index.map(entry => entry.path.toLowerCase())) : null };
+    const core = index ? parseVpkEntryIndex(join(deadlockPath, 'game', 'core', 'pak01_dir.vpk')) : null;
+    stock = { buildKey, paths: index ? new Set([...index, ...(core ?? [])].map(entry => entry.path.toLowerCase())) : null };
     return stock.paths;
+}
+
+/** A loose file under citadel/ or core/ also satisfies a load (both are Game search paths). */
+function looseFile(deadlockPath: string, path: string): boolean {
+    return existsSync(join(getCitadelPath(deadlockPath), path)) || existsSync(join(deadlockPath, 'game', 'core', path));
 }
 
 interface DependencyReview {
@@ -150,39 +177,38 @@ interface DependencyReview {
     /** Mod id to files a reference cannot find, where the evidence is weaker than a block. */
     probable: Map<string, string[]>;
     unverified: LaunchUnverified[];
+    /** Mods whose Panorama files could not be decoded. Turned into findings once the reader itself is checked. */
+    unreadable: Mod[];
 }
 
 /**
  * Follows what each reviewed mod's Panorama files load and checks that the
- * current game or an enabled mod provides it. A missing include or script in a
- * file that replaces a base-game file, with no other mod shipping the same path,
- * is confirmed. A missing style import, a file nothing in the base game loads,
- * or a path another mod also ships (so the winner is unknown) is only probable.
+ * current game (citadel and core packs, loose files) or an enabled mod provides
+ * it. Only the copy of a file that wins load order is judged: a mod whose
+ * layout another enabled mod outranks never has that layout loaded, so its
+ * references cannot break anything. A missing include or script in a winning
+ * file that replaces a base-game file is confirmed, and the finding names the
+ * mods it outranks. A missing style import, tooltip layout or particle, or a
+ * file nothing in the base game loads, is only probable.
  */
 async function reviewDependencies(deadlockPath: string, scan: Scan, buildKey: string): Promise<DependencyReview> {
-    const review: DependencyReview = { broken: [], probable: new Map(), unverified: [] };
+    const review: DependencyReview = { broken: [], probable: new Map(), unverified: [], unreadable: [] };
     const withCode = scan.mods.filter(mod => (parseVpkDirectoryCached(mod.path) ?? []).some(isPanoramaCode));
     if (!withCode.length) return review;
     const base = stockPaths(deadlockPath, buildKey);
     if (!base) return { ...review, unverified: [{ reason: 'build-unreadable' }] };
-    const shippers = new Map<string, string[]>();
-    for (const mod of scan.providers) {
-        for (const path of parseVpkDirectoryCached(mod.path) ?? []) {
-            const key = path.toLowerCase();
-            shippers.set(key, [...(shippers.get(key) ?? []), mod.id]);
-        }
-    }
+    const names = new Map(scan.providers.map(mod => [mod.id, modName(mod)]));
     for (const mod of withCode) {
         const refs = await panoramaReferences(mod.path);
-        if (!refs) { review.unverified.push({ reason: 'dependencies-unreadable', modId: mod.id, modName: modName(mod) }); continue; }
+        if (!refs) { review.unreadable.push(mod); continue; }
         for (const ref of refs) {
-            if (base.has(ref.to) || shippers.has(ref.to)) continue;
-            const replacesBase = base.has(ref.from);
-            const shared = (shippers.get(ref.from)?.length ?? 0) > 1;
-            if (ref.kind !== 'import' && replacesBase && !shared) {
+            if (masked(scan, mod, ref.from)) continue;
+            if (base.has(ref.to) || scan.claims.winnerOf(ref.to) || looseFile(deadlockPath, ref.to)) continue;
+            if ((ref.kind === 'include' || ref.kind === 'script') && base.has(ref.from)) {
                 const supplier = scan.disabled.find(other => (parseVpkDirectoryCached(other.path) ?? []).some(path => path.toLowerCase() === ref.to));
+                const outranks = (scan.claims.byPath.get(ref.from)?.enabledClaimants ?? []).filter(id => id !== mod.id).map(id => names.get(id) ?? id);
                 review.broken.push({ modId: mod.id, modName: modName(mod), entry: ref.from, missing: ref.to,
-                    ...(supplier ? { disabledSupplier: modName(supplier) } : {}) });
+                    ...(supplier ? { disabledSupplier: modName(supplier) } : {}), ...(outranks.length ? { outranks } : {}) });
             } else {
                 review.probable.set(mod.id, [...new Set([...(review.probable.get(mod.id) ?? []), ref.to])].sort());
             }
@@ -190,6 +216,25 @@ async function reviewDependencies(deadlockPath: string, scan: Scan, buildKey: st
     }
     review.broken = review.broken.slice(0, 50);
     return review;
+}
+
+/** Entries the game-data and hero-model check reads. A mod with neither needs no result from it. */
+const needsDataCheck = (path: string): boolean => /\.vdata_c$/i.test(path) || /^models\/.+\.vmdl_c$/i.test(path);
+
+/**
+ * Unknowns from the readers, reported once. If vpkmerge itself does not run,
+ * every decode and data check failed for the same reason: one finding with the
+ * tool's error, not a defect blamed on each mod. Otherwise each mod that could
+ * not be read or checked is named, so it can be disabled.
+ */
+async function readerFindings(undecodable: Mod[], unchecked: Mod[]): Promise<LaunchUnverified[]> {
+    if (!undecodable.length && !unchecked.length) return [];
+    const problem = await vpkmergeProblem();
+    if (problem) return [{ reason: 'reader-unavailable', detail: problem }];
+    return [
+        ...undecodable.map(mod => ({ reason: 'dependencies-unreadable' as const, modId: mod.id, modName: modName(mod) })),
+        ...unchecked.filter(mod => !undecodable.includes(mod)).map(mod => ({ reason: 'data-check-incomplete' as const, modId: mod.id, modName: modName(mod) })),
+    ];
 }
 
 async function crashSuspects(mods: Mod[]): Promise<LaunchCrashSuspect[]> {
@@ -201,27 +246,35 @@ async function crashSuspects(mods: Mod[]): Promise<LaunchCrashSuspect[]> {
         .map(({ id, modId, modName, entry, crashedAt, gameBuild }) => ({ id, modId, modName, entry, crashedAt, gameBuild }));
 }
 
-async function patchRisks(deadlockPath: string, mods: Mod[], buildKey: string, probable: Map<string, string[]>): Promise<LaunchPatchRisk[]> {
-    await waitAtMost(checkOutdatedVdata(deadlockPath, mods.map(mod => mod.path)), VDATA_CHECK_WAIT_MS);
+interface PatchReview { risks: LaunchPatchRisk[]; unchecked: Mod[] }
+
+async function patchRisks(deadlockPath: string, scan: Scan, buildKey: string, probable: Map<string, string[]>): Promise<PatchReview> {
+    const mods = scan.mods;
+    await waitAtMost(checkOutdatedVdata(deadlockPath, mods.map(mod => mod.path), { retryFailed: true }), VDATA_CHECK_WAIT_MS);
     const index = await currentPatchIndex(deadlockPath, buildKey);
     const acknowledged = new Set((await loadAcks(buildKey)).keys);
     const risks: LaunchPatchRisk[] = [];
+    const unchecked: Mod[] = [];
+    // A finding about a file this mod ships but does not win is about a copy the game never loads.
+    const loads = (mod: Mod) => (path: string) => !masked(scan, mod, path);
     for (const mod of mods) {
-        const vdataPaths = (outdatedVdataSnapshot(mod.path) ?? []).map(item => item.entry);
+        if (vdataCheckState(mod.path) !== 'done' && (parseVpkDirectoryCached(mod.path) ?? []).some(needsDataCheck)) unchecked.push(mod);
+        const vdataPaths = (outdatedVdataSnapshot(mod.path) ?? []).map(item => item.entry).filter(loads(mod));
+        const modelPaths = (staleModelsSnapshot(mod.path) ?? []).map(item => item.entry).filter(loads(mod)).sort();
         let panoramaPaths: string[] = [];
         if (index) {
             const review = reviewPatchChanges(parseVpkDirectoryCached(mod.path), index);
-            panoramaPaths = [...new Set([...review.changedPaths, ...review.relatedPaths])].filter(isPanoramaCode).sort();
+            panoramaPaths = [...new Set([...review.changedPaths, ...review.relatedPaths])].filter(isPanoramaCode).filter(loads(mod)).sort();
         }
         const missingPaths = probable.get(mod.id) ?? [];
-        if (vdataPaths.length || panoramaPaths.length || missingPaths.length) {
-            const key = patchRiskKey(buildKey, mods, mod, [...panoramaPaths, ...vdataPaths, ...missingPaths]);
+        if (vdataPaths.length || panoramaPaths.length || missingPaths.length || modelPaths.length) {
+            const key = patchRiskKey(buildKey, mods, mod, [...panoramaPaths, ...vdataPaths, ...missingPaths, ...modelPaths]);
             if (acknowledged.has(key)) continue;
             risks.push({ key, modId: mod.id, modName: modName(mod), panoramaPaths: panoramaPaths.slice(0, 20), vdataPaths: vdataPaths.slice(0, 20),
-                missingPaths: missingPaths.slice(0, 20) });
+                missingPaths: missingPaths.slice(0, 20), ...(modelPaths.length ? { modelPaths: modelPaths.slice(0, 20) } : {}) });
         }
     }
-    return risks;
+    return { risks, unchecked };
 }
 
 export async function getLaunchPreflight(deadlockPath: string): Promise<LaunchPreflight> {
@@ -231,11 +284,12 @@ export async function getLaunchPreflight(deadlockPath: string): Promise<LaunchPr
     // Without a build there is nothing to compare against. That is unknown, never clear.
     if (!buildKey) return { crashSuspects: await crashSuspects(scan.mods), patchRisks: [], brokenDependencies: [], unverified: [{ reason: 'build-unreadable' }] };
     const dependencies = await reviewDependencies(deadlockPath, scan, buildKey);
+    const patch = await patchRisks(deadlockPath, scan, buildKey, dependencies.probable);
     return {
         crashSuspects: await crashSuspects(scan.mods),
-        patchRisks: await patchRisks(deadlockPath, scan.mods, buildKey, dependencies.probable),
+        patchRisks: patch.risks,
         brokenDependencies: dependencies.broken,
-        unverified: dependencies.unverified,
+        unverified: [...dependencies.unverified, ...await readerFindings(dependencies.unreadable, patch.unchecked)],
     };
 }
 

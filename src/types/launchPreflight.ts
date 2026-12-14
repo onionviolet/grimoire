@@ -25,6 +25,8 @@ export interface LaunchPatchRisk {
   vdataPaths: string[];
   /** Files its Panorama layouts or styles load that nothing provides, where the evidence is weaker than a confirmed block. */
   missingPaths: string[];
+  /** Hero models whose camera and aim attachments predate the current game. Camera breaks for that hero; startup is unaffected. */
+  modelPaths?: string[];
 }
 
 /**
@@ -41,6 +43,8 @@ export interface LaunchBrokenDependency {
   missing: string;
   /** A disabled mod that ships the missing file, when one exists. */
   disabledSupplier?: string;
+  /** Other enabled mods that ship the same file and lose to this one in load order, so this copy is the one the game loads. */
+  outranks?: string[];
 }
 
 /**
@@ -49,10 +53,14 @@ export interface LaunchBrokenDependency {
  */
 export interface LaunchUnverified {
   /** `build-unreadable`: the game build could not be read, so no update comparison was possible.
-   *  `dependencies-unreadable`: a mod's Panorama files could not be decoded, so what they load is unknown. */
-  reason: 'build-unreadable' | 'dependencies-unreadable';
+   *  `dependencies-unreadable`: a mod's Panorama files could not be decoded, so what they load is unknown.
+   *  `reader-unavailable`: vpkmerge itself does not run, so no mod's menu files or game data could be read. One finding, not one per mod.
+   *  `data-check-incomplete`: the game data and hero model check for this mod did not finish or failed. */
+  reason: 'build-unreadable' | 'dependencies-unreadable' | 'reader-unavailable' | 'data-check-incomplete';
   modId?: string;
   modName?: string;
+  /** The reader's own error, for `reader-unavailable`. */
+  detail?: string;
 }
 
 export interface LaunchPreflight {

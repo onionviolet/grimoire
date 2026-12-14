@@ -12,9 +12,21 @@ import { runVpkmergeStdout } from './modMerger';
  * entries, 1,102 `src` includes and 5 distinct style imports): every layout and
  * script include resolved inside the base pack, and one style `@import` did not.
  * So a missing include is strong evidence and a missing `@import` is weak.
+ * Correction, 2026-12-13: that one import (split_label) resolves in
+ * game/core/pak01_dir.vpk, which the game mounts as `Game core`. The base set
+ * the caller checks against must include core.
+ *
+ * Tooltip layouts (`file://{resources}/layout/...xml`) and particle panels
+ * (`particleName="...vpcf"`) resolve fully in stock (2 and 21 references, none
+ * missing), so a missing one is useful evidence. Images are not read: stock
+ * itself references 1,250 of 3,134 images that neither base pack ships, so a
+ * missing image says nothing about a mod. Scripts create panels by type name
+ * (`$.CreatePanel("Panel", ...)`); none of the real mods examined loads a
+ * layout file from script, so script panel creation adds no file references.
  */
 
-export type PanoramaReferenceKind = 'include' | 'script' | 'import';
+/** include and script are strong evidence; import, tooltip layout and particle are weaker. */
+export type PanoramaReferenceKind = 'include' | 'script' | 'import' | 'layout' | 'particle';
 export interface PanoramaReference {
     /** Compiled entry path of the file that holds the reference, lowercase. */
     from: string;
@@ -24,8 +36,14 @@ export interface PanoramaReference {
 }
 
 const SOURCE_EXTENSIONS = /\.(?:vxml|vcss|vjs|vts)$/i;
-const SRC = /\b(?:src|href)="s2r:\/\/(panorama\/[^"]+?\.(?:vcss|vjs|vxml|vts))(?:_c)?"/gi;
-const IMPORT = /@(?:import|include)[^;\n]*?["'(]\s*s2r:\/\/(panorama\/[^"')\s;]+?\.vcss)(?:_c)?/gi;
+// A path never holds quotes, whitespace, `+` or braces. Without this, `[^"]` ran
+// across JavaScript string concatenation ('features/' + id + '/manifest.vjs')
+// and reported a file name that is really code (seen in the QOL Lock pack).
+const PATH = String.raw`[^"'()\s+{}$<>;,\\]+?`;
+const SRC = new RegExp(String.raw`\b(?:src|href)="s2r:\/\/(panorama\/${PATH}\.(?:vcss|vjs|vxml|vts))(?:_c)?"`, 'gi');
+const IMPORT = new RegExp(String.raw`@(?:import|include)[^;\n]*?["'(]\s*s2r:\/\/(panorama\/${PATH}\.vcss)(?:_c)?`, 'gi');
+const TOOLTIP = new RegExp(String.raw`file:\/\/\{resources\}\/(layout\/${PATH})\.xml`, 'gi');
+const PARTICLE = new RegExp(String.raw`particleName="(particles\/${PATH}\.vpcf)(?:_c)?"`, 'gi');
 const DUMP_TIMEOUT_MS = 60_000;
 
 const cache = new Map<string, PanoramaReference[]>();
@@ -46,6 +64,8 @@ export function referencesInSource(from: string, text: string): PanoramaReferenc
         refs.push({ from, to: `${match[1].toLowerCase()}_c`, kind: match[1].toLowerCase().endsWith('.vjs') ? 'script' : 'include' });
     }
     for (const match of text.matchAll(IMPORT)) refs.push({ from, to: `${match[1].toLowerCase()}_c`, kind: 'import' });
+    for (const match of text.matchAll(TOOLTIP)) refs.push({ from, to: `panorama/${match[1].toLowerCase()}.vxml_c`, kind: 'layout' });
+    for (const match of text.matchAll(PARTICLE)) refs.push({ from, to: `${match[1].toLowerCase()}_c`, kind: 'particle' });
     return refs.filter(ref => ref.to !== from);
 }
 
@@ -74,6 +94,20 @@ export async function panoramaReferences(vpkPath: string): Promise<PanoramaRefer
         return null;
     } finally {
         await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+}
+
+/**
+ * Null when vpkmerge itself starts and answers; otherwise why it cannot. Lets a
+ * failed decode be told apart: a broken or missing tool is one problem with
+ * the reader, not a defect in every mod it was asked to read.
+ */
+export async function vpkmergeProblem(): Promise<string | null> {
+    try {
+        await runVpkmergeStdout(['--version'], 10_000);
+        return null;
+    } catch (error) {
+        return (error instanceof Error ? error.message : String(error)).slice(0, 300);
     }
 }
 

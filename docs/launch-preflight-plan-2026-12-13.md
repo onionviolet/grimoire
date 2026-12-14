@@ -117,3 +117,47 @@ Change records, in the order the work happened. Everything used disposable files
 ### State at handoff
 
 Commits so far: 88c8dada, c2a31514, plus the dependency slice commit. Not pushed. Gates: `.local/coord-1214/gate.ps1` (typecheck, eslint on changed files, ui:check, encoding, i18n, 10 focused files, 8 previously failing files single worker), logs `gate-195142-*.log`. The full parallel `pnpm test` was last run before this slice (7,202 pass) and is not rerun. Awaiting Weibao: no acknowledgement for confirmed or unreadable findings, the new English strings, and blocking on unreadable mods.
+
+## December 13 real-set run and detection fixes (W-GRIM2)
+
+Read-only runs against the live install on the PC (build 6913, Steam 27334807, 83 enabled addon VPKs) with a temp copy of the real Grimoire userData and the bundled vpkmerge 0.30.1, plus disposable tests. Logs and outputs under `.local/coord-1214/` on the PC (`probe-out/`, `live-checks/`).
+
+### 1. The base game includes core
+
+- **User goal.** A confirmed block must mean the file is really missing, or users learn to ignore it.
+- **What prior work got wrong.** The base set was citadel's `pak01_dir.vpk` only. The game also mounts `Game core`, and `core/pak01_dir.vpk` ships 62 Panorama files, including `panorama_base`, `popups_shared`, `tooltip_base` and `split_label`. The earlier calibration read stock's `@import` of `split_label` as dangling and treated missing imports as weak for that reason; the file was in core all along. A mod layout that `<include>`s a core style would have been a confirmed block.
+- **Reference examined.** Directory listings of `game/core/pak01_dir.vpk` (2,423 entries) and `game/citadel/pak01_dir.vpk` on the live install; the real QOL Lock pack's probable finding on `split_label`.
+- **Alternative considered.** Keeping a list of known-dangling stock imports. Rejected: it hides the cause and goes stale with the next update.
+- **Observable improvement.** Base set = citadel pak01 + core pak01, plus loose files under `citadel/` and `core/`. The live QOL Lock finding on `split_label` is gone. Test: core and loose files count as provided.
+- **Still unsatisfactory.** Other packs a future build adds to the stock search paths are not discovered from gameinfo.gi; the two packs are named in code.
+
+### 2. Load order picks the copy that loads
+
+- **User goal.** Know which of two mods shipping the same file actually matters.
+- **What prior work got wrong.** Any path shipped by two enabled mods stayed "probable", for both mods, whatever the order. A broken copy that loses never loads, and a broken copy that wins is as bad as an unshared one.
+- **Reference examined.** The live set has 19 contested review-relevant paths. Example: `vampirebat.vmdl_c` ships in pak08 (current), pak10, pak27, pak43 (stale attachments); pak08 wins. Haze ships in pak05 (current) and pak30 (stale). Grimoire's own rule is in `src/lib/assetClaims.ts` ("lowest enabled priority wins"), and `scanModsReadOnly` returns enabled mods in search order (priority root, addons, overflow folders, then pakNN).
+- **Alternative considered.** A third copy of the ordering rule in the preflight. Rejected in favor of `buildAssetClaimsIndex` with scan position as priority.
+- **Observable improvement.** Dependency, Panorama-change, vdata and model findings consider only files the mod wins. A winning layout that replaces a base file and includes a missing file is confirmed and names the mods it outranks (`outranks`). Tests: winner confirmed with `outranks`, reversed order reports nothing. On the live set, 4 of 8 stale-model mods drop out as masked.
+- **Still unsatisfactory.** The order is Grimoire's model of the engine. Engine mount order has not been observed in game on this build.
+
+### 3. A broken reader is one unknown, never a pass
+
+- **User goal.** If Grimoire's own tool breaks, say so once; never blame every mod, and never pass silently.
+- **What prior work got wrong.** A missing or broken vpkmerge made every Panorama mod "unreadable" (blaming the mods). For game data, each mod was marked checked before the spawn ran, so a failed spawn or a result that arrived after the 15 s wait read as "no stale data" for that file version.
+- **Reference examined.** `modMerger.ts` binary resolution (env override, settings override, bundled path), `vdataCheck.ts` snapshot flow.
+- **Alternative considered.** Retrying failed checks on every background scan. Rejected: the existing test keeps a broken tool from respawning on each library scan. Only the launch review retries.
+- **Observable improvement.** A `--version` probe separates the tool from the mods: `reader-unavailable` with the tool's error, one finding. vdata results carry a state (pending, done, failed); a mod that ships vdata or models without a finished check is `data-check-incomplete`, named, and can be disabled. Tests: broken reader gives one finding and zero starts, recovery after the reader works; a silent data check blocks, then the retry clears and launches once.
+- **Still unsatisfactory.** Both unknowns block the modded route with no launch-anyway, which is the pending policy decision.
+
+### 4. References: what was added and what was not
+
+- Added: tooltip layouts (`file://{resources}/layout/...xml`) and particle panels (`particleName`), both probable. Stock resolves all of them (2 and 21).
+- Fixed: a path can no longer span quotes, `+` or whitespace. The live QOL Lock candidate produced `panorama/scripts/features/' + featureid + '/manifest.vjs_c` from a JavaScript string concatenation.
+- Not added: images. Stock references 1,250 of 3,134 images that neither base pack ships, so a missing image says nothing. Script panel creation: every `$.CreatePanel` in the real mods passes an engine panel type, and none calls `BLoadLayout`, so there is no file to follow. Sound: `PlaySoundEffect` takes event names; following them needs `vpkmerge soundevents` decoding and was not done.
+- Stale hero models (camera and aim attachments) now appear as a probable, reviewable reason (`modelPaths`) when the stale copy wins.
+
+### Real-set result after the fixes
+
+The live set with the private December QOL Lock candidate: no crash suspects, no confirmed breaks, no unknowns, four probable entries, all stale hero models that win load order (familiar_wip in pak17, yamato in pak25, unicorn in pak41, chrono in pak46). vdata-check found 0 of 83 mods with stale game data. Cold review 3.3 s, warm 0.14 s.
+
+**Awaiting Weibao.** New English copy: `readerUnavailableExplanation`, `dataIncompleteExplanation`, `brokenOutranks`, `modelReason`. Blocking on `reader-unavailable` and `data-check-incomplete` follows the existing unknown rule, which is itself undecided.

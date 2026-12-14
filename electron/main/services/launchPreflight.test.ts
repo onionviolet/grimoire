@@ -20,9 +20,11 @@ vi.mock('./deadlock', () => ({ isReservedPriorityVpkPath: (path: string) => path
 vi.mock('./vdataCheck', () => ({
     checkOutdatedVdata: vi.fn(() => Promise.resolve()),
     outdatedVdataSnapshot: vi.fn(() => undefined),
+    staleModelsSnapshot: vi.fn(() => undefined),
+    vdataCheckState: vi.fn(() => 'done'),
 }));
 vi.mock('./vpk', () => ({ parseVpkDirectoryCached: vi.fn(() => []), parseVpkEntryIndex: vi.fn(() => []) }));
-vi.mock('./panoramaDependencies', () => ({ panoramaReferences: vi.fn(async () => []) }));
+vi.mock('./panoramaDependencies', () => ({ panoramaReferences: vi.fn(async () => []), vpkmergeProblem: vi.fn(async () => null) }));
 
 import { dismissCrashAdvisory, getCrashAdvisories } from './crashAdvisories';
 import { foundryBuildDiff, foundryBuildFingerprintKey } from './foundryCatalog';

@@ -24,7 +24,9 @@ const BATCH_SIZE = 50;
 const CAMERA_MODEL = /^models\/(?:heroes[^/]*\/.+|abilities\/nano_catform_model)\.vmdl_c$/;
 
 interface FileStat { size: number; mtimeMs: number }
-interface Snapshot extends FileStat { outdated: OutdatedVdata[]; staleModels: StaleModel[] }
+/** `pending` until both checks answered for this file version, `failed` when a
+ *  check it needed did not answer (spawn error, older binary, crash). */
+interface Snapshot extends FileStat { outdated: OutdatedVdata[]; staleModels: StaleModel[]; state: 'pending' | 'done' | 'failed' }
 interface CliResult<R> { mod: string; reports?: R[] }
 interface VdataReport { entry: string; missing: string[] }
 interface ModelReport { entry: string; status: string; stale: string[] }
@@ -48,6 +50,18 @@ export function staleModelsSnapshot(path: string): StaleModel[] | undefined {
     return entry?.staleModels.length && isCurrent(path, entry) ? entry.staleModels : undefined;
 }
 
+/**
+ * Whether the check finished for this exact file version. An empty snapshot
+ * reads the same whether the check found nothing or never ran, so callers that
+ * must not read "unknown" as "clear" ask this first. `unchecked`: no result for
+ * this file version yet.
+ */
+export type VdataCheckState = 'unchecked' | 'pending' | 'done' | 'failed';
+export function vdataCheckState(path: string): VdataCheckState {
+    const entry = snapshots.get(path);
+    return entry && isCurrent(path, entry) ? entry.state : 'unchecked';
+}
+
 export function moveVdataSnapshot(from: string, to: string): void {
     const value = snapshots.get(from);
     snapshots.delete(from);
@@ -58,10 +72,13 @@ export function moveVdataSnapshot(from: string, to: string): void {
 export function forgetVdataSnapshot(path: string): void { snapshots.delete(path); }
 
 /** Checks mods with no current result in the background. Sends
- *  `mod-vdata-checked` when that changes what any of their cards show. */
-export function checkOutdatedVdata(deadlockPath: string, modPaths: string[]): Promise<void> {
+ *  `mod-vdata-checked` when that changes what any of their cards show.
+ *  A failed result is not respawned by background scans until the file
+ *  changes; the launch review passes `retryFailed` so a transient failure
+ *  does not keep a mod unverified forever. */
+export function checkOutdatedVdata(deadlockPath: string, modPaths: string[], options: { retryFailed?: boolean } = {}): Promise<void> {
     queue = queue
-        .then(() => check(deadlockPath, modPaths))
+        .then(() => check(deadlockPath, modPaths, options.retryFailed ?? false))
         .catch((err) => console.warn('[vdata-check] Check failed:', err));
     return queue;
 }
@@ -77,7 +94,7 @@ function shown(modPaths: string[]): string {
     return JSON.stringify(modPaths.map((path) => [outdatedVdataSnapshot(path) ?? null, staleModelsSnapshot(path) ?? null]));
 }
 
-async function check(deadlockPath: string, modPaths: string[]): Promise<void> {
+async function check(deadlockPath: string, modPaths: string[], retryFailed: boolean): Promise<void> {
     const base = join(getCitadelPath(deadlockPath), 'pak01_dir.vpk');
     const baseStat = statSync(base, { throwIfNoEntry: false });
     if (!baseStat) return;
@@ -93,48 +110,59 @@ async function check(deadlockPath: string, modPaths: string[]): Promise<void> {
         const stat = statSync(path, { throwIfNoEntry: false });
         if (!stat) continue;
         const entry = snapshots.get(path);
-        if (entry?.size === stat.size && entry.mtimeMs === stat.mtimeMs) continue;
+        if (entry?.size === stat.size && entry.mtimeMs === stat.mtimeMs && !(retryFailed && entry.state === 'failed')) continue;
         pending.set(path, { size: stat.size, mtimeMs: stat.mtimeMs });
     }
     if (pending.size === 0) return;
 
-    // Each mod is marked checked before its spawns run, so a failed spawn
-    // costs one run per file version, not one per scan. Results land on these
-    // objects, which follow the file if it is renamed meanwhile.
-    const trees = await parseVpkDirectoriesAsync([...pending.keys()]);
+    // Each mod gets a pending snapshot before its spawns run. Results land on
+    // these objects, which follow the file if it is renamed meanwhile. A check
+    // that did not answer leaves the file `failed`, so the launch review reads
+    // it as unknown instead of clear.
     const fresh = new Map<string, Snapshot>();
-    const vdataMods: string[] = [];
-    const modelMods: string[] = [];
-    for (const [path, stat] of pending) {
-        const snapshot: Snapshot = { ...stat, outdated: [], staleModels: [] };
-        snapshots.set(path, snapshot);
-        fresh.set(path, snapshot);
-        const entries = trees.get(path) ?? [];
-        if (entries.some((entry) => entry.endsWith('.vdata_c'))) vdataMods.push(path);
-        if (entries.some((entry) => CAMERA_MODEL.test(entry))) modelMods.push(path);
-    }
-    // Only fields the mod deletes are flagged: fields it has that the game
-    // dropped are left alone.
-    for (let i = 0; i < vdataMods.length; i += BATCH_SIZE) {
-        const results = await runCheck<VdataReport>(['vdata-check', '--base', base, '--json'], vdataMods.slice(i, i + BATCH_SIZE));
-        for (const [path, reports] of results) {
-            const snapshot = fresh.get(path);
-            if (!snapshot) continue;
-            snapshot.outdated = reports
-                .map((r) => ({ entry: r.entry, missing: r.missing.filter((field) => !isEditorOnly(field)) }))
-                .filter((r) => r.missing.length > 0)
-                .map((r) => ({ entry: r.entry, missing: r.missing.length, sample: r.missing.slice(0, SAMPLE_SIZE) }));
+    const unanswered = new Set<string>();
+    let finished = false;
+    try {
+        const trees = await parseVpkDirectoriesAsync([...pending.keys()]);
+        const vdataMods: string[] = [];
+        const modelMods: string[] = [];
+        for (const [path, stat] of pending) {
+            const snapshot: Snapshot = { ...stat, outdated: [], staleModels: [], state: 'pending' };
+            snapshots.set(path, snapshot);
+            fresh.set(path, snapshot);
+            const entries = trees.get(path) ?? [];
+            if (entries.some((entry) => entry.endsWith('.vdata_c'))) vdataMods.push(path);
+            if (entries.some((entry) => CAMERA_MODEL.test(entry))) modelMods.push(path);
         }
-    }
-    for (let i = 0; i < modelMods.length; i += BATCH_SIZE) {
-        const results = await runCheck<ModelReport>(['attachments', 'check', '--base', base, '--json'], modelMods.slice(i, i + BATCH_SIZE));
-        for (const [path, reports] of results) {
-            const snapshot = fresh.get(path);
-            if (!snapshot) continue;
-            snapshot.staleModels = reports
-                .filter((r) => r.status === 'stale')
-                .map((r) => ({ entry: r.entry, attachments: r.stale }));
+        // Only fields the mod deletes are flagged: fields it has that the game
+        // dropped are left alone.
+        for (let i = 0; i < vdataMods.length; i += BATCH_SIZE) {
+            const results = await runCheck<VdataReport>(['vdata-check', '--base', base, '--json'], vdataMods.slice(i, i + BATCH_SIZE));
+            for (const path of vdataMods.slice(i, i + BATCH_SIZE)) if (!results.has(path)) unanswered.add(path);
+            for (const [path, reports] of results) {
+                const snapshot = fresh.get(path);
+                if (!snapshot) continue;
+                snapshot.outdated = reports
+                    .map((r) => ({ entry: r.entry, missing: r.missing.filter((field) => !isEditorOnly(field)) }))
+                    .filter((r) => r.missing.length > 0)
+                    .map((r) => ({ entry: r.entry, missing: r.missing.length, sample: r.missing.slice(0, SAMPLE_SIZE) }));
+            }
         }
+        for (let i = 0; i < modelMods.length; i += BATCH_SIZE) {
+            const results = await runCheck<ModelReport>(['attachments', 'check', '--base', base, '--json'], modelMods.slice(i, i + BATCH_SIZE));
+            for (const path of modelMods.slice(i, i + BATCH_SIZE)) if (!results.has(path)) unanswered.add(path);
+            for (const [path, reports] of results) {
+                const snapshot = fresh.get(path);
+                if (!snapshot) continue;
+                snapshot.staleModels = reports
+                    .filter((r) => r.status === 'stale')
+                    .map((r) => ({ entry: r.entry, attachments: r.stale }));
+            }
+        }
+        finished = true;
+    } finally {
+        // Anything still pending here was interrupted: mark it failed, never clear.
+        for (const [path, snapshot] of fresh) snapshot.state = finished && !unanswered.has(path) ? 'done' : 'failed';
     }
 
     if (shown(modPaths) !== before) {

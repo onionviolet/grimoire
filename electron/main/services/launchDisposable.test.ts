@@ -13,7 +13,8 @@ import { join, resolve, sep } from 'path';
  * real Deadlock install or the real Grimoire profile.
  */
 
-const h = vi.hoisted(() => ({ userData: '', game: '', starts: 0, settings: {} as Record<string, unknown>, decodeFails: new Set<string>() }));
+const h = vi.hoisted(() => ({ userData: '', game: '', starts: 0, settings: {} as Record<string, unknown>, decodeFails: new Set<string>(),
+    readerBroken: false, dataSilent: false, staleModels: [] as Array<[string, string]> }));
 vi.mock('electron', () => ({
     app: { getPath: () => h.userData, isPackaged: false },
     shell: { openExternal: vi.fn(async () => { h.starts++; }) },
@@ -42,6 +43,18 @@ vi.mock('./crashAdvisories', () => ({
 // at the entry path without the `_c`, which is what the real tool does for a compiled layout or style.
 vi.mock('./modMerger', () => ({
     runVpkmergeStdout: vi.fn(async (args: string[]) => {
+        // A missing or broken binary fails every call, the version probe included.
+        if (h.readerBroken) throw new Error('spawn vpkmerge.exe ENOENT');
+        if (args[0] === '--version') return 'vpkmerge 0.30.1 (test)';
+        // vdata-check and attachments check answer one row per mod, like the real --json output, unless told to go silent.
+        if (args[0] === 'vdata-check' || args[0] === 'attachments') {
+            const base = args[args.indexOf('--base') + 1];
+            const mods = args.filter(arg => /_dir\.vpk$/i.test(arg) && arg !== base);
+            if (h.dataSilent) return '[]';
+            return JSON.stringify(mods.map(mod => ({ mod, reports: args[0] === 'attachments'
+                ? h.staleModels.filter(([slot]) => mod.replace(/\\/g, '/').endsWith(`/${slot}`)).map(([, entry]) => ({ entry, status: 'stale', stale: ['aim'] }))
+                : [] })));
+        }
         if (args[0] !== 'panorama') return '[]';
         const vpk = args[args.indexOf('--vpk') + 1];
         const out = args[args.indexOf('--out-dir') + 1];
@@ -229,6 +242,9 @@ beforeEach(() => {
     h.starts = 0;
     h.settings = {};
     h.decodeFails = new Set();
+    h.readerBroken = false;
+    h.dataSilent = false;
+    h.staleModels = [];
     resetModTrialForTests();
     vi.mocked(getCrashAdvisories).mockReturnValue([]);
     vi.mocked(shell.openExternal).mockClear();
@@ -686,15 +702,12 @@ describe('Panorama dependencies (confirmed, probable, unknown)', () => {
         const game = await primed();
         writeMod(game, 'pak02_dir.vpk', { [HUD]: '@import url("s2r://panorama/styles/split_label.vcss");' }, PAD + 3);
         writeMod(game, 'pak03_dir.vpk', { 'panorama/layout/novel.vxml_c': include('panorama/styles/gone.vcss') }, PAD + 4);
-        writeMod(game, 'pak04_dir.vpk', { [HUD_SCRIPT]: include('panorama/styles/gone2.vcss') }, PAD + 5);
-        writeMod(game, 'pak05_dir.vpk', { [HUD_SCRIPT]: 'also ships the script' }, PAD + 6);
         const review = await getLaunchPreflight(game.root);
         expect(review.brokenDependencies).toEqual([]);
         const missing = Object.fromEntries(review.patchRisks.filter(r => r.missingPaths.length).map(r => [r.modId, r.missingPaths]));
         expect(missing).toEqual({
             'pak02_dir.vpk': ['panorama/styles/split_label.vcss_c'],
             'pak03_dir.vpk': ['panorama/styles/gone.vcss_c'],
-            'pak04_dir.vpk': ['panorama/styles/gone2.vcss_c'],
         });
         // Probable risks can be acknowledged and launch once.
         await acknowledgeLaunchPreflight(game.root, { crashSuspectIds: [], patchRiskKeys: review.patchRisks.map(r => r.key) });
@@ -735,6 +748,110 @@ describe('Panorama dependencies (confirmed, probable, unknown)', () => {
             beforeLaunch: async () => { await assertNoConfirmedBreak(game.root); await mark(); } }), () => undefined)).rejects.toThrow(LAUNCH_CONFIRMED_BREAK);
         expect(h.starts).toBe(0);
         expect(fileState(game)).toEqual(original);
+    });
+
+    // W-GRIM2, 2026-12-13. Load order picks the copy that loads; a shared path is no longer automatically "probable".
+    it('judges only the copy that wins load order: the winner is confirmed and names what it outranks, the loser is ignored', async () => {
+        const broken = { [HUD_SCRIPT]: include('panorama/styles/gone2.vcss') };
+        const fine = { [HUD_SCRIPT]: 'a script that loads nothing' };
+        const game = await primed();
+        writeMod(game, 'pak04_dir.vpk', broken, PAD + 5);
+        writeMod(game, 'pak05_dir.vpk', fine, PAD + 6);
+        const review = await getLaunchPreflight(game.root);
+        expect(review.brokenDependencies).toEqual([{ modId: 'pak04_dir.vpk', modName: 'Pak04', entry: HUD_SCRIPT,
+            missing: 'panorama/styles/gone2.vcss_c', outranks: ['Pak05'] }]);
+        await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+        expect(h.starts).toBe(0);
+
+        // Reversed: the broken copy loses to pak04 and never loads, so nothing about it is reported.
+        const other = await primed();
+        writeMod(other, 'pak04_dir.vpk', fine, PAD + 5);
+        writeMod(other, 'pak05_dir.vpk', broken, PAD + 6);
+        h.game = other.root;
+        const masked = await getLaunchPreflight(other.root);
+        expect(masked.brokenDependencies).toEqual([]);
+        expect(masked.patchRisks.flatMap(r => r.missingPaths)).toEqual([]);
+    });
+
+    it('counts files the game mounts from core and loose files as provided (split_label ships in core/pak01)', async () => {
+        const game = await primed();
+        const core = join(game.root, 'game', 'core');
+        mkdirSync(core, { recursive: true });
+        writeFileSync(join(core, 'pak01_dir.vpk'), vpkBytes({ 'panorama/styles/split_label.vcss_c': '.core {}', 'panorama/styles/popups_shared.vcss_c': '.p {}' }, PAD));
+        mkdirSync(join(game.citadel, 'panorama', 'styles'), { recursive: true });
+        writeFileSync(join(game.citadel, 'panorama', 'styles', 'loose.vcss_c'), '.l {}');
+        writeMod(game, 'pak02_dir.vpk', { [HUD]: include('panorama/styles/popups_shared.vcss') + include('panorama/styles/loose.vcss')
+            + '@import url("s2r://panorama/styles/split_label.vcss");' }, PAD + 3);
+        resetLaunchPreflightForTests();
+        const review = await getLaunchPreflight(game.root);
+        expect(review.brokenDependencies).toEqual([]);
+        expect(review.patchRisks.flatMap(r => r.missingPaths)).toEqual([]);
+    });
+
+    it('reports one reader problem, not a defect in every mod, when vpkmerge does not run', async () => {
+        const game = await primed();
+        writeMod(game, 'pak02_dir.vpk', { [HUD]: 'layout' }, PAD + 3);
+        writeMod(game, 'pak03_dir.vpk', { [HUD_SCRIPT]: 'script', 'scripts/heroes.vdata_c': 'data' }, PAD + 4);
+        h.readerBroken = true;
+        const review = await getLaunchPreflight(game.root);
+        expect(review.unverified).toEqual([{ reason: 'reader-unavailable', detail: 'spawn vpkmerge.exe ENOENT' }]);
+        expect(review.brokenDependencies).toEqual([]);
+        // Unknown never reads as clear: the modded route stays shut.
+        await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+        expect(h.starts).toBe(0);
+        // Fixing the reader is the recovery; nothing about the mods changed.
+        h.readerBroken = false;
+        resetLaunchPreflightForTests();
+        const after = await getLaunchPreflight(game.root);
+        expect(after.unverified).toEqual([]);
+    });
+
+    it('does not read a game data check that never answered as "no stale data"', async () => {
+        const game = await primed();
+        writeMod(game, 'pak02_dir.vpk', { 'scripts/heroes.vdata_c': 'data' }, PAD + 3);
+        h.dataSilent = true;
+        const review = await getLaunchPreflight(game.root);
+        expect(review.unverified).toEqual([{ reason: 'data-check-incomplete', modId: 'pak02_dir.vpk', modName: 'Pak02' }]);
+        await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+        // The failed result is retried, not cached as clear.
+        h.dataSilent = false;
+        resetLaunchPreflightForTests();
+        expect((await getLaunchPreflight(game.root)).unverified).toEqual([]);
+        await ordinaryLaunch();
+        expect(h.starts).toBe(1);
+    });
+
+    it('flags a stale hero model only in the copy that loads', async () => {
+        const MODEL = 'models/heroes_wip/vampirebat/vampirebat.vmdl_c';
+        const game = await primed();
+        writeMod(game, 'pak02_dir.vpk', { [MODEL]: 'current model' }, PAD + 3);
+        writeMod(game, 'pak03_dir.vpk', { [MODEL]: 'old model' }, PAD + 4);
+        h.staleModels = [['pak03_dir.vpk', MODEL]];
+        const review = await getLaunchPreflight(game.root);
+        expect(review.patchRisks.flatMap(r => r.modelPaths ?? [])).toEqual([]);
+        // Swap which copy wins: the stale one now loads and is reviewable (not a block).
+        const other = await primed();
+        writeMod(other, 'pak02_dir.vpk', { [MODEL]: 'old model' }, PAD + 3);
+        writeMod(other, 'pak03_dir.vpk', { [MODEL]: 'current model' }, PAD + 4);
+        h.game = other.root;
+        h.staleModels = [['pak02_dir.vpk', MODEL]];
+        const flagged = await getLaunchPreflight(other.root);
+        expect(flagged.patchRisks.map(r => [r.modId, r.modelPaths])).toEqual([['pak02_dir.vpk', [MODEL]]]);
+        expect(flagged.brokenDependencies).toEqual([]);
+        await acknowledgeLaunchPreflight(other.root, { crashSuspectIds: [], patchRiskKeys: flagged.patchRisks.map(r => r.key) });
+        await ordinaryLaunch();
+        expect(h.starts).toBe(1);
+    });
+
+    it('reads tooltip layouts and particle panels, and not JavaScript string concatenation, as file references', async () => {
+        const { referencesInSource } = await import('./panoramaDependencies');
+        const from = 'panorama/layout/x.vxml_c';
+        expect(referencesInSource(from, `var p = "s2r://panorama/scripts/features/' + id + '/manifest.vjs";`)).toEqual([]);
+        expect(referencesInSource(from, `<Panel onmouseover="UIShowCustomLayoutTooltip( T, file://{resources}/layout/tooltips/tip.xml )" />`
+            + `<ParticleScenePanel particleName="particles/ui/glow.vpcf" />`)).toEqual([
+            { from, to: 'panorama/layout/tooltips/tip.vxml_c', kind: 'layout' },
+            { from, to: 'particles/ui/glow.vpcf_c', kind: 'particle' },
+        ]);
     });
 });
 
