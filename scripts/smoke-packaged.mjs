@@ -38,6 +38,10 @@ try {
     const gameinfo = join(citadel, 'gameinfo.gi');
     await mkdir(citadel, { recursive: true });
     await writeFile(gameinfo, 'GameInfo\n{\nFileSystem\n{\nSearchPaths\n{\nGame "citadel"\n}\n}\n}\n');
+    // A base pack and one art-only mod, so the launch review has a real build and a real mod to scan.
+    await mkdir(join(citadel, 'addons'), { recursive: true });
+    await writeFile(join(citadel, 'pak01_dir.vpk'), tinyVpk('fixture_base'));
+    await writeFile(join(citadel, 'addons', 'pak02_dir.vpk'), tinyVpk('fixture_mod'));
     await mkdir(userData);
     await writeFile(join(userData, 'settings.json'), JSON.stringify({
         deadlockPath,
@@ -116,6 +120,8 @@ try {
     page.setDefaultTimeout(30000);
     await page.waitForURL('file:///**/app.asar/dist/renderer/index.html');
     await page.locator('#root > *').first().waitFor({ state: 'visible' });
+    // Before any step reads game files: on a machine with Deadlock installed the welcome screen points the app at it.
+    await pinFixture(page, deadlockPath, 'first start');
     const wheel = await page.evaluate(async () => {
         const api = window.electronAPI;
         const status = await api.chatWheelStatus();
@@ -172,6 +178,7 @@ try {
     assert.equal(search.mods[0].name, 'Parity Fixture');
     assert.equal((await readFile(join(userData, 'mods-cache.db'))).subarray(0, 16).toString(), 'SQLite format 3\0');
     console.log('PASS packaged SQLite binding, mods-cache.db, FTS5 and searchLocalMods IPC');
+    await scanFixture(page, deadlockPath, gameinfo, 'first start');
 
     const workerReport = await application.evaluate(async ({ app }) => {
         const { Worker } = process.getBuiltinModule('worker_threads');
@@ -253,8 +260,25 @@ try {
     for (const error of await page.pageErrors()) errors.add(error.stack ?? error.message);
     assert.deepEqual([...errors], [], 'Renderer console errors or uncaught exceptions');
     console.log('PASS renderer: 0 console errors, 0 uncaught exceptions');
-    try { await withTimeout(application.close(), 15000); }
-    catch { application.process().kill('SIGKILL'); }
+    await stopApp(application);
+    application = undefined;
+
+    // Restart on the same profile: the database written above must still answer, and the scan must run again.
+    clearTimeout(watchdog);
+    application = await _electron.launch({ executablePath, args, env, cwd: root, timeout: 60000 });
+    watchdog = setTimeout(() => {
+        console.error('Packaged smoke timed out after restart');
+        application?.process().kill('SIGKILL');
+    }, 90000);
+    const again = await application.firstWindow({ timeout: 30000 });
+    again.setDefaultTimeout(30000);
+    await again.locator('#root > *').first().waitFor({ state: 'visible' });
+    await pinFixture(again, deadlockPath, 'restart');
+    const kept = await again.evaluate(() => window.electronAPI.searchLocalMods({ query: 'parit', limit: 5 }));
+    assert.equal(kept.totalCount, 1, 'mods-cache.db lost its row across a restart');
+    await scanFixture(again, deadlockPath, gameinfo, 'restart');
+    console.log('PASS restart: same profile reopens its database and scans again');
+    await stopApp(application);
     application = undefined;
 
     // The Nix wrapper puts app.asar ahead of every argument, so ELECTRON_RUN_AS_NODE
@@ -311,6 +335,63 @@ try {
         await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
         console.log('Removed temporary app and userData');
     }
+}
+
+/** One-entry VPK (version 1) holding a texture path; enough for a build key and a mod scan. */
+function tinyVpk(name) {
+    const entry = Buffer.alloc(18);
+    entry.writeUInt16LE(0x7fff, 6);
+    entry.writeUInt16LE(0xffff, 16);
+    const tree = Buffer.concat([Buffer.from(`vtex_c\0materials/fixture\0${name}\0`), entry, Buffer.alloc(3)]);
+    const header = Buffer.alloc(12);
+    header.writeUInt32LE(0x55aa1234, 0);
+    header.writeUInt32LE(1, 4);
+    header.writeUInt32LE(tree.length, 8);
+    return Buffer.concat([header, tree]);
+}
+
+/**
+ * Scan the disposable game through the renderer bridge. First-run setup stays incomplete, so the welcome screen may
+ * auto-detect a real Deadlock install and save it; the scan runs only on the fixture and fails if the app points
+ * anywhere else before or after it.
+ */
+async function pinFixture(page, deadlockPath, label) {
+    const path = () => page.evaluate(async () => (await window.electronAPI.getSettings()).deadlockPath);
+    // The welcome screen's auto-detect runs once on mount; give it time to finish before judging the path.
+    for (let i = 0; i < 20 && (await path()) === deadlockPath; i++) await new Promise(done => setTimeout(done, 150));
+    if ((await path()) !== deadlockPath) {
+        console.log(`NOTE ${label}: the welcome screen replaced the fixture path with ${await path()}; restoring the fixture`);
+        await page.evaluate(async fixture => { await window.electronAPI.setSettings({ deadlockPath: fixture }); }, deadlockPath);
+    }
+    assert.equal(await path(), deadlockPath, `ISOLATION: ${label} app does not point at the fixture`);
+}
+
+async function scanFixture(page, deadlockPath, gameinfo, label) {
+    const path = () => page.evaluate(async () => (await window.electronAPI.getSettings()).deadlockPath);
+    assert.equal(await path(), deadlockPath, `ISOLATION: ${label} scan would not read the fixture`);
+    const gameinfoBefore = await readFile(gameinfo);
+    const result = await page.evaluate(async () => {
+        const mods = await window.electronAPI.getMods();
+        const review = await window.electronAPI.getLaunchPreflight();
+        return { mods: mods.map(mod => mod.fileName), review };
+    });
+    assert.equal(await path(), deadlockPath, `ISOLATION: ${label} app path changed during the scan`);
+    assert.ok(result.mods.includes('pak02_dir.vpk'), `${label}: fixture mod not listed (${result.mods.join(', ')})`);
+    assert.deepEqual({ crash: result.review.crashSuspects, broken: result.review.brokenDependencies, unverified: result.review.unverified },
+        { crash: [], broken: [], unverified: [] }, `${label}: launch review on a clean fixture`);
+    assert.deepEqual(await readFile(gameinfo), gameinfoBefore, `${label}: scanning changed gameinfo.gi`);
+    console.log(`PASS ${label}: fixture scan listed the mod, launch review clear, game files unchanged`);
+}
+
+async function stopApp(app) {
+    const child = app.process();
+    try { await withTimeout(app.close(), 15000); } catch { /* fall through to the kill below */ }
+    if (child.exitCode === null && child.signalCode === null) {
+        if (process.platform === 'win32') await promisify(execFile)('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }).catch(() => {});
+        else child.kill('SIGKILL');
+    }
+    // Let the single-instance lock and the database handle go before a restart.
+    await new Promise(done => setTimeout(done, 1500));
 }
 
 function withTimeout(promise, ms) {
