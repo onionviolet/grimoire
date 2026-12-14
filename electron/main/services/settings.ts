@@ -1,5 +1,5 @@
-import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, unlinkSync, statSync } from 'fs';
-import { dirname } from 'path';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, unlinkSync, statSync, copyFileSync } from 'fs';
+import { dirname, join } from 'path';
 import { getSettingsPath } from '../utils/paths';
 
 // AppSettings is single-sourced in src/types/mod.ts (type-only import:
@@ -187,11 +187,44 @@ interface SettingsCacheEntry {
 // Callers receive a copy so unsaved edits cannot change the cached preferences.
 let settingsCache: SettingsCacheEntry | null = null;
 
+/** Marker a disposable game copy must carry before a test profile may use it. */
+export const FIXTURE_MARKER = '.grimoire-fixture';
+
+/**
+ * A test profile (GRIMOIRE_DEV_SLOT) can pin its game folder with
+ * GRIMOIRE_FIXTURE_DEADLOCK_PATH. The pin wins over anything saved, so a
+ * reset, a welcome-screen auto-detect or a hand-edited settings file can never
+ * point the run at the real install. A pin without the marker file yields no
+ * path at all: the run then sees "no game", never the user's game.
+ */
+function applyFixturePin(settings: AppSettings): AppSettings {
+    const pin = process.env.GRIMOIRE_FIXTURE_DEADLOCK_PATH;
+    if (!pin || process.env.GRIMOIRE_DEV_SLOT === undefined || process.env.GRIMOIRE_DEV_SLOT === '') return settings;
+    const path = existsSync(join(pin, FIXTURE_MARKER)) ? pin : null;
+    if (!path) console.error(`[Settings] Fixture pin ${pin} has no ${FIXTURE_MARKER}; refusing every game path.`);
+    return { ...settings, deadlockPath: path, devDeadlockPath: path, hasCompletedSetup: true };
+}
+
+/**
+ * Keep an unreadable settings file before defaults can be saved over it.
+ * Only the first copy is kept, so a later failure cannot replace the original.
+ */
+function preserveUnreadable(path: string): void {
+    try {
+        const copy = `${path}.unreadable`;
+        if (existsSync(path) && !existsSync(copy)) copyFileSync(path, copy);
+    } catch { /* best effort: the warning below still reports the failure */ }
+}
+
+function readSettings(): AppSettings {
+    return applyFixturePin(readSettingsFile());
+}
+
 /**
  * Load settings from disk
  * If settings are corrupted, resets to defaults and logs warning (P2 fix #21)
  */
-function readSettings(): AppSettings {
+function readSettingsFile(): AppSettings {
     const path = getSettingsPath();
 
     try {
@@ -205,7 +238,8 @@ function readSettings(): AppSettings {
             settingsCache.size === stat.size && settingsCache.ino === stat.ino) {
             return settingsCache.settings;
         }
-        const content = readFileSync(path, 'utf-8');
+        // PowerShell 5 and Notepad write UTF-8 with a byte order mark; JSON.parse rejects it.
+        const content = readFileSync(path, 'utf-8').replace(/^\uFEFF/, '');
         const {
             hideNsfwPreviews,
             browseNsfwContentMode,
@@ -240,6 +274,7 @@ function readSettings(): AppSettings {
         return normalized;
     } catch (error) {
         settingsCache = null;
+        preserveUnreadable(path);
         console.warn('[Settings] Failed to load settings, resetting to defaults:', error);
         return DEFAULT_SETTINGS;
     }
