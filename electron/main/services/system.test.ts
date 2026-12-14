@@ -41,6 +41,29 @@ afterEach(() => {
 });
 
 describe('gameinfo search-path repair', () => {
+    it('removes Deadworks mounts whose folder is gone, keeps a live one, and does not call the stale file configured', () => {
+        const stale = stock.replace(/(SearchPaths\s*\{)/, '$1\n\t\t\tGame\t\tcitadel/deadworks_mods\n\t\t\tGame\t\tcitadel/deadworks_addons');
+        const game = install(stale);
+        expect(fixGameinfo(game.root).configured).toBe(true);
+        expect(fixGameinfo(game.root).configured).toBe(true);
+        const once = findSearchPathsBlock(game.read())!.body;
+        expect(hasActivePath(once, 'citadel/deadworks_mods')).toBe(false);
+        expect(hasActivePath(once, 'citadel/deadworks_addons')).toBe(false);
+        expect(hasActivePath(once, 'citadel/addons')).toBe(true);
+
+        // Already configured except for a stale line: the repair must still run.
+        const configured = game.read().replace(/(SearchPaths\s*\{)/, '$1\n\t\t\tGame\t\tcitadel/deadworks_mods');
+        writeFileSync(game.path, configured);
+        expect(fixGameinfo(game.root).message).not.toBe('Addon search paths were already configured');
+        expect(hasActivePath(findSearchPathsBlock(game.read())!.body, 'citadel/deadworks_mods')).toBe(false);
+
+        // A folder that exists belongs to a live Deadworks install and stays.
+        mkdirSync(join(game.citadel, 'deadworks_mods'));
+        writeFileSync(game.path, configured);
+        fixGameinfo(game.root);
+        expect(hasActivePath(findSearchPathsBlock(game.read())!.body, 'citadel/deadworks_mods')).toBe(true);
+    });
+
     it.each(['Game_Language', 'Game_UILanguage'])('preserves stock %s mounts when enabling mods', (key) => {
         const original = stock.replace('Game_Language', key);
         const game = install(original);

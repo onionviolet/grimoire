@@ -97,6 +97,7 @@ import {
     assertLaunchPreflightClear,
     getLaunchPreflight,
     resetLaunchPreflightForTests,
+    steamInstallPending,
 } from './launchPreflight';
 import { disableMod, enableMod, reorderMods, reorderPriorityMods, runExclusiveModMutation, scanMods } from './mods';
 import { applyProfile, createProfile } from './profiles';
@@ -609,6 +610,51 @@ describe('Fix Configuration on a disposable gameinfo.gi', () => {
         const paths = gameSearchPaths(readFileSync(game.gameinfo, 'utf8'))!;
         expect(paths.slice(0, 2)).toEqual(['citadel/grimoire', 'citadel/addons']);
         expect(fixGameinfo(game.root).message).toMatch(/already configured/i);
+    });
+});
+
+// December 14: after the crash Steam set StateFlags to 132 (files corrupt). A modded launch then makes Steam verify
+// first, which resets gameinfo.gi, or runs mods against files Steam is about to replace.
+describe("Steam's own install state", () => {
+    function gameInLibrary(): { game: Game; manifest: string } {
+        const library = mkdtempSync(join(tmpdir(), 'grimoire-library-'));
+        roots.push(library);
+        const root = join(library, 'steamapps', 'common', 'Deadlock');
+        const citadel = join(root, 'game', 'citadel');
+        const addons = join(citadel, 'addons');
+        for (const dir of [addons, join(citadel, 'grimoire'), join(addons, '.disabled')]) mkdirSync(dir, { recursive: true });
+        writeFileSync(join(citadel, 'gameinfo.gi'), stockGameinfo);
+        return { game: { root, citadel, addons, grimoire: join(citadel, 'grimoire'), disabled: join(addons, '.disabled'), gameinfo: join(citadel, 'gameinfo.gi') },
+            manifest: join(library, 'steamapps', 'appmanifest_1422450.acf') };
+    }
+    const state = (flags: number) => `"AppState"\n{\n\t"appid"\t\t"1422450"\n\t"StateFlags"\t\t"${flags}"\n}\n`;
+
+    it('reads damaged, update, busy and ready from the manifest, and nothing when it is missing', async () => {
+        const { game, manifest } = gameInLibrary();
+        h.game = game.root;
+        expect(await steamInstallPending(game.root)).toBeNull();
+        const cases: Array<[number, string | null]> = [[4, null], [68, null], [132, 'damaged'], [36, 'damaged'], [6, 'update'], [1028, 'busy'], [0x20004, 'busy']];
+        for (const [flags, expected] of cases) {
+            writeFileSync(manifest, state(flags));
+            expect(await steamInstallPending(game.root)).toBe(expected);
+        }
+    });
+
+    it('stops a modded launch with zero starts while Steam has the files marked damaged, then launches once it is ready', async () => {
+        const { game, manifest } = gameInLibrary();
+        h.game = game.root;
+        stockBefore(game);
+        writeMod(game, 'pak01_dir.vpk', { [ICON]: 'art' });
+        await getLaunchPreflight(game.root);
+        resetLaunchPreflightForTests();
+        writeFileSync(manifest, state(132));
+        expect((await getLaunchPreflight(game.root)).unverified).toEqual([{ reason: 'steam-install-pending', detail: 'damaged' }]);
+        await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+        expect(h.starts).toBe(0);
+        writeFileSync(manifest, state(4));
+        expect((await getLaunchPreflight(game.root)).unverified).toEqual([]);
+        await ordinaryLaunch();
+        expect(h.starts).toBe(1);
     });
 });
 

@@ -50,6 +50,19 @@ describe('read-only installation health scan', () => {
     expect(readdirSync(citadel)).toEqual(before);
   });
 
+  it('warns about Deadworks mounts whose folder is gone, and keeps quiet while the folder exists', async () => {
+    const body = buildSearchPathsBlock([], false).replace('Game\t\tcitadel/grimoire', 'Game\t\tcitadel/deadworks_mods\n\t\t\tGame\t\tcitadel/deadworks_addons\n\t\t\tGame\t\tcitadel/grimoire');
+    writeFileSync(join(citadel, 'gameinfo.gi'), `GameInfo { FileSystem { ${body} } }`);
+    const stale = (await scanInstallationHealth(game)).issues.filter(issue => issue.code === 'search-paths-stale');
+    expect(stale).toEqual([
+      { code: 'search-paths-stale', severity: 'warning', target: 'config', location: 'gameinfo.gi: Game citadel/deadworks_mods' },
+      { code: 'search-paths-stale', severity: 'warning', target: 'config', location: 'gameinfo.gi: Game citadel/deadworks_addons' },
+    ]);
+    mkdirSync(join(citadel, 'deadworks_mods'));
+    mkdirSync(join(citadel, 'deadworks_addons'));
+    expect((await scanInstallationHealth(game)).issues.filter(issue => issue.code === 'search-paths-stale')).toEqual([]);
+  });
+
   it('names invalid VPKs and gives disabled files warning severity', async () => {
     mkdirSync(join(citadel, 'addons', '.disabled'), { recursive: true });
     writeFileSync(join(citadel, 'addons', 'pak01_dir.vpk'), Buffer.from('PK\x03\x04archive'));

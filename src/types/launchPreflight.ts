@@ -73,11 +73,13 @@ export interface LaunchUnverified {
   /** `build-unreadable`: the game build could not be read, so no update comparison was possible.
    *  `dependencies-unreadable`: a mod's Panorama files could not be decoded, so what they load is unknown.
    *  `reader-unavailable`: vpkmerge itself does not run, so no mod's menu files or game data could be read. One finding, not one per mod.
-   *  `data-check-incomplete`: the game data and hero model check for this mod did not finish or failed. */
-  reason: 'build-unreadable' | 'dependencies-unreadable' | 'reader-unavailable' | 'data-check-incomplete';
+   *  `data-check-incomplete`: the game data and hero model check for this mod did not finish or failed.
+   *  `steam-install-pending`: Steam's own record says the install is not ready (files marked damaged after a crash,
+   *  an update waiting or a verify or download running), so the files checked now are not the ones the game will run. */
+  reason: 'build-unreadable' | 'dependencies-unreadable' | 'reader-unavailable' | 'data-check-incomplete' | 'steam-install-pending';
   modId?: string;
   modName?: string;
-  /** The reader's own error, for `reader-unavailable`. */
+  /** The reader's own error, for `reader-unavailable`; for `steam-install-pending`, which state: `damaged`, `update` or `busy`. */
   detail?: string;
 }
 

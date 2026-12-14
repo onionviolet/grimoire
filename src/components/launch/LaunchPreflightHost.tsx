@@ -31,6 +31,7 @@ export function LaunchPreflightHost() {
   const unreadable = (review?.unverified ?? []).filter(item => item.reason === 'dependencies-unreadable');
   const incomplete = (review?.unverified ?? []).filter(item => item.reason === 'data-check-incomplete');
   const reader = (review?.unverified ?? []).find(item => item.reason === 'reader-unavailable');
+  const steam = (review?.unverified ?? []).find(item => item.reason === 'steam-install-pending');
   const modIds = [...new Set([...crashes.map(item => item.modId), ...risks.map(item => item.modId), ...broken.map(item => item.modId),
     ...[...unreadable, ...incomplete].flatMap(item => item.modId ? [item.modId] : [])])];
 
@@ -69,6 +70,7 @@ export function LaunchPreflightHost() {
       title={unverified ? t('launchPreflight.unverifiedTitle') : broken.length ? t('launchPreflight.brokenTitle') : crashes.length ? t('launchPreflight.crashTitle') : t('launchPreflight.patchTitle')}
       onClose={() => { if (!busy) finish(false); }} />
     {review && <div className="space-y-4 p-4">
+      {steam && <p className="text-sm text-text-primary">{t(`launchPreflight.steamPending_${steam.detail === 'update' ? 'update' : steam.detail === 'busy' ? 'busy' : 'damaged'}`)}</p>}
       {(review?.unverified ?? []).some(item => item.reason === 'build-unreadable') && <p className="text-sm text-text-primary">{t('launchPreflight.unverifiedExplanation')}</p>}
       {reader && <section className="space-y-1">
         <p className="text-sm text-text-primary">{t('launchPreflight.readerUnavailableExplanation')}</p>

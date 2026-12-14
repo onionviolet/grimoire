@@ -1,6 +1,6 @@
 export type HealthIssueCode =
   | 'path-invalid' | 'gameinfo-missing' | 'gameinfo-unreadable' | 'gameinfo-unwritable'
-  | 'search-paths-missing' | 'boot-paths-missing' | 'language-paths-missing'
+  | 'search-paths-missing' | 'search-paths-stale' | 'boot-paths-missing' | 'language-paths-missing'
   | 'folder-unreadable' | 'vpk-invalid' | 'vpk-tree-invalid'
   | 'metadata-unreadable' | 'metadata-missing-file' | 'metadata-missing-entry'
   | 'metadata-ambiguous' | 'disk-low' | 'disk-unavailable';

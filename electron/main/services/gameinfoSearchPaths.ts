@@ -99,6 +99,19 @@ function normalizePath(path: string): string {
     return path.replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase();
 }
 
+/**
+ * Game mounts left by Deadworks tooling (citadel/deadworks_mods,
+ * citadel/deadworks_addons and below) whose folder no longer exists. After the
+ * December 10, 2026 update, players fixed a startup error by deleting exactly
+ * these two lines; a folder that exists is a live install and stays.
+ * `exists` takes the path relative to the game/ folder.
+ */
+export function staleDeadworksPaths(body: string, exists: (gameRelative: string) => boolean): string[] {
+    const paths = readPaths(body) ?? [];
+    return [...new Set(paths.filter(({ key, path }) => key === 'game' && /^citadel\/deadworks_(mods|addons)(\/|$)/.test(path))
+        .map(({ path }) => path))].filter(path => !exists(path));
+}
+
 /** Null means the mount order is unknown, so diagnostics must not guess an owner. */
 export function gameSearchPaths(content: string): string[] | null {
     const block = findSearchPathsBlock(content);
@@ -150,11 +163,11 @@ export function hasLanguageSearchPaths(body: string): boolean {
 // citadel/addons (DMM profile folders) are dropped: their VPKs would load
 // behind Grimoire's back. A body that doesn't parse is rebuilt from stock.
 export function buildSearchPathsBlock(
-    overflow: string[], includeDeadworks: boolean, body = '', eol = '\n'
+    overflow: string[], includeDeadworks: boolean, body = '', eol = '\n', stale: string[] = []
 ): string {
     const paths = readPaths(body);
     const managed = (paths ?? []).filter(({ key, path }) => key === 'game' &&
-        (/^citadel\/(grimoire|addons\d*)(\/|$)/.test(path) || path === DEADWORKS_SEARCH_PATH));
+        (/^citadel\/(grimoire|addons\d*)(\/|$)/.test(path) || path === DEADWORKS_SEARCH_PATH || stale.includes(path)));
     let preserved = paths ? body : '';
     for (const { start, end } of [...managed].reverse()) {
         // Take the whole line when the entry is alone on it, so repeat repairs

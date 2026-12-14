@@ -186,6 +186,28 @@ function panelTypeBinaries(deadlockPath: string, buildKey: string): Buffer[] | n
     return binaries;
 }
 
+// Steam AppState bits (appmanifest StateFlags). 4 alone is a ready install; 64 (running) is not a problem.
+const STEAM_UPDATE_REQUIRED = 2, STEAM_FILES_MISSING = 32, STEAM_FILES_CORRUPT = 128;
+const STEAM_BUSY = 256 | 512 | 1024 | 0x20000 | 0x40000 | 0x80000 | 0x100000 | 0x200000 | 0x400000;
+
+/**
+ * Steam's own record of the install. After the December 14 crash Steam set
+ * StateFlags to 132 (files corrupt): the next modded launch would run a verify
+ * that resets gameinfo.gi, or start mods against files Steam is about to
+ * replace. Null when the manifest cannot be read (another layout): no finding.
+ */
+export async function steamInstallPending(deadlockPath: string): Promise<'damaged' | 'update' | 'busy' | null> {
+    let text: string;
+    try { text = await fs.readFile(join(deadlockPath, '..', '..', 'appmanifest_1422450.acf'), 'utf8'); } catch { return null; }
+    const match = /"StateFlags"\s+"(\d+)"/.exec(text);
+    if (!match) return null;
+    const flags = Number(match[1]);
+    if (flags & (STEAM_FILES_CORRUPT | STEAM_FILES_MISSING)) return 'damaged';
+    if (flags & STEAM_UPDATE_REQUIRED) return 'update';
+    if (flags & STEAM_BUSY) return 'busy';
+    return null;
+}
+
 /** The layout the game cannot start without: when it fails to load, Deadlock stops at startup. */
 const REQUIRED_LAYOUT = 'panorama/layout/hud.vxml_c';
 
@@ -392,16 +414,18 @@ async function patchRisks(deadlockPath: string, scan: Scan, buildKey: string, pr
 export async function getLaunchPreflight(deadlockPath: string): Promise<LaunchPreflight> {
     const scan = await activeScan(deadlockPath);
     if (scan.mods.length === 0) return { crashSuspects: [], patchRisks: [], brokenDependencies: [], unverified: [] };
+    const steam = await steamInstallPending(deadlockPath);
+    const pending: LaunchUnverified[] = steam ? [{ reason: 'steam-install-pending', detail: steam }] : [];
     const buildKey = await foundryBuildFingerprintKey(deadlockPath).catch(() => '');
     // Without a build there is nothing to compare against. That is unknown, never clear.
-    if (!buildKey) return { crashSuspects: await crashSuspects(scan), patchRisks: [], brokenDependencies: [], unverified: [{ reason: 'build-unreadable' }] };
+    if (!buildKey) return { crashSuspects: await crashSuspects(scan), patchRisks: [], brokenDependencies: [], unverified: [...pending, { reason: 'build-unreadable' }] };
     const dependencies = await reviewDependencies(deadlockPath, scan, buildKey);
     const patch = await patchRisks(deadlockPath, scan, buildKey, dependencies.probable);
     return {
         crashSuspects: await crashSuspects(scan),
         patchRisks: patch.risks,
         brokenDependencies: dependencies.broken,
-        unverified: [...dependencies.unverified, ...await readerFindings(dependencies.unreadable, patch.unchecked)],
+        unverified: [...pending, ...dependencies.unverified, ...await readerFindings(dependencies.unreadable, patch.unchecked)],
     };
 }
 

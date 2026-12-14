@@ -1,9 +1,9 @@
-import { constants, promises as fs } from 'fs';
+import { constants, existsSync, promises as fs } from 'fs';
 import { join } from 'path';
 import { getMetadataPath } from '../utils/paths';
 import { isReservedPriorityVpk, metaKeyFor } from './deadlock';
 import { checkVpkFile, parseVpkDirectory } from './vpk';
-import { findSearchPathsBlock, hasActivePath, hasLanguageSearchPaths, hasModSearchPaths, hasRequiredSearchPaths } from './gameinfoSearchPaths';
+import { findSearchPathsBlock, hasActivePath, hasLanguageSearchPaths, hasModSearchPaths, hasRequiredSearchPaths, staleDeadworksPaths } from './gameinfoSearchPaths';
 import type { HealthIssue, InstallationHealthReport } from '../../../src/types/recovery';
 
 const LOW_DISK_BYTES = 1024 * 1024 * 1024;
@@ -44,6 +44,9 @@ export async function scanInstallationHealth(gamePath: string | null): Promise<I
       || folderNames.filter((name) => /^addons[1-9]$/.test(name)).some((name) => !hasActivePath(block.body, `citadel/${name}`))
       || (folderNames.includes('deadworks_addons') && !hasActivePath(block.body, 'citadel/deadworks_addons/vpks'));
     if (missingMounts) add('search-paths-missing', 'blocking', 'config');
+    for (const path of block ? staleDeadworksPaths(block.body, (rel) => existsSync(join(gamePath, 'game', rel))) : []) {
+      add('search-paths-stale', 'warning', 'config', { location: `gameinfo.gi: Game ${path}` });
+    }
     if (block && !hasModSearchPaths(block.body)) add('boot-paths-missing', 'blocking', 'config');
     if (block && !hasLanguageSearchPaths(block.body)) add('language-paths-missing', 'warning', 'config');
     report.gameinfo.configured = !!block && !missingMounts && hasModSearchPaths(block.body) && hasLanguageSearchPaths(block.body);

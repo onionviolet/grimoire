@@ -13,6 +13,7 @@ export default function HealthIssues({ issues }: { issues: HealthIssue[] }) {
       case 'gameinfo-unreadable': return t('recovery.issues.gameinfoUnreadable');
       case 'gameinfo-unwritable': return t('recovery.issues.gameinfoUnwritable');
       case 'search-paths-missing': return t('recovery.issues.searchPathsMissing');
+      case 'search-paths-stale': return t('recovery.issues.searchPathsStale');
       case 'boot-paths-missing': return t('recovery.issues.bootPathsMissing');
       case 'language-paths-missing': return t('recovery.issues.languagePathsMissing');
       case 'folder-unreadable': return t('recovery.issues.folderUnreadable');

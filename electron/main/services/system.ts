@@ -10,6 +10,7 @@ import {
     hasModSearchPaths,
     hasRequiredSearchPaths,
     insertSearchPaths,
+    staleDeadworksPaths,
 } from './gameinfoSearchPaths';
 
 export interface GameinfoStatus {
@@ -204,7 +205,8 @@ export function fixGameinfo(deadlockPath: string, write: (path: string, next: st
         // older Grimoire versions. Keep all other entries from the live file.
         const overflow = getOverflowFolderNames(deadlockPath);
         const includeDeadworks = hasDeadworksContentRoot(deadlockPath);
-        const canonical = buildSearchPathsBlock(overflow, includeDeadworks, block?.body, content.includes('\r\n') ? '\r\n' : '\n');
+        const stale = block ? staleDeadworksPaths(block.body, (path) => existsSync(join(deadlockPath, 'game', path))) : [];
+        const canonical = buildSearchPathsBlock(overflow, includeDeadworks, block?.body, content.includes('\r\n') ? '\r\n' : '\n', stale);
 
         // Already correct: a real SearchPaths block with the required base paths,
         // every existing overflow folder's Game line, AND the deadworks path when
@@ -215,7 +217,8 @@ export function fixGameinfo(deadlockPath: string, write: (path: string, next: st
             hasLanguageSearchPaths(block.body) &&
             hasModSearchPaths(block.body) &&
             overflow.every((name) => hasActivePath(block.body, `citadel/${name}`)) &&
-            (!includeDeadworks || hasActivePath(block.body, DEADWORKS_SEARCH_PATH))
+            (!includeDeadworks || hasActivePath(block.body, DEADWORKS_SEARCH_PATH)) &&
+            stale.length === 0
         ) {
             return {
                 configured: true,
