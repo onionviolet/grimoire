@@ -9,6 +9,8 @@ upstream_source: 6fec44a1
 
 # Project State
 
+December 13 proposal. [Check the effective mod set before launch](../docs/launch-preflight-plan-2026-12-13.md) covers ordinary launch, trial and recovery on Windows. The release snapshot below predates the launch review in 2fee9576.
+
 The fork candidate is v1.35.2, one patch above upstream stable v1.35.1.
 As of November 25, `origin/main` is `619a03ba` and contains upstream main
 at `6fec44a1`. Local `main` has the versioned candidate at `5160f671`.
