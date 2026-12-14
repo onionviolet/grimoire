@@ -400,10 +400,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     setModGlobalType: (modId: string, globalType: GlobalModType | null) =>
         ipcRenderer.invoke('set-mod-global-type', modId, globalType),
     setModTags: (modId, tags) => ipcRenderer.invoke('set-mod-tags', modId, tags),
-    setModPriorityFolder: (modId: string, priority: boolean) =>
-        ipcRenderer.invoke('set-mod-priority-folder', modId, priority),
     setModIgnoreUpdates: (modId: string, ignore: boolean) =>
         ipcRenderer.invoke('set-mod-ignore-updates', modId, ignore),
+    setModPriorityFolder: (modId: string, priority: boolean) =>
+        ipcRenderer.invoke('set-mod-priority-folder', modId, priority),
+    setModsPriorityFolder: (modIds: string[], priority: boolean) =>
+        ipcRenderer.invoke('set-mods-priority-folder', modIds, priority),
     backfillGameBananaFileId: (
         modId: string,
         payload: { gameBananaFileId: number; fileDescription?: string; sourceFileName?: string }
@@ -415,6 +417,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getModelCompatibilityReport: (): Promise<ModelCompatibilityReport> =>
         ipcRenderer.invoke('get-model-compatibility-report'),
     applyModelCompatibilityFix: () => ipcRenderer.invoke('apply-model-compatibility-fix'),
+    reorderPriorityMods: (orderedIds: string[]) =>
+        ipcRenderer.invoke('reorder-priority-mods', orderedIds),
     applyModToggleBatch: (enableIds: string[], disableIds: string[]) =>
         ipcRenderer.invoke('apply-mod-toggle-batch', enableIds, disableIds),
     swapModPriority: (modIdA: string, modIdB: string) =>

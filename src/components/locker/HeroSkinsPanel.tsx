@@ -24,6 +24,7 @@ import { modPreferenceKey, useModFavorites } from '../../lib/disabledModPrefs';
 import { getManualOnlyShuffleKeys, shuffleExclusionKey, shuffleSkinKey, type VariantChoice } from '../../lib/lockerRandomizer';
 import { shakeElement } from '../../lib/shakeElement';
 import { isModLoadedInGame, isReorderBlocked } from '../../lib/modLocks';
+import { spliceDraggedGroupOrder } from '../../lib/modEntries';
 import { useAppStore } from '../../stores/appStore';
 import { usePoseFailureStore, type BrokenPoseSkins } from '../../stores/poseFailureStore';
 import ModThumbnail from '../ModThumbnail';
@@ -380,12 +381,17 @@ export function SkinLoadOrderStrip({
     const newIndex = orderedKeys.indexOf(String(over.id));
     if (oldIndex < 0 || newIndex < 0) return;
     if (isReorderBlocked(orderedGroups, oldIndex, newIndex, isOrderLocked)) return;
+    const draggedGroup = orderedGroups[oldIndex];
+    const targetGroup = orderedGroups[newIndex];
     const nextKeys = arrayMove(orderedKeys, oldIndex, newIndex);
     setOrderedKeys(nextKeys);
-    const flatIds = nextKeys.flatMap((k) =>
-      groupEnabledVariants(byKey.get(k)!).map((v) => v.id)
-    );
-    void onReorder(flatIds);
+    const physicalEnabled = mods
+      .filter((mod) => mod.enabled)
+      .sort((a, b) => modLoadOrder(a) - modLoadOrder(b));
+    const movedIds = new Set(groupEnabledVariants(draggedGroup).map((v) => v.id));
+    const targetIds = new Set(groupEnabledVariants(targetGroup).map((v) => v.id));
+    const nextOrder = spliceDraggedGroupOrder(physicalEnabled, movedIds, targetIds, newIndex > oldIndex);
+    void onReorder(nextOrder.map((mod) => mod.id));
   };
 
   // Load order is only meaningful when 2+ skins are stacked.

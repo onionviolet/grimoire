@@ -573,6 +573,13 @@ export async function setModGlobalType(
   return window.electronAPI.setModGlobalType(modId, globalType);
 }
 
+export async function setModIgnoreUpdates(
+  modId: string,
+  ignore: boolean
+): Promise<Mod> {
+  return window.electronAPI.setModIgnoreUpdates(modId, ignore);
+}
+
 export async function setModPriorityFolder(
   modId: string,
   priority: boolean
@@ -580,11 +587,11 @@ export async function setModPriorityFolder(
   return withGameRunningWarning(() => window.electronAPI.setModPriorityFolder(modId, priority));
 }
 
-export async function setModIgnoreUpdates(
-  modId: string,
-  ignore: boolean
-): Promise<Mod> {
-  return window.electronAPI.setModIgnoreUpdates(modId, ignore);
+export async function setModsPriorityFolder(
+  modIds: string[],
+  priority: boolean
+): Promise<Mod[]> {
+  return withGameRunningWarning(() => window.electronAPI.setModsPriorityFolder(modIds, priority));
 }
 
 export async function backfillGameBananaFileId(
@@ -608,6 +615,10 @@ export async function getModelCompatibilityReport(): Promise<ModelCompatibilityR
 
 export async function applyModelCompatibilityFix(): Promise<Mod[]> {
   return withGameRunningWarning(() => window.electronAPI.applyModelCompatibilityFix());
+}
+
+export async function reorderPriorityMods(orderedIds: string[]): Promise<Mod[]> {
+  return withGameRunningWarning(() => window.electronAPI.reorderPriorityMods(orderedIds));
 }
 
 export async function applyModToggleBatch(

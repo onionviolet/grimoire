@@ -98,7 +98,8 @@ import {
     getLaunchPreflight,
     resetLaunchPreflightForTests,
 } from './launchPreflight';
-import { disableMod, enableMod, reorderMods, runExclusiveModMutation, scanMods } from './mods';
+import { disableMod, enableMod, reorderMods, reorderPriorityMods, runExclusiveModMutation, scanMods } from './mods';
+import { applyProfile, createProfile } from './profiles';
 import { assertNoModTrial, launchModTrial, resetModTrialForTests } from './modTrial';
 import { applyModIsolationTrial, finishModIsolation, getModIsolationSession, recordModIsolationResult, startModIsolation } from './modIsolation';
 import { recoverInterruptedUnlocked } from './profileRecovery';
@@ -840,6 +841,148 @@ describe('Panorama dependencies (confirmed, probable, unknown)', () => {
         const masked = await getLaunchPreflight(other.root);
         expect(masked.brokenDependencies).toEqual([]);
         expect(masked.patchRisks.flatMap(r => r.missingPaths)).toEqual([]);
+    });
+
+    it('follows the real mod order: reorderMods flips which copy wins, a revealed broken import blocks with zero starts, and reversing restores launch', async () => {
+        const broken = { [HUD_SCRIPT]: include('panorama/styles/gone3.vcss') };
+        const fine = { [HUD_SCRIPT]: 'a script that loads nothing' };
+        const game = await primed();
+        writeMod(game, 'pak04_dir.vpk', fine, PAD + 5);
+        writeMod(game, 'pak05_dir.vpk', broken, PAD + 6);
+        const ids = [await idOf(game, 'pak04_dir.vpk'), await idOf(game, 'pak05_dir.vpk')];
+        const art = await idOf(game, 'pak01_dir.vpk');
+        const ack = async () => { const r = await getLaunchPreflight(game.root); await acknowledgeLaunchPreflight(game.root, { crashSuspectIds: [], patchRiskKeys: r.patchRisks.map(p => p.key) }); };
+        resetLaunchPreflightForTests();
+        // Safe order: the fine copy wins, the broken one is masked. The update changed this script, so the overlap is a reviewable patch risk, acknowledged here.
+        expect((await getLaunchPreflight(game.root)).brokenDependencies).toEqual([]);
+        await ack();
+        await ordinaryLaunch();
+        expect(h.starts).toBe(1);
+
+        // Swap only the order (no byte changes): the broken copy now wins, so launch is blocked with no start.
+        await reorderMods(game.root, [art, ids[1], ids[0]]);
+        resetLaunchPreflightForTests();
+        const swapped = await getLaunchPreflight(game.root);
+        // Reordering renames slots: the broken copy moved ahead, so it is now the one at pak02.
+        expect(swapped.brokenDependencies.map(item => item.modName)).toEqual(['Pak02']);
+        expect(readFileSync(join(game.addons, 'pak02_dir.vpk')).equals(vpkBytes(broken, PAD + 6))).toBe(true);
+        await ack();
+        await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+        await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+        expect(h.starts).toBe(1);
+
+        // Reverse: the safe case returns and launch proceeds.
+        const [wonId, lostId] = [await idOf(game, 'pak02_dir.vpk'), await idOf(game, 'pak03_dir.vpk')];
+        await reorderMods(game.root, [art, lostId, wonId]);
+        resetLaunchPreflightForTests();
+        expect((await getLaunchPreflight(game.root)).brokenDependencies).toEqual([]);
+        await ack();
+        await ordinaryLaunch();
+        expect(h.starts).toBe(2);
+    });
+
+    // Upstream 1.36 absorb (Global list reorder). Global mods live in citadel/grimoire, which mounts ahead of addons,
+    // so a Global copy can mask an addons copy, and reorderPriorityMods renumbers slots inside the Global folder.
+    describe('upstream Global reorder, disable and profile switch keep the preflight on the copy that loads', () => {
+        const broken = { [HUD_SCRIPT]: include('panorama/styles/gone_global.vcss') };
+        const fine = { [HUD_SCRIPT]: 'a script that loads nothing' };
+        function writeGlobal(game: Game, slot: string, entries: Entries, padTo = PAD): void {
+            const path = join(game.grimoire, slot);
+            writeFileSync(path, vpkBytes(entries, padTo));
+            invalidateVpkParseCache(path);
+        }
+        async function globalReady(): Promise<Game> {
+            const game = await primed();
+            await fixGameinfo(game.root);
+            expect(mountOrder(readFileSync(game.gameinfo, 'utf8'))).toContain('citadel/grimoire');
+            return game;
+        }
+        const ack = async (game: Game) => { const r = await getLaunchPreflight(game.root); await acknowledgeLaunchPreflight(game.root, { crashSuspectIds: [], patchRiskKeys: r.patchRisks.map(p => p.key) }); };
+        const review = async (game: Game) => { resetLaunchPreflightForTests(); return getLaunchPreflight(game.root); };
+
+        it('reorderPriorityMods flips which Global copy wins: the revealed broken import blocks with zero starts, reversing restores launch', async () => {
+            const game = await globalReady();
+            writeGlobal(game, 'pak05_dir.vpk', fine, PAD + 5);
+            writeGlobal(game, 'pak06_dir.vpk', broken, PAD + 6);
+            const globals = (await scanMods(game.root)).filter(mod => mod.path.startsWith(game.grimoire));
+            expect(globals.map(mod => mod.fileName).sort()).toEqual(['pak05_dir.vpk', 'pak06_dir.vpk']);
+            expect((await review(game)).brokenDependencies).toEqual([]);
+            await ack(game);
+            await ordinaryLaunch();
+            expect(h.starts).toBe(1);
+
+            const [fineId, brokenId] = ['pak05_dir.vpk', 'pak06_dir.vpk'].map(name => globals.find(mod => mod.fileName === name)!.id);
+            await reorderPriorityMods(game.root, [brokenId, fineId]);
+            expect(readFileSync(join(game.grimoire, 'pak05_dir.vpk')).equals(vpkBytes(broken, PAD + 6))).toBe(true);
+            const swapped = await review(game);
+            expect(swapped.brokenDependencies).toHaveLength(1);
+            expect(swapped.brokenDependencies[0]).toMatchObject({ entry: HUD_SCRIPT, missing: 'panorama/styles/gone_global.vcss_c' });
+            await ack(game);
+            await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+            expect(h.starts).toBe(1);
+
+            const now = (await scanMods(game.root)).filter(mod => mod.path.startsWith(game.grimoire));
+            const byName = (name: string) => now.find(mod => mod.fileName === name)!.id;
+            await reorderPriorityMods(game.root, [byName('pak06_dir.vpk'), byName('pak05_dir.vpk')]);
+            expect((await review(game)).brokenDependencies).toEqual([]);
+            await ack(game);
+            await ordinaryLaunch();
+            expect(h.starts).toBe(2);
+        });
+
+        it('a Global copy masks a broken addons copy; disabling the Global mod unmasks it and blocks, enabling it again clears the block', async () => {
+            const game = await globalReady();
+            writeMod(game, 'pak04_dir.vpk', broken, PAD + 5);
+            writeGlobal(game, 'pak05_dir.vpk', fine, PAD + 6);
+            expect((await review(game)).brokenDependencies).toEqual([]);
+            await ack(game);
+            await ordinaryLaunch();
+            expect(h.starts).toBe(1);
+
+            const globalId = (await scanMods(game.root)).find(mod => mod.path.startsWith(game.grimoire))!.id;
+            await disableMod(game.root, globalId);
+            const unmasked = await review(game);
+            expect(unmasked.brokenDependencies.map(item => item.missing)).toEqual(['panorama/styles/gone_global.vcss_c']);
+            await ack(game);
+            await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+            expect(h.starts).toBe(1);
+
+            const parked = (await scanMods(game.root)).find(mod => !mod.enabled)!;
+            await enableMod(game.root, parked.id);
+            expect(existsSync(join(game.grimoire, 'pak05_dir.vpk'))).toBe(true);
+            expect((await review(game)).brokenDependencies).toEqual([]);
+            await ack(game);
+            await ordinaryLaunch();
+            expect(h.starts).toBe(2);
+        });
+
+        it('a profile switch to a set whose winner is broken blocks with zero starts; switching back launches', async () => {
+            const game = await globalReady();
+            writeMod(game, 'pak04_dir.vpk', broken, PAD + 5);
+            writeGlobal(game, 'pak05_dir.vpk', fine, PAD + 6);
+            const masked = await createProfile(game.root, 'Masked');
+            const globalId = (await scanMods(game.root)).find(mod => mod.path.startsWith(game.grimoire))!.id;
+            await disableMod(game.root, globalId);
+            const exposed = await createProfile(game.root, 'Exposed');
+
+            await applyProfile(game.root, masked.id);
+            expect((await review(game)).brokenDependencies).toEqual([]);
+            await ack(game);
+            await ordinaryLaunch();
+            expect(h.starts).toBe(1);
+
+            await applyProfile(game.root, exposed.id);
+            expect((await review(game)).brokenDependencies).toHaveLength(1);
+            await ack(game);
+            await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+            expect(h.starts).toBe(1);
+
+            await applyProfile(game.root, masked.id);
+            expect((await review(game)).brokenDependencies).toEqual([]);
+            await ack(game);
+            await ordinaryLaunch();
+            expect(h.starts).toBe(2);
+        });
     });
 
     it('counts files the game mounts from core and loose files as provided (split_label ships in core/pak01)', async () => {

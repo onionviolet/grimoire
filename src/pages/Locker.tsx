@@ -16,7 +16,7 @@ import { migrateLegacyHeroFavorites, useHeroFavorites } from '../lib/heroFavorit
 import { getActiveDeadlockPath, shouldBlurNsfw } from '../lib/appSettings';
 import { getAssetPath } from '../lib/assetPath';
 import { shakeElement } from '../lib/shakeElement';
-import HeroSkinsPanel from '../components/locker/HeroSkinsPanel';
+import HeroSkinsPanel, { SkinLoadOrderStrip } from '../components/locker/HeroSkinsPanel';
 import { UnassignedModTagSelect } from '../components/locker/UnassignedModTagSelect';
 import GlobalModPicker from '../components/locker/GlobalModPicker';
 import CursorPackPane, { CursorImportButton } from '../components/locker/CursorPackPane';
@@ -290,7 +290,7 @@ function FacetSheenDefs() {
 
 export default function Locker() {
   const { t } = useTranslation();
-  const { settings, mods, modsLoading, modsError, loadSettings, loadMods, toggleMod, reorderMods, deleteMods, setModPriorityFolder, setBrowseUi, setLockerHeroName, lockerModImages, lockerHideHeroName, lockerModThumbnails, lockerThumbHideHeroName, loadLockerModImages, shuffleOnLaunch, setShuffleOnLaunch, shuffleIncluded, toggleShuffleIncluded, setShuffleIncluded, shuffleVariants, setShuffleVariant, shuffleIncludeVanilla, setShuffleIncludeVanilla, soundShuffleIncluded, toggleSoundShuffleIncluded } =
+  const { settings, mods, modsLoading, modsError, loadSettings, loadMods, toggleMod, reorderMods, reorderPriorityMods, deleteMods, setModPriorityFolder, setBrowseUi, setLockerHeroName, lockerModImages, lockerHideHeroName, lockerModThumbnails, lockerThumbHideHeroName, loadLockerModImages, shuffleOnLaunch, setShuffleOnLaunch, shuffleIncluded, toggleShuffleIncluded, setShuffleIncluded, shuffleVariants, setShuffleVariant, shuffleIncludeVanilla, setShuffleIncludeVanilla, soundShuffleIncluded, toggleSoundShuffleIncluded } =
     useAppStore(useShallow((s) => ({
       settings: s.settings,
       mods: s.mods,
@@ -300,6 +300,7 @@ export default function Locker() {
       loadMods: s.loadMods,
       toggleMod: s.toggleMod,
       reorderMods: s.reorderMods,
+      reorderPriorityMods: s.reorderPriorityMods,
       deleteMods: s.deleteMods,
       setModPriorityFolder: s.setModPriorityFolder,
       setBrowseUi: s.setBrowseUi,
@@ -1752,6 +1753,7 @@ export default function Locker() {
             onImportSoul={() => setSoulImportOpen(true)}
             onImportUrn={() => setUrnImportOpen(true)}
             priorityMods={priorityMods}
+            onReorderPriorityMods={reorderPriorityMods}
             soundEntries={globalSoundInventory}
             initialSection={globalSection}
             onAddGlobal={() => setGlobalPickerOpen(true)}
@@ -2063,6 +2065,8 @@ interface LockerGlobalViewProps {
   onImportUrn: () => void;
   /** Mods living in the citadel/grimoire priority root (the "Global" tab). */
   priorityMods: Mod[];
+  /** Reorder the Global (priority-root) mods; resolves once the new slot order is on disk. */
+  onReorderPriorityMods: (orderedIds: string[]) => Promise<void>;
   /**
    * The global sound inventory, built once on the page so the tile's count and
    * this rail's rows answer from the same pass over the mod list.
@@ -2113,7 +2117,7 @@ interface LockerGlobalViewProps {
  * frosted-glass carousel of cosmetic types (echoing the LockerHeroView shell's
  * art + blur language). Selecting a tile reveals that type's toggleable mods.
  */
-function LockerGlobalView({ groups, hideNsfw, onBack, onToggle, onSetGlobalType, onRequestDelete, onImportSoul, onImportUrn, priorityMods, soundEntries, initialSection, onAddGlobal, onRemoveGlobal, shuffleArmed, includedShuffleKeys, onToggleShuffleIncluded, onSetShuffleIncluded, heroList, categories, categoryGroups, categoryMembership, onAddModsToCategory, onToggleModCategory, onCreateCategory, onManageCategories }: LockerGlobalViewProps) {
+function LockerGlobalView({ groups, hideNsfw, onBack, onToggle, onSetGlobalType, onRequestDelete, onImportSoul, onImportUrn, priorityMods, onReorderPriorityMods, soundEntries, initialSection, onAddGlobal, onRemoveGlobal, shuffleArmed, includedShuffleKeys, onToggleShuffleIncluded, onSetShuffleIncluded, heroList, categories, categoryGroups, categoryMembership, onAddModsToCategory, onToggleModCategory, onCreateCategory, onManageCategories }: LockerGlobalViewProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const soundVolume = useAppStore((s) => s.soundVolume);
@@ -2625,6 +2629,14 @@ function LockerGlobalView({ groups, hideNsfw, onBack, onToggle, onSetGlobalType,
                   </button>
                 )}
               </div>
+              {isPriorityTab && (
+                <SkinLoadOrderStrip
+                  mods={priorityMods}
+                  onReorder={onReorderPriorityMods}
+                  hideNsfwPreviews={hideNsfw}
+                  hint={t('locker.global.loadOrderHint')}
+                />
+              )}
               {activeType === CURSOR_TAB ? (
                 <CursorPackPane />
               ) : activeMods.length === 0 && isPropContainer ? (
