@@ -931,10 +931,13 @@ describe('Panorama dependencies (confirmed, probable, unknown)', () => {
         const sheet = referencesInSource('panorama/styles/hud.vcss_c', '@import url("s2r://panorama/styles/qollock_global.vcss_c");'
             + '@import url("s2r://panorama/styles/features/ql_feat_crosshair_stats.vcss_c");');
         const feature = referencesInSource('panorama/styles/features/ql_feat_crosshair_stats.vcss_c', '@import url("s2r://panorama/styles/ability_property_icons.vcss_c");');
-        expect(doubleStyleLoads([...hud, ...sheet, ...feature])).toEqual([{ layout, via: 'panorama/styles/features/ql_feat_crosshair_stats.vcss_c', style: 'panorama/styles/ability_property_icons.vcss_c' }]);
+        expect(doubleStyleLoads([...hud, ...sheet, ...feature])).toEqual([{ layout, via: 'panorama/styles/features/ql_feat_crosshair_stats.vcss_c', style: 'panorama/styles/ability_property_icons.vcss_c', includedFirst: true }]);
+        // Same nesting with the importing sheet first (stock order in hud_event_indicator): reported, but not as the order seen to fail.
+        const late = referencesInSource(layout, '<include src="s2r://panorama/styles/hud.vcss_c" /><include src="s2r://panorama/styles/ability_property_icons.vcss_c" />');
+        expect(doubleStyleLoads([...late, ...sheet, ...feature]).map(found => found.includedFirst)).toEqual([false]);
         // A directly included sheet importing another direct include loads in the base game (gamestyles and citadel_base_styles) and here (qollock_global).
         expect(doubleStyleLoads([...hud, ...sheet])).toEqual([]);
-        // Two nested imports of a file the layout does not include are not the rejected shape.
+        // Two nested imports of a file the layout does not include: not engine-tested, so not reported.
         const other = referencesInSource('panorama/styles/features/other.vcss_c', '@import url("s2r://panorama/styles/shared.vcss_c");');
         const twice = referencesInSource('panorama/styles/hud.vcss_c', '@import url("s2r://panorama/styles/features/other.vcss_c");@import url("s2r://panorama/styles/shared.vcss_c");');
         expect(doubleStyleLoads([...hud, ...twice, ...other])).toEqual([]);

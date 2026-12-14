@@ -6259,7 +6259,7 @@
     "brokenExplanation_other": "These mods replace game menu files that load files nothing provides, so Deadlock will fail to load those screens. Disable them, or restore the missing files.",
     "brokenDetail": "{{entry}} loads {{missing}}",
     "brokenDoubleLoadDetail": "{{entry}} imports {{missing}}, which {{layout}} already includes",
-    "brokenDoubleLoadReason": "Deadlock refuses a style file loaded twice this way, so this screen fails to load and the game stops at startup.",
+    "brokenDoubleLoadReason": "Deadlock refuses a style file loaded twice this way, so this screen fails to load. When the screen is the HUD, the game stops at startup.",
     "brokenSupplier": "{{name}} is disabled and provides it. Enabling it may fix this.",
     "unreadableExplanation_one": "Grimoire could not read this mod's menu files, so it cannot tell what they load.",
     "unreadableExplanation_other": "Grimoire could not read these mods' menu files, so it cannot tell what they load.",

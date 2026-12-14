@@ -76,6 +76,12 @@ export interface PanoramaDoubleLoad {
     via: string;
     /** Style file loaded twice. */
     style: string;
+    /**
+     * The layout includes the style before the sheet that leads to the second
+     * import: the order seen to fail. False when the import comes first, which
+     * the engine has not been seen to reject.
+     */
+    includedFirst: boolean;
 }
 
 /**
@@ -91,7 +97,8 @@ export interface PanoramaDoubleLoad {
  * Narrow on purpose. The base game itself has 13 layouts whose directly
  * included sheet re-imports another direct include (gamestyles importing
  * citadel_base_styles) and they load, as did an import of qollock_global from
- * hud.vcss. Only the nested shape is the one the engine was seen to reject.
+ * hud.vcss. Only the nested shape, with the direct include first, is the one
+ * the engine was seen to reject; includedFirst tells the two orders apart.
  * Reads only the references given, so pass one pack's files; an import inside
  * a base-game style the pack does not ship is not followed.
  */
@@ -103,17 +110,18 @@ export function doubleStyleLoads(refs: PanoramaReference[]): PanoramaDoubleLoad[
     const found: PanoramaDoubleLoad[] = [];
     const layouts = [...new Set(refs.filter(ref => ref.from.endsWith('.vxml_c')).map(ref => ref.from))];
     for (const layout of layouts) {
-        const direct = new Set(refs.filter(ref => ref.from === layout && ref.kind === 'include' && ref.to.endsWith('.vcss_c')).map(ref => ref.to));
+        const order = [...new Set(refs.filter(ref => ref.from === layout && ref.kind === 'include' && ref.to.endsWith('.vcss_c')).map(ref => ref.to))];
+        const direct = new Set(order);
         const visited = new Set<string>();
-        const walk = (style: string, nested: boolean): void => {
+        const walk = (root: number, style: string, nested: boolean): void => {
             for (const next of imports.get(style) ?? []) {
-                if (nested && direct.has(next)) found.push({ layout, via: style, style: next });
+                if (nested && direct.has(next)) found.push({ layout, via: style, style: next, includedFirst: order.indexOf(next) < root });
                 if (direct.has(next) || visited.has(next)) continue;
                 visited.add(next);
-                walk(next, true);
+                walk(root, next, true);
             }
         };
-        for (const style of direct) walk(style, false);
+        order.forEach((style, index) => walk(index, style, false));
     }
     return found;
 }

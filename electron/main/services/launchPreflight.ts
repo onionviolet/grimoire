@@ -217,7 +217,7 @@ async function reviewDependencies(deadlockPath: string, scan: Scan, buildKey: st
         }
         // Only this mod's winning copies load, so the style tree is judged from those.
         for (const twice of doubleStyleLoads(refs.filter(ref => !masked(scan, mod, ref.from)))) {
-            if (base.has(twice.layout)) {
+            if (twice.includedFirst && base.has(twice.layout)) {
                 review.broken.push({ modId: mod.id, modName: modName(mod), entry: twice.via, missing: twice.style, doubleLoadLayout: twice.layout });
             } else {
                 review.probable.set(mod.id, [...new Set([...(review.probable.get(mod.id) ?? []), twice.style])].sort());
