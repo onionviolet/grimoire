@@ -922,6 +922,23 @@ describe('Panorama dependencies (confirmed, probable, unknown)', () => {
             { from, to: 'particles/ui/glow.vpcf_c', kind: 'particle' },
         ]);
     });
+
+    it('finds a style a nested sheet imports again after the layout included it (December 14 startup crash)', async () => {
+        const { doubleStyleLoads, referencesInSource } = await import('./panoramaDependencies');
+        const layout = 'panorama/layout/hud.vxml_c';
+        const hud = referencesInSource(layout, '<styles><include src="s2r://panorama/styles/ability_property_icons.vcss_c" />'
+            + '<include src="s2r://panorama/styles/hud.vcss_c" /><include src="s2r://panorama/styles/qollock_global.vcss_c" /></styles>');
+        const sheet = referencesInSource('panorama/styles/hud.vcss_c', '@import url("s2r://panorama/styles/qollock_global.vcss_c");'
+            + '@import url("s2r://panorama/styles/features/ql_feat_crosshair_stats.vcss_c");');
+        const feature = referencesInSource('panorama/styles/features/ql_feat_crosshair_stats.vcss_c', '@import url("s2r://panorama/styles/ability_property_icons.vcss_c");');
+        expect(doubleStyleLoads([...hud, ...sheet, ...feature])).toEqual([{ layout, via: 'panorama/styles/features/ql_feat_crosshair_stats.vcss_c', style: 'panorama/styles/ability_property_icons.vcss_c' }]);
+        // A directly included sheet importing another direct include loads in the base game (gamestyles and citadel_base_styles) and here (qollock_global).
+        expect(doubleStyleLoads([...hud, ...sheet])).toEqual([]);
+        // Two nested imports of a file the layout does not include are not the rejected shape.
+        const other = referencesInSource('panorama/styles/features/other.vcss_c', '@import url("s2r://panorama/styles/shared.vcss_c");');
+        const twice = referencesInSource('panorama/styles/hud.vcss_c', '@import url("s2r://panorama/styles/features/other.vcss_c");@import url("s2r://panorama/styles/shared.vcss_c");');
+        expect(doubleStyleLoads([...hud, ...twice, ...other])).toEqual([]);
+    });
 });
 
 describe('isolation bisect of a bad combination (fake game)', () => {

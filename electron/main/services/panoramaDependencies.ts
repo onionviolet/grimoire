@@ -69,6 +69,55 @@ export function referencesInSource(from: string, text: string): PanoramaReferenc
     return refs.filter(ref => ref.to !== from);
 }
 
+export interface PanoramaDoubleLoad {
+    /** Layout that includes the style directly. */
+    layout: string;
+    /** Nested style file whose @import loads it again. */
+    via: string;
+    /** Style file loaded twice. */
+    style: string;
+}
+
+/**
+ * A style a layout includes directly that a nested style file (one the layout
+ * reaches only through @import) imports again. Deadlock rejects that import
+ * ("is trying to import ..., but that file has already been included either
+ * from the layout file directly, or from a different @import"), the style
+ * holding it fails, and a required layout such as hud.xml then fails to load:
+ * the game stops at startup (2026-12-14, build 6913: hud.xml included
+ * ability_property_icons, and hud.vcss imported a feature sheet that imported
+ * it again).
+ *
+ * Narrow on purpose. The base game itself has 13 layouts whose directly
+ * included sheet re-imports another direct include (gamestyles importing
+ * citadel_base_styles) and they load, as did an import of qollock_global from
+ * hud.vcss. Only the nested shape is the one the engine was seen to reject.
+ * Reads only the references given, so pass one pack's files; an import inside
+ * a base-game style the pack does not ship is not followed.
+ */
+export function doubleStyleLoads(refs: PanoramaReference[]): PanoramaDoubleLoad[] {
+    const imports = new Map<string, string[]>();
+    for (const ref of refs) {
+        if (ref.kind === 'import' && ref.from.endsWith('.vcss_c')) imports.set(ref.from, [...(imports.get(ref.from) ?? []), ref.to]);
+    }
+    const found: PanoramaDoubleLoad[] = [];
+    const layouts = [...new Set(refs.filter(ref => ref.from.endsWith('.vxml_c')).map(ref => ref.from))];
+    for (const layout of layouts) {
+        const direct = new Set(refs.filter(ref => ref.from === layout && ref.kind === 'include' && ref.to.endsWith('.vcss_c')).map(ref => ref.to));
+        const visited = new Set<string>();
+        const walk = (style: string, nested: boolean): void => {
+            for (const next of imports.get(style) ?? []) {
+                if (nested && direct.has(next)) found.push({ layout, via: style, style: next });
+                if (direct.has(next) || visited.has(next)) continue;
+                visited.add(next);
+                walk(next, true);
+            }
+        };
+        for (const style of direct) walk(style, false);
+    }
+    return found;
+}
+
 /** Null means the files could not be read: unknown, never "no references". */
 export async function panoramaReferences(vpkPath: string): Promise<PanoramaReference[] | null> {
     let signature: string;

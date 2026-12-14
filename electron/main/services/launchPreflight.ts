@@ -10,7 +10,7 @@ import { getCitadelPath, isReservedPriorityVpkPath } from './deadlock';
 import { foundryBuildDiff, foundryBuildFingerprintKey } from './foundryCatalog';
 import { getModMetadata } from './metadata';
 import { scanModsReadOnly, type Mod } from './mods';
-import { panoramaReferences, vpkmergeProblem } from './panoramaDependencies';
+import { doubleStyleLoads, panoramaReferences, vpkmergeProblem } from './panoramaDependencies';
 import { checkOutdatedVdata, outdatedVdataSnapshot, staleModelsSnapshot, vdataCheckState } from './vdataCheck';
 import { parseVpkDirectoryCached, parseVpkEntryIndex } from './vpk';
 
@@ -188,7 +188,9 @@ interface DependencyReview {
  * layout another enabled mod outranks never has that layout loaded, so its
  * references cannot break anything. A missing include or script in a winning
  * file that replaces a base-game file is confirmed, and the finding names the
- * mods it outranks. A missing style import, tooltip layout or particle, or a
+ * mods it outranks. A base-game layout whose nested style imports a file the
+ * layout already includes is confirmed too: Deadlock rejects that import and
+ * the layout fails. A missing style import, tooltip layout or particle, or a
  * file nothing in the base game loads, is only probable.
  */
 async function reviewDependencies(deadlockPath: string, scan: Scan, buildKey: string): Promise<DependencyReview> {
@@ -211,6 +213,14 @@ async function reviewDependencies(deadlockPath: string, scan: Scan, buildKey: st
                     ...(supplier ? { disabledSupplier: modName(supplier) } : {}), ...(outranks.length ? { outranks } : {}) });
             } else {
                 review.probable.set(mod.id, [...new Set([...(review.probable.get(mod.id) ?? []), ref.to])].sort());
+            }
+        }
+        // Only this mod's winning copies load, so the style tree is judged from those.
+        for (const twice of doubleStyleLoads(refs.filter(ref => !masked(scan, mod, ref.from)))) {
+            if (base.has(twice.layout)) {
+                review.broken.push({ modId: mod.id, modName: modName(mod), entry: twice.via, missing: twice.style, doubleLoadLayout: twice.layout });
+            } else {
+                review.probable.set(mod.id, [...new Set([...(review.probable.get(mod.id) ?? []), twice.style])].sort());
             }
         }
     }

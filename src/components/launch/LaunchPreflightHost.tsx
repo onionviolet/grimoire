@@ -87,7 +87,10 @@ export function LaunchPreflightHost() {
         <ul className="max-h-56 space-y-2 overflow-y-auto">
           {broken.map(item => <li key={`${item.modId}:${item.entry}:${item.missing}`} className="text-sm text-text-primary">
             <span className="font-mod-title break-words">{item.modName}</span>
-            <span className="block break-all font-mono text-2xs text-text-secondary">{t('launchPreflight.brokenDetail', { entry: item.entry, missing: item.missing })}</span>
+            <span className="block break-all font-mono text-2xs text-text-secondary">{item.doubleLoadLayout
+              ? t('launchPreflight.brokenDoubleLoadDetail', { entry: item.entry, missing: item.missing, layout: item.doubleLoadLayout })
+              : t('launchPreflight.brokenDetail', { entry: item.entry, missing: item.missing })}</span>
+            {item.doubleLoadLayout && <span className="block text-xs text-text-secondary">{t('launchPreflight.brokenDoubleLoadReason')}</span>}
             {item.disabledSupplier && <span className="block text-xs text-text-secondary">{t('launchPreflight.brokenSupplier', { name: item.disabledSupplier })}</span>}
             {item.outranks?.length ? <span className="block text-xs text-text-secondary">{t('launchPreflight.brokenOutranks', { names: item.outranks.join(', ') })}</span> : null}
           </li>)}

@@ -24,7 +24,7 @@ vi.mock('./vdataCheck', () => ({
     vdataCheckState: vi.fn(() => 'done'),
 }));
 vi.mock('./vpk', () => ({ parseVpkDirectoryCached: vi.fn(() => []), parseVpkEntryIndex: vi.fn(() => []) }));
-vi.mock('./panoramaDependencies', () => ({ panoramaReferences: vi.fn(async () => []), vpkmergeProblem: vi.fn(async () => null) }));
+vi.mock('./panoramaDependencies', () => ({ panoramaReferences: vi.fn(async () => []), vpkmergeProblem: vi.fn(async () => null), doubleStyleLoads: vi.fn(() => []) }));
 
 import { dismissCrashAdvisory, getCrashAdvisories } from './crashAdvisories';
 import { foundryBuildDiff, foundryBuildFingerprintKey } from './foundryCatalog';

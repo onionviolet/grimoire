@@ -52,6 +52,11 @@ export interface LaunchBrokenDependency {
   disabledSupplier?: string;
   /** Other enabled mods that ship the same file and lose to this one in load order, so this copy is the one the game loads. */
   outranks?: string[];
+  /**
+   * Set when nothing is missing but a style loads twice: `entry` imports `missing`
+   * again although this layout already includes it, which Deadlock rejects.
+   */
+  doubleLoadLayout?: string;
 }
 
 /**
