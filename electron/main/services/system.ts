@@ -5,6 +5,7 @@ import { ensureReplayFolderLink } from './replayFolder';
 import {
     buildSearchPathsBlock,
     findSearchPathsBlock,
+    gameSearchPaths,
     hasActivePath,
     hasLanguageSearchPaths,
     hasModSearchPaths,
@@ -18,7 +19,7 @@ export interface GameinfoStatus {
     /** Why, as a code the renderer can word for users; `message` stays the
      *  technical detail. 'language-paths-missing' and 'boot-paths-missing'
      *  still load mods. */
-    reason: 'ok' | 'not-found' | 'mods-not-loaded' | 'language-paths-missing' | 'boot-paths-missing' | 'unrepairable' | 'error';
+    reason: 'ok' | 'not-found' | 'global-only' | 'mods-not-loaded' | 'language-paths-missing' | 'boot-paths-missing' | 'unrepairable' | 'error';
     message: string;
     missing: boolean;
     candidates: string[];
@@ -134,6 +135,19 @@ export function getGameinfoStatus(deadlockPath: string): GameinfoStatus {
                 missing: false,
                 reason: 'mods-not-loaded',
                 message: `Mod folders are missing from gameinfo.gi (${missing.join(', ')}). Use Fix Configuration to restore them.`,
+                candidates: [],
+            };
+        }
+
+        if (block && hasActivePath(block.body, 'citadel/grimoire') &&
+            hasActivePath(block.body, 'citadel') && hasActivePath(block.body, 'core') &&
+            hasModSearchPaths(block.body) && hasLanguageSearchPaths(block.body) &&
+            gameSearchPaths(content)?.every(path => !/^citadel\/addons[0-9]*(?:\/|$)/.test(path))) {
+            return {
+                configured: false,
+                missing: false,
+                reason: 'global-only',
+                message: 'Only the Grimoire priority folder is mounted. Fix Configuration will enable addon folders.',
                 candidates: [],
             };
         }

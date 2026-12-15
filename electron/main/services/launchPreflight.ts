@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import { existsSync, promises as fs, readFileSync } from 'fs';
-import { dirname, join } from 'path';
+import { basename, dirname, join } from 'path';
 import { buildAssetClaimsIndex, type AssetClaimsIndex } from '../../../src/lib/assetClaims';
 import type { LaunchBrokenDependency, LaunchCrashSuspect, LaunchPatchRisk, LaunchPreflight, LaunchUnverified } from '../../../src/types/launchPreflight';
 import { getUserDataPath } from '../utils/paths';
@@ -8,6 +8,7 @@ import { dismissCrashAdvisory, getCrashAdvisories, refreshCrashAdvisories } from
 import { indexPatchChanges, reviewPatchChanges } from './compatibility';
 import { getCitadelPath, isReservedPriorityVpkPath } from './deadlock';
 import { foundryBuildDiff, foundryBuildFingerprintKey } from './foundryCatalog';
+import { gameSearchPaths } from './gameinfoSearchPaths';
 import { getModMetadata } from './metadata';
 import { scanModsReadOnly, type Mod } from './mods';
 import { doubleStyleLoads, entryReferences, panelTypeNamedIn, type PanoramaPanelUse, panoramaPanelUses, type PanoramaReference, panoramaReferences, vpkmergeProblem } from './panoramaDependencies';
@@ -132,9 +133,14 @@ interface Scan { mods: Mod[]; providers: Mod[]; disabled: Mod[]; claims: AssetCl
  */
 async function activeScan(deadlockPath: string): Promise<Scan> {
     const all = await scanModsReadOnly(deadlockPath);
-    const providers = all.filter(mod => mod.enabled);
-    // The scan returns enabled mods in the order the engine searches them
-    // (priority root, then addons, then overflow folders, lowest pakNN first).
+    const content = await fs.readFile(join(getCitadelPath(deadlockPath), 'gameinfo.gi'), 'utf8').catch(() => null);
+    const mounts = content && gameSearchPaths(content);
+    const roots = mounts ? mounts.filter(path => /^citadel\/(grimoire|addons[0-9]*)$/.test(path)) : [];
+    const rank = (mod: Mod) => roots.indexOf(`citadel/${basename(dirname(mod.path)).toLowerCase()}`);
+    // Keep the conservative scan for stock, missing or unreadable configs.
+    // Stable sort preserves the scanner's pak order within each mounted root.
+    const providers = all.filter(mod => mod.enabled && (!roots.length || rank(mod) >= 0));
+    if (roots.length) providers.sort((a, b) => rank(a) - rank(b));
     // Position in that order is the priority, so the one written-down rule,
     // "lowest enabled priority wins", picks the copy of a shared file that loads.
     // Engine mount order itself is Grimoire's model, not observed in game here.

@@ -761,6 +761,19 @@ describe('Panorama dependencies (confirmed, probable, unknown)', () => {
     }
     const idOf = async (game: Game, fileName: string) => (await scanMods(game.root)).find(mod => mod.fileName === fileName)!.id;
 
+    it('reviews only mounted folders and checks dormant layouts again when remounted', async () => {
+        const game = await primed();
+        writeMod(game, 'pak11_dir.vpk', { [HUD]: include('panorama/styles/gone.vcss') }, PAD + 3);
+        writeFileSync(join(game.grimoire, 'pak05_dir.vpk'), vpkBytes({ [ICON]: 'art' }, PAD + 7));
+        expect(fixGameinfo(game.root).configured).toBe(true);
+        const full = readFileSync(game.gameinfo, 'utf8');
+        writeFileSync(game.gameinfo, full.replace(/^.*citadel\/addons.*$/gmi, ''));
+        expect(getGameinfoStatus(game.root).reason).toBe('global-only');
+        expect((await getLaunchPreflight(game.root)).brokenDependencies).toEqual([]);
+        writeFileSync(game.gameinfo, full);
+        expect((await getLaunchPreflight(game.root)).brokenDependencies.map(item => item.modId)).toEqual(['pak11_dir.vpk']);
+    });
+
     it('confirms a layout that replaces a game file and loads a file nothing provides, then recovers by disabling', async () => {
         const game = await primed();
         writeMod(game, 'pak02_dir.vpk', { [HUD]: include('panorama/styles/gone.vcss') }, PAD + 3);

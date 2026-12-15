@@ -71,6 +71,7 @@ export default function GameSection() {
         if (!active) return;
         setGameinfoStatus(
           status.reason === 'ok' ? t('settings.gameinfo.statusOk')
+            : status.reason === 'global-only' ? t('layout.gameinfo.globalOnly')
             : status.reason === 'boot-paths-missing' ? t('settings.gameinfo.statusBootPathsMissing')
             : status.reason === 'language-paths-missing' ? t('settings.gameinfo.statusLanguagePathsMissing')
             : status.message

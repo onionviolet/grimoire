@@ -139,6 +139,14 @@ describe('GameinfoBanner', () => {
     expect(host.textContent).toBe('');
   });
 
+  it('explains a Global-only setup without offering a one-click change to mounted folders', async () => {
+    gameinfo = { ...MODS_OFF, reason: 'global-only' };
+    await render();
+    expect(host.textContent).toContain('layout.gameinfo.globalOnly');
+    expect(button('layout.fixNow')).toBeUndefined();
+    expect(button('layout.openSettings')).toBeTruthy();
+  });
+
   it('offers no fix when the file cannot be found', async () => {
     gameinfo = { ...MODS_OFF, reason: 'not-found', missing: true };
     await render();

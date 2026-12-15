@@ -5273,6 +5273,7 @@
       "extractsNote": "Grimoire only extracts <code>.vpk</code> files: these won't be installed even if you continue. Review the mod's GameBanana page if anything looks off."
     },
     "gameinfo": {
+      "globalOnly": "Only Global mods load. Fix Configuration will also enable the regular addon folders.",
       "modsOff": "Your mods aren't loading. A game update or another mod manager changed Deadlock's config.",
       "modsAndPerfOff": "Your mods aren't loading and your performance config was removed. A game update or another mod manager changed Deadlock's config.",
       "languageOff": "An older Grimoire removed Deadlock's language paths, so translated art like hero names may not show. Fix puts them back.",

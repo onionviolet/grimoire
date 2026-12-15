@@ -150,7 +150,7 @@ export interface GameinfoStatus {
     /** Why, as a code the renderer can word for users; `message` stays the
      *  technical detail. 'language-paths-missing' and 'boot-paths-missing'
      *  still load mods. */
-    reason: 'ok' | 'not-found' | 'mods-not-loaded' | 'language-paths-missing' | 'boot-paths-missing' | 'unrepairable' | 'error';
+    reason: 'ok' | 'not-found' | 'global-only' | 'mods-not-loaded' | 'language-paths-missing' | 'boot-paths-missing' | 'unrepairable' | 'error';
     message: string;
     missing: boolean;
     candidates: string[];

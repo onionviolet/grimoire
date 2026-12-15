@@ -27,6 +27,7 @@ export default function GameinfoBanner() {
   const text =
     reason === 'mods-not-loaded'
       ? t(perfWiped ? 'layout.gameinfo.modsAndPerfOff' : 'layout.gameinfo.modsOff')
+      : reason === 'global-only' ? t('layout.gameinfo.globalOnly')
       : reason === 'boot-paths-missing'
         ? t('layout.gameinfo.bootPathsOff')
         : reason === 'language-paths-missing'
@@ -38,7 +39,7 @@ export default function GameinfoBanner() {
             : reason === 'error'
               ? t('layout.gameinfo.error')
               : null;
-  const canFix = reason !== 'not-found' && reason !== 'error';
+  const canFix = reason !== 'global-only' && reason !== 'not-found' && reason !== 'error';
 
   if (!text || text === dismissed) return null;
 
