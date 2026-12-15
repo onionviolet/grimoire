@@ -20,7 +20,7 @@ let lockScopedRunning: boolean | undefined;
 let launchGraceUntil = 0;
 
 function makeSnapshot(mods: Mod[]): RunningGameSnapshot {
-    const enabled = mods.filter((mod) => mod.enabled);
+    const enabled = mods.filter((mod) => mod.enabled && mod.mountOrder !== -1);
     return {
         lockedModIds: new Set(enabled.map((mod) => mod.id)),
         lockedMetaKeys: new Set(enabled.map((mod) => mod.metaKey)),

@@ -33,6 +33,7 @@ vi.mock('./vpk', () => ({ parseVpkDirectoryCached: () => null, findChunkSiblingN
 } }));
 vi.mock('./mods', () => ({
   runExclusiveModMutation: (fn: () => Promise<unknown>) => fn(),
+  scanModsReadOnly: async () => (await import('./mods')).scanMods(join(state.root, 'game')),
   scanMods: async () => {
     const result = [];
     for (const folder of ['addons', '.disabled']) {
@@ -65,11 +66,12 @@ vi.mock('./mods', () => ({
     const to = asset('addons', 'pak02_dir.vpk');
     await journalModRename(from, to);
     await fs.rename(from, to);
+    return { path: to };
   },
 }));
 import { captureProfileRecoveryUnlocked, listProfileRecoveryPoints, previewProfileRecovery, restoreProfileRecovery, getInterruptedProfileRecovery, recoverInterruptedProfileRecovery } from './profileRecovery';
 import { beginRecoveryMutation, createRecoveryJournal, journalModRename, journalRecoveryPaths, readRecoveryJournal, withRecoveryMutationJournal } from './recoveryJournal';
-import { launchModTrial, resumeModTrial } from './modTrial';
+import { keepModTrial, launchModTrial, resumeModTrial } from './modTrial';
 import { isModTrialWindowActive } from './vanillaWindow';
 const asset = (folder: string, name: string) => join(state.root, 'game', folder, name);
 async function capturePoint() {
@@ -106,11 +108,30 @@ describe('one-launch mod recovery', () => {
     });
     const notify = vi.fn();
     await launchModTrial(game, 'foundry', [], launch, notify);
-    await vi.waitFor(() => expect(notify).toHaveBeenCalledExactlyOnceWith(true));
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledExactlyOnceWith(true, expect.objectContaining({ name: 'foundry' })));
     expect(await fs.readFile(asset('.disabled', 'foundry_dir.vpk'), 'utf8')).toBe('foundry:b');
     await expect(fs.access(asset('addons', 'pak02_dir.vpk'))).rejects.toThrow();
     expect(await readRecoveryJournal(game)).toBeNull();
     expect(isModTrialWindowActive()).toBe(false);
+  });
+
+  it('keeps a completed trial only on request and refuses stale or reused choices', async () => {
+    const game = join(state.root, 'game');
+    const run = async () => {
+      state.probe.mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      const notify = vi.fn();
+      await launchModTrial(game, 'foundry', [], mark => mark(), notify);
+      await vi.waitFor(() => expect(notify).toHaveBeenCalledOnce());
+      return notify.mock.calls[0][1].token;
+    };
+    const stale = await run();
+    await fs.writeFile(asset('.disabled', 'foundry_dir.vpk'), 'foundry:c');
+    await expect(keepModTrial(stale)).rejects.toThrow('changed since');
+    const token = await run();
+    await keepModTrial(token);
+    expect(await fs.readFile(asset('addons', 'pak02_dir.vpk'), 'utf8')).toBe('foundry:c');
+    expect(await readRecoveryJournal(game)).toBeNull();
+    await expect(keepModTrial(token)).rejects.toThrow('expired');
   });
 
   it('rolls back a failed Steam launch', async () => {
@@ -135,7 +156,7 @@ describe('one-launch mod recovery', () => {
     expect(await readRecoveryJournal(game)).toBeNull();
     state.probe.mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     await launchModTrial(game, 'foundry', ['local'], launch, notify);
-    await vi.waitFor(() => expect(notify).toHaveBeenCalledExactlyOnceWith(true));
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledExactlyOnceWith(true, expect.objectContaining({ name: 'foundry' })));
     expect(await fs.readFile(asset('addons', 'pak01_dir.vpk'), 'utf8')).toBe('local:a');
     expect(await fs.readFile(asset('.disabled', 'foundry_dir.vpk'), 'utf8')).toBe('foundry:b');
   });

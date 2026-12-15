@@ -322,8 +322,8 @@ export async function stopDeadlockGame(): Promise<StopDeadlockResult> {
  * Stash every user VPK across every enabled-mod root (priority, base addons,
  * and overflow addonsN): record them to the stash file first (so a crash
  * mid-move leaves a recoverable breadcrumb that knows each file's origin),
- * then move the files into disabled/. Locker-managed priority slots pak01-pak04
- * retain their established lifecycle and are deliberately left in place.
+ * then move the files into disabled/. Launch Vanilla includes reserved
+ * Locker slots. Other callers can stash just the user packages.
  *
  * If a move fails mid-operation, we leave the stash at 'pending' and rethrow.
  * The caller (or next app startup) can then invoke restoreFromStash to

@@ -1638,6 +1638,9 @@ async function moveModToFolderAs(
 
     return {
         ...targetMod,
+        // A moved file inherits its new folder's mount state on the next scan.
+        mountOrder: undefined,
+        activationDormant: undefined,
         // id is deliberately carried over: it lives in the sidecar row that
         // migrateModMetadata just moved to destMetaKey, so a move is not an
         // identity change. This is the enable/disable half of the fix.

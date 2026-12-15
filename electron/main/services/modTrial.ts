@@ -108,7 +108,8 @@ function monitorTrial(gamePath: string, requestedAt: number | null, notify: Tria
     })().then(offer => {
         endTrial();
         lastTrial = offer;
-        notify(true, offer && { token: offer.token, name: offer.name });
+        if (offer) notify(true, { token: offer.token, name: offer.name });
+        else notify(true);
     }, error => {
         endTrial();
         console.error('[mod trial] Restore requires Recovery:', error);

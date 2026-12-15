@@ -76,7 +76,7 @@ export default function GameSection() {
             : status.reason === 'language-paths-missing' ? t('settings.gameinfo.statusLanguagePathsMissing')
             : status.message
         );
-        setGameinfoConfigured(status.configured);
+        setGameinfoConfigured(status.configured || status.reason === 'global-only');
         setGameinfoMissing(status.missing);
         setGameinfoCandidates(status.candidates);
       } catch (err) {

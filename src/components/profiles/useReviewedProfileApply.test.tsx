@@ -80,8 +80,18 @@ describe('shared profile apply review', () => {
         expect(await pending).toBeNull();
         expect(h.apply).not.toHaveBeenCalled();
     });
-    it('applies an intact profile directly and suppresses simultaneous apply clicks', async () => {
-        h.preview.mockResolvedValue({ ...preview, issues: [] });
+    it('reviews changes even when every profile entry has a match', async () => {
+        h.preview.mockResolvedValue({ ...preview, issues: [], toEnable: ['New'], toDisable: ['Old'] });
+        let pending!: ReturnType<typeof run>;
+        await act(async () => { pending = run('p'); });
+        expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+        expect(h.apply).not.toHaveBeenCalled();
+        await click('profiles.review.apply');
+        await pending;
+        expect(h.apply).toHaveBeenCalledWith('p', preview.reviewToken);
+    });
+    it('applies an unchanged profile directly and suppresses simultaneous apply clicks', async () => {
+        h.preview.mockResolvedValue({ ...preview, issues: [], enableCount: 0, disableCount: 0 });
         await act(async () => {
             const first = run('p');
             expect(await run('p')).toBeNull();

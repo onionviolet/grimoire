@@ -82,7 +82,7 @@ export function lockerTrippySkinsVpkPath(deadlockPath: string): string {
     return join(getGrimoirePath(deadlockPath), GRIMOIRE_TRIPPY_SKINS_FILE);
 }
 
-/** Whether the grimoire search path (and addons) is active in gameinfo.gi. The
+/** Whether the grimoire search path is active in gameinfo.gi. The
  *  managed VPKs only load once it is, so apply gates on this. */
 export function isGrimoireConfigured(deadlockPath: string): boolean {
     const status = getGameinfoStatus(deadlockPath);
@@ -205,6 +205,8 @@ export async function pinLockerVpksToFront(deadlockPath: string): Promise<void> 
 export async function healLockerVpks(deadlockPath: string): Promise<void> {
     if (await readStash()) return; // vanilla session active; leave the stash intact
 
+    // Migrating a parked legacy Locker package here would activate it at startup.
+    if (getGameinfoStatus(deadlockPath).reason === 'global-only') return;
     if (isGrimoireConfigured(deadlockPath)) {
         await migrateManagedVpksToGrimoire(deadlockPath);
         return;
