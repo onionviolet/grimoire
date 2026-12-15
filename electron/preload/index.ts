@@ -499,6 +499,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
         ipcRenderer.invoke('get-appearance-image-edit', surface),
     mergeMods: (args: MergeModsArgs) => ipcRenderer.invoke('merge-mods', args),
     listMergeRecipes: () => ipcRenderer.invoke('merge-recipes:list'),
+    renameMergeRecipe: (id, name) => ipcRenderer.invoke('merge-recipes:rename', id, name),
+    deleteMergeRecipe: id => ipcRenderer.invoke('merge-recipes:delete', id),
     saveMergeRecipe: args => ipcRenderer.invoke('merge-recipes:save', args),
     reviewMergeRecipe: (id, modIds) => ipcRenderer.invoke('merge-recipes:review', id, modIds),
     analyzeMerge: (modIds, respectOrder = false, flatten = false, pathPolicy) =>

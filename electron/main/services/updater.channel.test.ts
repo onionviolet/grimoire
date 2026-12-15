@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({ channel: 'stable', events: new Map<string, (...args: unknown[]) => void>(), beforeQuit: (() => {}) as () => void,
-  updater: { on: vi.fn(), checkForUpdates: vi.fn(async () => ({ updateInfo: null })), allowPrerelease: true, allowDowngrade: true, autoInstallOnAppQuit: true } }));
+  updater: { on: vi.fn(), checkForUpdates: vi.fn(async () => ({ updateInfo: null })), downloadUpdate: vi.fn(async () => []), quitAndInstall: vi.fn(), allowPrerelease: true, allowDowngrade: true, autoInstallOnAppQuit: true } }));
 vi.mock('electron-updater', () => ({ default: { autoUpdater: h.updater } }));
 vi.mock('electron', () => ({ app: { getVersion: () => '1.30.1', name: 'Grimoire', on: (_event: string, fn: () => void) => { h.beforeQuit = fn; } } }));
 vi.mock('electron-log', () => ({ default: { transports: { file: {} }, info: vi.fn(), error: vi.fn() } }));
@@ -17,7 +17,7 @@ beforeEach(async () => {
   updater = await import('./updater');
   updater.initUpdater({ isDestroyed: () => false, webContents: { send: vi.fn() } } as unknown as import('electron').BrowserWindow);
 });
-afterEach(() => { vi.unstubAllEnvs(); });
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 describe('updater release-channel boundaries', () => {
   it('distinguishes an unchecked install from a completed update check', () => {
     expect(updater.getUpdateStatus().checked).toBe(false);
@@ -34,5 +34,46 @@ describe('updater release-channel boundaries', () => {
     h.events.get('update-available')!({ version: '1.31.0-beta.1' });
     h.channel = 'stable'; h.updater.autoInstallOnAppQuit = true;
     h.beforeQuit(); expect(h.updater.autoInstallOnAppQuit).toBe(false);
+  });
+});
+
+describe('updater install ownership', () => {
+  async function load(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, execPath: string) {
+    const fakeProcess = Object.create(null);
+    Object.defineProperties(fakeProcess, { platform: { value: platform }, env: { value: env }, execPath: { value: execPath } });
+    vi.stubGlobal('process', fakeProcess);
+    vi.resetModules();
+    return import('./updater');
+  }
+  it.each([
+    ['linux', {}, '/opt/Grimoire/grimoire', 'managed', false],
+    ['linux', { GRIMOIRE_FORK_BUILD: '1' }, '/usr/bin/grimoire', 'managed', false],
+    ['linux', { APPIMAGE: '/tmp/Grimoire.AppImage', GRIMOIRE_FORK_BUILD: '1' }, '/tmp/AppRun', 'appimage', true],
+    ['linux', { GRIMOIRE_FORK_BUILD: '1' }, '/home/user/grimoire', 'fork', true],
+    ['linux', {}, '/home/user/grimoire', 'standard', true],
+    ['win32', { GRIMOIRE_FORK_BUILD: '1' }, 'C:\\Grimoire\\grimoire.exe', 'fork', true],
+    ['win32', {}, 'C:\\Grimoire\\grimoire.exe', 'standard', true],
+    ['darwin', { GRIMOIRE_FORK_BUILD: '1' }, '/Applications/Grimoire.app/Contents/MacOS/Grimoire', 'manual', false],
+  ] as const)('%s install ownership honors package/platform rules', async (platform, env, executable, source, canInstall) => {
+    h.updater.checkForUpdates.mockClear(); h.updater.downloadUpdate.mockClear(); h.updater.quitAndInstall.mockClear();
+    const cleanEnv = { ...process.env };
+    delete cleanEnv.GRIMOIRE_FORK_BUILD;
+    delete cleanEnv.APPIMAGE;
+    Object.assign(cleanEnv, env);
+    const subject = await load(platform, cleanEnv, executable);
+    expect(subject.getInstallSource()).toBe(source);
+    expect(subject.canSelfInstall()).toBe(canInstall);
+    if (source === 'managed') {
+      await subject.checkForUpdates();
+      await subject.downloadUpdate();
+      subject.quitAndInstall();
+      expect(h.updater.checkForUpdates).not.toHaveBeenCalled();
+      expect(h.updater.downloadUpdate).not.toHaveBeenCalled();
+      expect(h.updater.quitAndInstall).not.toHaveBeenCalled();
+    }
+    if (source === 'fork') {
+      await subject.checkForUpdates();
+      expect(h.updater.checkForUpdates).toHaveBeenCalledTimes(1);
+    }
   });
 });

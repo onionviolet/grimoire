@@ -1,15 +1,16 @@
 import { createHash, randomUUID } from 'crypto';
 import { promises as fs } from 'fs';
 import { dirname, join, relative, resolve } from 'path';
+import type { SetupTestHistory, SetupTestRecord, SetupTestSnapshot } from '../../../src/types/setupTestHistory';
 import { getUserDataPath } from '../utils/paths';
-import { scanMods, runExclusiveModMutation } from './mods';
-import { getCitadelPath, getGameinfoPath, getGrimoirePath, isReservedPriorityVpkArtifact } from './deadlock';
 import { getAutoexecPath } from './autoexec';
-import { findChunkSiblingNames } from './vpk';
+import { getCitadelPath, getGameinfoPath, getGrimoirePath, isReservedPriorityVpkArtifact } from './deadlock';
 import { fingerprintFile } from './fileMatch';
+import { runExclusiveModMutation, scanMods } from './mods';
+import { getVideoPath } from './performanceVideo';
 import { assertRecoveryPath, writeRecoveryJson } from './recoveryBackup';
 import { loadSettings } from './settings';
-import type { SetupTestHistory, SetupTestRecord, SetupTestSnapshot } from '../../../src/types/setupTestHistory';
+import { findChunkSiblingNames } from './vpk';
 
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const historyPath = () => join(getUserDataPath(), 'setup-test-history.json');
@@ -39,6 +40,8 @@ async function snapshot(gamePath: string): Promise<SetupTestSnapshot> {
     mods.push({ name: mod.name, sha256: digest(hashes), priority: mod.priority, placement: relative(getCitadelPath(gamePath), mod.path).replace(/\\/g, '/') });
   }
   const configs = [];
+  const videoPath = getVideoPath(gamePath);
+  const videoIdentity = { path: resolve(videoPath), sha256: await stableHash(videoPath, true) };
   for (const path of [getGameinfoPath(gamePath), getAutoexecPath(gamePath), join(getCitadelPath(gamePath), 'grimoire-performance.json')]) {
     configs.push(await stableHash(path, true));
   }
@@ -53,7 +56,7 @@ async function snapshot(gamePath: string): Promise<SetupTestSnapshot> {
   // Names and the active profile label do not alter the running setup.
   const launchOptions = loadSettings().steamLaunchOptions;
   return { installationKey, baseFingerprint, modCount: mods.length, managedFileCount: managed.length, mods,
-    reviewToken: digest({ installationKey, baseFingerprint, mods: mods.map(({ sha256, priority, placement }) => [sha256, priority, placement]), managed, configs, launchOptions }) };
+    reviewToken: digest({ contract: 'video-path-v1', installationKey, baseFingerprint, mods: mods.map(({ sha256, priority, placement }) => [sha256, priority, placement]), managed, configs, videoIdentity, launchOptions }) };
 }
 async function loadRecords(): Promise<SetupTestRecord[]> {
   const path = historyPath();

@@ -2,7 +2,7 @@ import { isLocalMod } from '../../../src/lib/localVariantEligibility';
 import { dialog, ipcMain, shell } from 'electron';
 import { CHAT_WHEEL_UNBIND_REQUIRED } from '../services/chatWheel';
 import { isDeadlockRunning } from '../services/launch';
-import { listMergeRecipes, saveMergeRecipe, reviewMergeRecipe } from '../services/mergeRecipes';
+import { deleteMergeRecipe, listMergeRecipes, renameMergeRecipe, reviewMergeRecipe, saveMergeRecipe } from '../services/mergeRecipes';
 import { modSafetySnapshot } from '../services/modSafety';
 import { reserveOutputSlot } from '../services/modMerger';
 import { checkOutdatedVdata, outdatedVdataSnapshot, staleModelsSnapshot } from '../services/vdataCheck';
@@ -2726,6 +2726,8 @@ ipcMain.handle('analyze-merge', async (_, modIds: string[], respectOrder = false
 });
 
 ipcMain.handle('merge-recipes:list', () => listMergeRecipes());
+ipcMain.handle('merge-recipes:rename', (_, id: string, name: string) => renameMergeRecipe(id, name));
+ipcMain.handle('merge-recipes:delete', (_, id: string) => deleteMergeRecipe(id));
 ipcMain.handle('merge-recipes:save', (_, args: import('../../../src/types/mergeRecipe').MergeRecipeSave) => {
     const path = getActiveDeadlockPath();
     if (!path) throw new Error('No Deadlock path configured');

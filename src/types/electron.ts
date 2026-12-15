@@ -1447,6 +1447,8 @@ export interface ElectronAPI {
      *  order instead of re-deriving the order from pak priority. */
     analyzeMerge: (modIds: string[], respectOrder?: boolean, flatten?: boolean, pathPolicy?: import('./mergeRecipe').MergePathPolicy) => Promise<MergeAnalysisResult>;
     listMergeRecipes: () => Promise<import('./mergeRecipe').MergeRecipe[]>;
+    renameMergeRecipe: (id: string, name: string) => Promise<import('./mergeRecipe').MergeRecipe>;
+    deleteMergeRecipe: (id: string) => Promise<void>;
     saveMergeRecipe: (args: import('./mergeRecipe').MergeRecipeSave) => Promise<void>;
     reviewMergeRecipe: (id: string, modIds: string[]) => Promise<import('./mergeRecipe').MergeRecipeReview>;
     unmergeMod: (mergedModId: string) => Promise<UnmergeModResult>;

@@ -1,15 +1,17 @@
+import { AsyncLocalStorage } from 'async_hooks';
+import { createHash } from 'crypto';
 import { promises as fs } from 'fs';
 import { basename, dirname, join, resolve } from 'path';
-import { createHash } from 'crypto';
-import { AsyncLocalStorage } from 'async_hooks';
-import { getModScanRootPaths, getDisabledPath, getGameinfoPath, isReservedPriorityVpkArtifact } from './deadlock';
-import { getModMetadata, setModMetadata, removeModMetadata, type ModMetadata } from './metadata';
-import { loadSettings } from './settings';
-import { getAutoexecPath } from './autoexec';
-import { fingerprintFile } from './fileMatch';
-import { assertRecoveryPath, isWithinRecoveryRoot, placeRecoveryFile, hasRecoveryFile, recoveryDirectory, retainRecoveryFile, writeRecoveryJson } from './recoveryBackup';
 import type { InterruptedRecovery } from '../../../src/types/profileRecovery';
+import { getAutoexecPath } from './autoexec';
+import { getDisabledPath, getGameinfoPath, getModScanRootPaths, isReservedPriorityVpkArtifact } from './deadlock';
+import { fingerprintFile } from './fileMatch';
 import { isLockerVpkName, LOCKER_VPK_SLOTS } from './lockerVpkSlots';
+import { getModMetadata, removeModMetadata, setModMetadata, type ModMetadata } from './metadata';
+import { getVideoPath } from './performanceVideo';
+import { assertRecoveryPath, hasRecoveryFile, isWithinRecoveryRoot, placeRecoveryFile, recoveryDirectory, retainRecoveryFile, writeRecoveryJson } from './recoveryBackup';
+import { loadSettings } from './settings';
+import { getSteamRoots } from './steamRoots';
 
 interface JournalFile { path: string; before: string | null; allowed: string[] }
 export interface RecoveryJournal {
@@ -21,6 +23,7 @@ export interface RecoveryJournal {
   isolation?: { before: string | null; allowed: Array<string | null> };
   launchOptions?: { before: string; after: string };
   modTrial?: { requestedAt: number | null };
+  videoPath?: string;
 }
 const mutationJournal = new AsyncLocalStorage<RecoveryJournal>();
 export const withRecoveryMutationJournal = <T>(journal: RecoveryJournal, operation: () => Promise<T>): Promise<T> => mutationJournal.run(journal, operation);
@@ -72,11 +75,20 @@ export async function readRecoveryJournal(gamePath: string): Promise<RecoveryJou
   if (journal.modTrial && journal.modTrial.requestedAt !== null && !Number.isSafeInteger(journal.modTrial.requestedAt)) throw new Error('Invalid mod trial journal');
   const roots = [...getModScanRootPaths(gamePath), getDisabledPath(gamePath)].map(root => resolve(root));
   const configs = [getGameinfoPath(gamePath), getAutoexecPath(gamePath), join(dirname(getGameinfoPath(gamePath)), 'grimoire-performance.json')];
+  if (journal.videoPath !== undefined) {
+    const video = resolve(journal.videoPath);
+    const gameVideo = resolve(join(dirname(getGameinfoPath(gamePath)), 'cfg', 'video.txt'));
+    const validSteamVideo = getSteamRoots().some(root => {
+      const match = video.match(/(?:^|[\\/])userdata[\\/]([0-9]+)[\\/]1422450[\\/]local[\\/]cfg[\\/]video\.txt$/);
+      return !!match && video === resolve(join(root, 'userdata', match[1], '1422450', 'local', 'cfg', 'video.txt'));
+    });
+    if (video !== journal.videoPath || (!validSteamVideo && video !== gameVideo)) throw new Error('Invalid recovery video authorization');
+  }
   const seen = new Set<string>();
   for (const file of journal.files) {
     const locker = file && typeof file.path === 'string' && dirname(file.path) === join(resolve(gamePath), 'game', 'citadel', 'grimoire') && isLockerVpkName(basename(file.path));
-    if (!file || typeof file.path !== 'string' || resolve(file.path) !== file.path || !isWithinRecoveryRoot(file.path, gamePath) || seen.has(file.path) ||
-        (!locker && !configs.includes(file.path) && (!roots.includes(dirname(file.path)) || (basename(dirname(file.path)) === 'grimoire' && isReservedPriorityVpkArtifact(basename(file.path))) || !/^(?:[^/\\]+_(?:dir|[0-9]{3})\.vpk|recovery-[0-9a-f-]{36}\.tmp)$/.test(basename(file.path)))) ||
+    if (!file || typeof file.path !== 'string' || resolve(file.path) !== file.path || (!isWithinRecoveryRoot(file.path, gamePath) && file.path !== journal.videoPath) || seen.has(file.path) ||
+        (!locker && !configs.includes(file.path) && file.path !== journal.videoPath && (!roots.includes(dirname(file.path)) || (basename(dirname(file.path)) === 'grimoire' && isReservedPriorityVpkArtifact(basename(file.path))) || !/^(?:[^/\\]+_(?:dir|[0-9]{3})\.vpk|recovery-[0-9a-f-]{36}\.tmp)$/.test(basename(file.path)))) ||
         (file.before !== null && (typeof file.before !== 'string' || !/^[0-9a-f]{64}$/.test(file.before))) || !Array.isArray(file.allowed) ||
         !file.allowed.every(hash => typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash))) throw new Error('Invalid recovery journal path');
     await assertRecoveryPath(file.path);
@@ -94,9 +106,10 @@ export async function readRecoveryJournal(gamePath: string): Promise<RecoveryJou
   }
   return journal;
 }
-export async function createRecoveryJournal(gamePath: string, activeProfileId: string | null, modTrial?: RecoveryJournal['modTrial']): Promise<RecoveryJournal> {
+export async function createRecoveryJournal(gamePath: string, activeProfileId: string | null, modTrial?: RecoveryJournal['modTrial'], videoPath?: string): Promise<RecoveryJournal> {
   if (await readRecoveryJournal(gamePath)) throw new Error('An interrupted recovery must be resolved first');
-  const journal: RecoveryJournal = { version: 1, gamePath: resolve(gamePath), createdAt: new Date().toISOString(), files: [], activeProfileId, metadataMoves: [], metadataBefore: {}, mutationStarted: false, modTrial };
+  if (videoPath && resolve(videoPath) !== resolve(getVideoPath(gamePath))) throw new Error('Recovery video path is no longer active');
+  const journal: RecoveryJournal = { version: 1, gamePath: resolve(gamePath), createdAt: new Date().toISOString(), files: [], activeProfileId, metadataMoves: [], metadataBefore: {}, mutationStarted: false, modTrial, ...(videoPath ? { videoPath: resolve(videoPath) } : {}) };
   await writeRecoveryJson(journalPath(), journal);
   return journal;
 }
@@ -114,7 +127,7 @@ export async function journalRecoveryPaths(journal: RecoveryJournal, paths: Reco
 
 async function captureRecoveryPaths(journal: RecoveryJournal, paths: RecoveryPathEntry[]): Promise<void> {
   for (const entry of paths) {
-    if (!isWithinRecoveryRoot(entry.path, journal.gamePath)) throw new Error('Recovery path escapes game installation');
+    if (!isWithinRecoveryRoot(entry.path, journal.gamePath) && entry.path !== journal.videoPath) throw new Error('Recovery path escapes game installation');
     let file = journal.files.find(file => file.path === entry.path);
     if (!file) {
       const current = await fileHash(entry.path);

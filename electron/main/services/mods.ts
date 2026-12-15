@@ -7,7 +7,7 @@ import { findSearchPathsBlock } from './gameinfoSearchPaths';
 import { getMetadataPath, getModMetadata, setModMetadata, removeModMetadata, migrateModMetadata, applyModMetadataBatch, ensureModUids, pruneOrphanMetadata, type ModMetadata } from './metadata';
 import { compareFileContents } from './fileMatch';
 import { resolveVpkIdentity, readEmbeddedAddonInfo, carryForwardOriginalIdentity } from './vpkIdentity';
-import { findChunkSiblingNames } from './vpk';
+import { findChunkSiblingNames, invalidateVpkParseCache } from './vpk';
 import { CHAT_WHEEL_UNBIND_REQUIRED, mayHaveCustomChatWheelBindings, suppliesChatWheel } from './chatWheel';
 import { getActiveDeadlockPath, loadSettings } from './settings';
 import { assertVpkSafety, moveSafetySnapshot, forgetSafetySnapshot } from './modSafety';
@@ -90,6 +90,9 @@ async function renameWithRetry(from: string, to: string, attempts = 5): Promise<
     for (let i = 0; ; i++) {
         try {
             await fs.rename(from, to);
+            // Slot swaps can preserve both size and mtime across different VPKs.
+            invalidateVpkParseCache(from);
+            invalidateVpkParseCache(to);
             return;
         } catch (err) {
             const code = (err as NodeJS.ErrnoException)?.code;

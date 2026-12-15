@@ -24,4 +24,7 @@ export interface MergeRecipeSave {
   strict: boolean;
   policy: MergePathPolicy;
   reviewToken: string;
+  /** Must be true to replace the existing recipe with this exact name. */
+  overwrite?: boolean;
 }
+export interface MergeRecipeRename { id: string; name: string }

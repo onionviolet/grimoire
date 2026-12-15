@@ -14,7 +14,7 @@ import { join, resolve, sep } from 'path';
  */
 
 const h = vi.hoisted(() => ({ userData: '', game: '', starts: 0, settings: {} as Record<string, unknown>, decodeFails: new Set<string>(),
-    readerBroken: false, dataSilent: false, staleModels: [] as Array<[string, string]> }));
+    omit: '', readerBroken: false, dataSilent: false, staleModels: [] as Array<[string, string]> }));
 vi.mock('electron', () => ({
     app: { getPath: () => h.userData, isPackaged: false },
     shell: { openExternal: vi.fn(async () => { h.starts++; }) },
@@ -64,6 +64,7 @@ vi.mock('./modMerger', () => ({
         const { parseVpkEntryIndex, readVpkEntryBytes } = await import('./vpk');
         for (const entry of parseVpkEntryIndex(vpk) ?? []) {
             if (!/^panorama\/.+\.v(xml|css|js)_c$/.test(entry.path)) continue;
+            if (entry.path === h.omit) continue;
             const target = path.join(out, entry.path.slice(0, -2));
             fs.mkdirSync(path.dirname(target), { recursive: true });
             fs.writeFileSync(target, readVpkEntryBytes(vpk, entry.path) ?? Buffer.alloc(0));
@@ -244,6 +245,7 @@ beforeEach(() => {
     h.starts = 0;
     h.settings = {};
     h.decodeFails = new Set();
+    h.omit = '';
     h.readerBroken = false;
     h.dataSilent = false;
     h.staleModels = [];
@@ -487,6 +489,10 @@ describe('combinations, innocent overrides and unreadable evidence (current beha
     it('keeps an acknowledgement when unrelated art is added ahead, and asks again when overlapping mods swap order', async () => {
         const game = newGame(); h.game = game.root;
         await afterUpdate(game, { 'pak01_dir.vpk': { [HUD]: 'A' }, 'pak02_dir.vpk': { [HUD]: 'B' }, 'pak03_dir.vpk': { [ICON]: 'unrelated art' } });
+        // Equal-size downloads can land in the same filesystem timestamp tick.
+        for (const name of ['pak01_dir.vpk', 'pak02_dir.vpk', 'pak03_dir.vpk']) {
+            utimesSync(join(game.addons, name), 1_700_100_001, 1_700_100_001);
+        }
         const [a, b, art] = ['pak01_dir.vpk', 'pak02_dir.vpk', 'pak03_dir.vpk'].map(name => scanMods(game.root).then(mods => mods.find(mod => mod.fileName === name)!.id));
         const ids = await Promise.all([a, b, art]);
         resetLaunchPreflightForTests();
@@ -514,13 +520,15 @@ describe('combinations, innocent overrides and unreadable evidence (current beha
         expect(h.starts).toBe(1);
     });
 
-    it('treats an unreadable mod as no finding (observed: unknown still passes this check)', async () => {
+    it('holds launch on an unreadable mod directory', async () => {
         const game = newGame(); h.game = game.root;
         await afterUpdate(game, { 'pak01_dir.vpk': { [ICON]: 'art' } });
         writeFileSync(join(game.addons, 'pak03_dir.vpk'), Buffer.alloc(PAD, 7));
         invalidateVpkParseCache();
         expect(risky(await getLaunchPreflight(game.root))).toEqual([]);
-        // The separate install-time safety scan, mocked here, is what would stop it.
+        expect((await getLaunchPreflight(game.root)).unverified).toMatchObject([{ reason: 'dependencies-unreadable', modId: 'pak03_dir.vpk' }]);
+        await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+        expect(h.starts).toBe(0);
     });
 });
 
@@ -1041,6 +1049,7 @@ describe('Panorama dependencies (confirmed, probable, unknown)', () => {
             mkdirSync(client, { recursive: true });
             mkdirSync(engine, { recursive: true });
             writeFileSync(join(client, 'client.dll'), Buffer.from(`MZ\0${types.join('\0')}\0`, 'latin1'));
+            writeFileSync(join(engine, 'panoramauiclient.dll'), 'MZ');
             writeFileSync(join(engine, 'panorama.dll'), Buffer.from('MZ\0Panel\0Label\0Image\0', 'latin1'));
         }
         // The real required layout (engine: file://{resources}/layout/hud.xml), not this file's HUD fixture path.
@@ -1094,9 +1103,14 @@ describe('Panorama dependencies (confirmed, probable, unknown)', () => {
             expect(review.patchRisks.find(risk => risk.modId === 'pak05_dir.vpk')?.missingPaths).toEqual([`${TIP} (CitadelHeroStats)`]);
         });
 
-        it('stays silent when the game binaries cannot be read', async () => {
+        it('reports an incomplete panel check and retries when the binaries return', async () => {
             const game = await ready([]);
             writeMod(game, 'pak04_dir.vpk', { [MAIN_HUD]: hud('<CitadelChatWheel />') }, PAD + 5);
+            expect((await getLaunchPreflight(game.root)).unverified).toEqual([{ reason: 'panels-incomplete' }]);
+            await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+            expect(h.starts).toBe(0);
+            writeBinaries(game, ['CitadelChatWheel']);
+            expect((await getLaunchPreflight(game.root)).unverified).toEqual([]);
             expect((await getLaunchPreflight(game.root)).brokenDependencies).toEqual([]);
         });
     });
@@ -1116,6 +1130,39 @@ describe('Panorama dependencies (confirmed, probable, unknown)', () => {
             return game;
         }
         const imports = (path: string) => `@import url("s2r://${path.replace(/_c$/, '')}");`;
+
+        it.each(['failed', 'partial', 'mod'])('holds a %s decode and retries without restarting', async mode => {
+            const game = await ready();
+            writeMod(game, 'pak04_dir.vpk', { [HUD_CSS]: '.safe {}' }, PAD + 5);
+            if (mode === 'failed') h.decodeFails.add('pak01_dir.vpk');
+            else h.omit = mode === 'mod' ? HUD_CSS : MAIN_HUD;
+            expect((await getLaunchPreflight(game.root)).unverified).toMatchObject([
+                { reason: mode === 'mod' ? 'dependencies-unreadable' : 'hud-incomplete' },
+            ]);
+            await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+            expect(h.starts).toBe(0);
+            h.omit = '';
+            h.decodeFails.clear();
+            await ordinaryLaunch();
+            expect(h.starts).toBe(1);
+        });
+
+        it('retries a missing core decode and follows the stock import to the winning mod', async () => {
+            const game = await ready();
+            const core = join(game.root, 'game', 'core');
+            mkdirSync(core, { recursive: true });
+            const shared = 'panorama/styles/core_shared.vcss_c';
+            writeFileSync(join(core, 'pak01_dir.vpk'), vpkBytes({ [shared]: imports(TIP_CSS) }, PAD));
+            writeMod(game, 'pak04_dir.vpk', { [HUD_CSS]: imports(shared), [TIP_CSS]: imports('panorama/styles/gone.vcss_c') });
+            h.omit = shared;
+            expect((await getLaunchPreflight(game.root)).unverified).toEqual([{ reason: 'hud-incomplete' }]);
+            h.omit = '';
+            const review = await getLaunchPreflight(game.root);
+            expect(review.unverified).toEqual([]);
+            expect(review.brokenDependencies).toMatchObject([{ entry: TIP_CSS, missing: 'panorama/styles/gone.vcss_c' }]);
+            await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+            expect(h.starts).toBe(0);
+        });
 
         it('blocks a replaced HUD sheet whose @import nothing provides, with zero starts, while the base hud.xml is untouched', async () => {
             const game = await ready();
@@ -1178,7 +1225,8 @@ describe('Panorama dependencies (confirmed, probable, unknown)', () => {
         await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
         expect(h.starts).toBe(0);
         // Fixing the reader is the recovery; nothing about the mods changed.
-        h.readerBroken = false;
+        h.omit = '';
+    h.readerBroken = false;
         resetLaunchPreflightForTests();
         const after = await getLaunchPreflight(game.root);
         expect(after.unverified).toEqual([]);

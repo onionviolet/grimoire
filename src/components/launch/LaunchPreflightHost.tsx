@@ -72,6 +72,8 @@ export function LaunchPreflightHost() {
     {review && <div className="space-y-4 p-4">
       {steam && <p className="text-sm text-text-primary">{t(`launchPreflight.steamPending_${steam.detail === 'update' ? 'update' : steam.detail === 'busy' ? 'busy' : 'damaged'}`)}</p>}
       {(review?.unverified ?? []).some(item => item.reason === 'build-unreadable') && <p className="text-sm text-text-primary">{t('launchPreflight.unverifiedExplanation')}</p>}
+      {review.unverified?.some(item => item.reason === 'hud-incomplete') && <p className="text-sm text-text-primary">{t('launchPreflight.hudIncomplete')}</p>}
+      {review.unverified?.some(item => item.reason === 'panels-incomplete') && <p className="text-sm text-text-primary">{t('launchPreflight.panelsIncomplete')}</p>}
       {reader && <section className="space-y-1">
         <p className="text-sm text-text-primary">{t('launchPreflight.readerUnavailableExplanation')}</p>
         {reader.detail && <span className="block break-all font-mono text-2xs text-text-secondary">{reader.detail}</span>}

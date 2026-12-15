@@ -52,7 +52,7 @@ const TOOLTIP = new RegExp(String.raw`file:\/\/\{resources\}\/(layout\/${PATH})\
 const PARTICLE = new RegExp(String.raw`particleName="(particles\/${PATH}\.vpcf)(?:_c)?"`, 'gi');
 const DUMP_TIMEOUT_MS = 60_000;
 
-interface PanoramaDump { refs: PanoramaReference[]; panels: PanoramaPanelUse[] }
+interface PanoramaDump { decoded: Set<string>; refs: PanoramaReference[]; panels: PanoramaPanelUse[] }
 const cache = new Map<string, PanoramaDump>();
 
 async function files(dir: string): Promise<string[]> {
@@ -211,10 +211,11 @@ async function panoramaDump(vpkPath: string): Promise<PanoramaDump | null> {
     const dir = await fs.mkdtemp(join(tmpdir(), 'grimoire-panorama-'));
     try {
         await runVpkmergeStdout(['panorama', 'dump', '--vpk', vpkPath, '--out-dir', dir, '--panorama-only', '--no-raw'], DUMP_TIMEOUT_MS);
-        const dump: PanoramaDump = { refs: [], panels: [] };
+        const dump: PanoramaDump = { decoded: new Set(), refs: [], panels: [] };
         for (const file of await files(dir)) {
             const from = `${relative(dir, file).split(sep).join('/').toLowerCase()}_c`;
             const text = await fs.readFile(file, 'utf8');
+            dump.decoded.add(from);
             dump.refs.push(...referencesInSource(from, text));
             dump.panels.push(...panelTypesInLayout(from, text));
         }
@@ -235,14 +236,14 @@ const entryCache = new Map<string, PanoramaReference[]>();
  * References held by named entries of a large pack (the base game), decoded one
  * entry at a time. Dumping all of citadel/pak01 takes about 30 s; a few entries
  * take about a second, so the HUD's style chain can be followed through base
- * files without decoding the whole game. Entries the pack lacks give no
- * references. Null means the reader failed.
+ * files without decoding the whole game. The caller requests only entries known
+ * to exist in this pack. Missing output means an incomplete decode.
  */
 export async function entryReferences(vpkPath: string, entries: string[]): Promise<PanoramaReference[] | null> {
     let signature: string;
     try {
         const stat = await fs.stat(vpkPath, { bigint: true });
-        signature = `${vpkPath}|${stat.size}:${stat.mtimeNs}`;
+        signature = `${vpkPath}|${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
     } catch { return null; }
     const wanted = entries.filter(entry => !entryCache.has(`${signature}|${entry}`));
     if (wanted.length) {
@@ -250,11 +251,12 @@ export async function entryReferences(vpkPath: string, entries: string[]): Promi
         try {
             await runVpkmergeStdout(['panorama', 'dump', '--vpk', vpkPath, '--out-dir', dir, '--no-raw',
                 ...wanted.flatMap(entry => ['--prefix', entry.replace(/_c$/, '')])], DUMP_TIMEOUT_MS);
-            const found = new Map<string, PanoramaReference[]>(wanted.map(entry => [entry, []]));
+            const found = new Map<string, PanoramaReference[]>();
             for (const file of await files(dir)) {
                 const from = `${relative(dir, file).split(sep).join('/').toLowerCase()}_c`;
-                if (found.has(from)) found.set(from, referencesInSource(from, await fs.readFile(file, 'utf8')));
+                if (wanted.includes(from)) found.set(from, referencesInSource(from, await fs.readFile(file, 'utf8')));
             }
+            if (found.size !== wanted.length) return null;
             for (const [entry, refs] of found) entryCache.set(`${signature}|${entry}`, refs);
         } catch (error) {
             console.warn('[launch-preflight] Panorama entry dump failed:', error instanceof Error ? error.message : error);
@@ -267,8 +269,15 @@ export async function entryReferences(vpkPath: string, entries: string[]): Promi
 }
 
 /** Null means the files could not be read: unknown, never "no references". */
-export async function panoramaReferences(vpkPath: string): Promise<PanoramaReference[] | null> {
-    return (await panoramaDump(vpkPath))?.refs ?? null;
+export async function panoramaReferences(vpkPath: string, expected: string[] = []): Promise<PanoramaReference[] | null> {
+    const dump = await panoramaDump(vpkPath);
+    if (!dump) return null;
+    if (expected.some(path => !dump.decoded.has(path.toLowerCase()))) {
+        // A partial dump must not prevent a successful retry.
+        for (const [key, value] of cache) if (value === dump) cache.delete(key);
+        return null;
+    }
+    return dump.refs;
 }
 
 /** Panel elements in the mod's layouts. Null means the files could not be read. */

@@ -76,7 +76,7 @@ export interface LaunchUnverified {
    *  `data-check-incomplete`: the game data and hero model check for this mod did not finish or failed.
    *  `steam-install-pending`: Steam's own record says the install is not ready (files marked damaged after a crash,
    *  an update waiting or a verify or download running), so the files checked now are not the ones the game will run. */
-  reason: 'build-unreadable' | 'dependencies-unreadable' | 'reader-unavailable' | 'data-check-incomplete' | 'steam-install-pending';
+  reason: 'hud-incomplete' | 'panels-incomplete' | 'build-unreadable' | 'dependencies-unreadable' | 'reader-unavailable' | 'data-check-incomplete' | 'steam-install-pending';
   modId?: string;
   modName?: string;
   /** The reader's own error, for `reader-unavailable`; for `steam-install-pending`, which state: `damaged`, `update` or `busy`. */

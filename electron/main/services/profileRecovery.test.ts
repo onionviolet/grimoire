@@ -1,10 +1,13 @@
-import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
 import { promises as fs } from 'fs';
-import { join, basename } from 'path';
 import { tmpdir } from 'os';
+import { basename, join } from 'path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fingerprintFile } from './fileMatch';
+import { applyModIsolationTrial, finishModIsolation, getModIsolationSession, recordModIsolationResult, startModIsolation } from './modIsolation';
+import { assertVpkSafety } from './modSafety';
 
 const state = vi.hoisted(() => ({
-  root: '', active: 'original' as string | null, launchOptions: '', slotIds: false, sameVariantGroup: false, lockerMetadata: new Map<string, object>(),
+  root: '', videoPath: '', active: 'original' as string | null, launchOptions: '', slotIds: false, sameVariantGroup: false, lockerMetadata: new Map<string, object>(),
   probe: vi.fn<() => Promise<boolean | null>>(), delay: vi.fn<() => Promise<void>>(),
 }));
 vi.mock('../utils/paths', () => ({ getUserDataPath: () => join(state.root, 'data') }));
@@ -20,6 +23,8 @@ vi.mock('./metadata', () => ({
 vi.mock('./gameSessionMods', () => ({ syncRunningGameModSnapshotFromMods: vi.fn(), assertCanMoveLoadedGameMods: vi.fn(), hasPendingGameLaunch: () => false }));
 vi.mock('./modSafety', () => ({ moveSafetySnapshot: vi.fn(), assertVpkSafety: vi.fn() }));
 vi.mock('./autoexec', () => ({ getAutoexecPath: () => join(state.root, 'game', 'autoexec.cfg') }));
+vi.mock('./performanceVideo', () => ({ getVideoPath: () => state.videoPath || join(state.root, 'game', 'cfg', 'video.txt') }));
+vi.mock('./steamRoots', () => ({ getSteamRoots: () => [join(state.root, 'steam')] }));
 vi.mock('./deadlock', () => ({ getGameinfoPath: () => join(state.root, 'game', 'gameinfo.gi'),
   getModScanRootPaths: () => [join(state.root, 'game', 'addons')], isReservedPriorityVpkArtifact: () => false, getDisabledPath: () => join(state.root, 'game', '.disabled'), metaKeyFor: (path: string) => basename(path) }));
 vi.mock('./vpk', () => ({ parseVpkDirectoryCached: () => null, findChunkSiblingNames: (name: string, names: string[]) => {
@@ -66,9 +71,6 @@ import { captureProfileRecoveryUnlocked, listProfileRecoveryPoints, previewProfi
 import { beginRecoveryMutation, createRecoveryJournal, journalModRename, journalRecoveryPaths, readRecoveryJournal, withRecoveryMutationJournal } from './recoveryJournal';
 import { launchModTrial, resumeModTrial } from './modTrial';
 import { isModTrialWindowActive } from './vanillaWindow';
-import { assertVpkSafety } from './modSafety';
-import { fingerprintFile } from './fileMatch';
-import { startModIsolation, getModIsolationSession, applyModIsolationTrial, recordModIsolationResult, finishModIsolation } from './modIsolation';
 const asset = (folder: string, name: string) => join(state.root, 'game', folder, name);
 async function capturePoint() {
   await captureProfileRecoveryUnlocked(join(state.root, 'game'), 'Next profile');
@@ -83,6 +85,7 @@ beforeEach(async () => {
   state.lockerMetadata.clear();
   state.probe.mockReset().mockResolvedValue(false);
   state.delay.mockReset().mockResolvedValue(undefined);
+  state.videoPath = '';
   for (const folder of ['addons', '.disabled']) await fs.mkdir(asset(folder, ''), { recursive: true });
   await fs.writeFile(asset('addons', 'pak01_dir.vpk'), 'local:a');
   await fs.writeFile(asset('.disabled', 'foundry_dir.vpk'), 'foundry:b');
@@ -238,6 +241,83 @@ describe('local profile recovery', () => {
     await expect(restoreProfileRecovery(join(state.root, 'game'), point.id, preview.reviewToken)).rejects.toThrow('stale');
     expect(await fs.readFile(join(state.root, 'game', 'autoexec.cfg'), 'utf8')).toBe('user edit');
   });
+  it('restores the reviewed video file together with its performance sidecar', async () => {
+    const video = join(state.root, 'game', 'cfg', 'video.txt');
+    await fs.mkdir(join(state.root, 'game', 'cfg'), { recursive: true });
+    await fs.writeFile(video, 'original video');
+    await fs.writeFile(join(state.root, 'game', 'grimoire-performance.json'), 'original sidecar');
+    const point = await capturePoint();
+    await fs.writeFile(video, 'changed video');
+    await fs.writeFile(join(state.root, 'game', 'grimoire-performance.json'), 'changed sidecar');
+    const preview = await previewProfileRecovery(join(state.root, 'game'), point.id);
+    expect(preview.canRestore).toBe(true);
+    await restoreProfileRecovery(join(state.root, 'game'), point.id, preview.reviewToken);
+    expect(await fs.readFile(video, 'utf8')).toBe('original video');
+    expect(await fs.readFile(join(state.root, 'game', 'grimoire-performance.json'), 'utf8')).toBe('original sidecar');
+  });
+  it('restores a video file that was absent at capture', async () => {
+    const video = join(state.root, 'game', 'cfg', 'video.txt');
+    await fs.mkdir(join(state.root, 'game', 'cfg'), { recursive: true });
+    const point = await capturePoint();
+    await fs.writeFile(video, 'later video');
+    const preview = await previewProfileRecovery(join(state.root, 'game'), point.id);
+    await restoreProfileRecovery(join(state.root, 'game'), point.id, preview.reviewToken);
+    await expect(fs.access(video)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+  it('blocks review when active video identity changes, even with identical bytes', async () => {
+    const original = join(state.root, 'game', 'cfg', 'video.txt');
+    const other = join(state.root, 'game', 'other', 'video.txt');
+    await fs.mkdir(join(state.root, 'game', 'cfg'), { recursive: true });
+    await fs.mkdir(join(state.root, 'game', 'other'), { recursive: true });
+    await fs.writeFile(original, 'same bytes');
+    await fs.writeFile(other, 'same bytes');
+    const point = await capturePoint();
+    state.videoPath = other;
+    const preview = await previewProfileRecovery(join(state.root, 'game'), point.id);
+    expect(preview.canRestore).toBe(false);
+    expect(preview.issues).toContainEqual({ name: 'video.txt', reason: 'changed' });
+  });
+  it('captures and restores the active Steam userdata video file', async () => {
+    const video = join(state.root, 'steam/userdata/76561198000000000/1422450/local/cfg/video.txt');
+    await fs.mkdir(join(video, '..'), { recursive: true });
+    await fs.writeFile(video, 'original userdata video');
+    state.videoPath = video;
+    const point = await capturePoint();
+    await fs.writeFile(video, 'later userdata video');
+    const preview = await previewProfileRecovery(join(state.root, 'game'), point.id);
+    expect(preview.canRestore).toBe(true);
+    await restoreProfileRecovery(join(state.root, 'game'), point.id, preview.reviewToken);
+    expect(await fs.readFile(video, 'utf8')).toBe('original userdata video');
+  });
+  it('invalidates video review after an external edit', async () => {
+    const video = join(state.root, 'game', 'cfg', 'video.txt');
+    await fs.mkdir(join(state.root, 'game', 'cfg'), { recursive: true });
+    await fs.writeFile(video, 'original video');
+    const point = await capturePoint();
+    const preview = await previewProfileRecovery(join(state.root, 'game'), point.id);
+    await fs.writeFile(video, 'external edit');
+    await expect(restoreProfileRecovery(join(state.root, 'game'), point.id, preview.reviewToken)).rejects.toThrow('stale');
+  });
+  it('rolls video back when a later sidecar placement fails', async () => {
+    const video = join(state.root, 'game', 'cfg', 'video.txt');
+    const sidecar = join(state.root, 'game', 'grimoire-performance.json');
+    await fs.mkdir(join(state.root, 'game', 'cfg'), { recursive: true });
+    await fs.writeFile(video, 'original video');
+    await fs.writeFile(sidecar, 'original sidecar');
+    const point = await capturePoint();
+    await fs.writeFile(video, 'current video');
+    await fs.writeFile(sidecar, 'current sidecar');
+    const preview = await previewProfileRecovery(join(state.root, 'game'), point.id);
+    const realRename = fs.rename.bind(fs);
+    let failed = false;
+    vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+      if (!failed && String(to) === sidecar) { failed = true; throw new Error('disk full'); }
+      return realRename(from, to);
+    });
+    await expect(restoreProfileRecovery(join(state.root, 'game'), point.id, preview.reviewToken)).rejects.toThrow('previous state was restored');
+    expect(await fs.readFile(video, 'utf8')).toBe('current video');
+    expect(await fs.readFile(sidecar, 'utf8')).toBe('current sidecar');
+  });
   it('rolls back file layout and configuration when a config write fails', async () => {
     const point = await capturePoint();
     await fs.rename(asset('addons', 'pak01_dir.vpk'), asset('.disabled', 'local_dir.vpk'));
@@ -331,10 +411,34 @@ describe('retained bytes and interrupted recovery', () => {
     saved.version = 1;
     delete saved.locker;
     delete saved.steamLaunchOptions;
+    delete saved.video;
     await fs.writeFile(path, JSON.stringify(saved));
     expect((await listProfileRecoveryPoints())[0].retainedBytes).toBe(false);
+    expect((await listProfileRecoveryPoints())[0].version).toBe(1);
     await fs.unlink(asset('addons', 'pak01_dir.vpk'));
     expect((await previewProfileRecovery(join(state.root, 'game'), point.id)).canRestore).toBe(false);
+  });
+  it('keeps legacy v2 points readable and identifies their narrower video guarantee', async () => {
+    const point = await capturePoint();
+    const path = join(state.root, 'data', 'profile-recovery', `${point.id}.json`);
+    const saved = JSON.parse(await fs.readFile(path, 'utf8'));
+    saved.version = 2;
+    delete saved.video;
+    await fs.writeFile(path, JSON.stringify(saved));
+    expect((await listProfileRecoveryPoints())[0].version).toBe(2);
+    expect((await previewProfileRecovery(join(state.root, 'game'), point.id)).canRestore).toBe(true);
+  });
+  it('rejects tampered external video authorization in an interrupted journal', async () => {
+    const active = join(state.root, 'steam/userdata/76561198000000000/1422450/local/cfg/video.txt');
+    await fs.mkdir(join(active, '..'), { recursive: true });
+    await fs.writeFile(active, 'video');
+    state.videoPath = active;
+    await createRecoveryJournal(join(state.root, 'game'), state.active, undefined, active);
+    const journal = join(state.root, 'data', 'profile-recovery', 'interrupted.json');
+    const value = JSON.parse(await fs.readFile(journal, 'utf8'));
+    value.videoPath = join(state.root, 'outside/userdata/76561198000000000/1422450/local/cfg/video.txt');
+    await fs.writeFile(journal, JSON.stringify(value));
+    await expect(readRecoveryJournal(join(state.root, 'game'))).rejects.toThrow('authorization');
   });
   it('blocks corrupted retained content instead of placing it', async () => {
     const point = await capturePoint();

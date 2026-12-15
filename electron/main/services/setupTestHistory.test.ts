@@ -1,21 +1,23 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'crypto';
 import { promises as fs } from 'fs';
-import { join } from 'path';
 import { tmpdir } from 'os';
+import { join } from 'path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mod } from '../../../src/types/mod';
-const h = vi.hoisted(() => ({ root: '', mods: [] as Mod[], launch: '' }));
+import { getSetupTestHistory, recordSetupTest } from './setupTestHistory';
+const h = vi.hoisted(() => ({ root: '', mods: [] as Mod[], launch: '', videoPath: '' }));
 vi.mock('../utils/paths', () => ({ getUserDataPath: () => h.root }));
 vi.mock('./mods', () => ({ scanMods: async () => h.mods, runExclusiveModMutation: async (work: () => Promise<unknown>) => work() }));
 vi.mock('./settings', () => ({ loadSettings: () => ({ steamLaunchOptions: h.launch }) }));
 vi.mock('./deadlock', () => ({ getCitadelPath: (path: string) => join(path, 'game/citadel'), getGameinfoPath: (path: string) => join(path, 'game/citadel/gameinfo.gi'),
   getGrimoirePath: (path: string) => join(path, 'game/citadel/grimoire'), isReservedPriorityVpkArtifact: (name: string) => /^pak0[1-4]_dir\.vpk$/.test(name) }));
 vi.mock('./autoexec', () => ({ getAutoexecPath: (path: string) => join(path, 'game/citadel/cfg/autoexec.cfg') }));
+vi.mock('./performanceVideo', () => ({ getVideoPath: (path: string) => h.videoPath || join(path, 'game/citadel/cfg/video.txt') }));
 vi.mock('./vpk', () => ({ findChunkSiblingNames: () => [] }));
-import { getSetupTestHistory, recordSetupTest } from './setupTestHistory';
 let game: string;
 beforeEach(async () => {
   h.root = await fs.mkdtemp(join(await fs.realpath(tmpdir()), 'grimoire-setup-tests-'));
-  game = join(h.root, 'install'); h.launch = '';
+  game = join(h.root, 'install'); h.launch = ''; h.videoPath = '';
   const citadel = join(game, 'game/citadel');
   await fs.mkdir(join(citadel, 'cfg'), { recursive: true });
   await fs.writeFile(join(citadel, 'pak01_dir.vpk'), 'base index');
@@ -60,5 +62,55 @@ describe('local setup test evidence', () => {
     await fs.writeFile(join(other, 'game/citadel/pak01_dir.vpk'), 'base index');
     h.mods = [];
     expect((await getSetupTestHistory(other)).records).toEqual([]);
+  });
+  it('invalidates evidence when only active video bytes change', async () => {
+    const video = join(game, 'game/citadel/cfg/video.txt');
+    await fs.writeFile(video, 'video A');
+    const initial = await getSetupTestHistory(game);
+    await recordSetupTest(game, initial.current.reviewToken, 'works');
+    await fs.writeFile(video, 'video B');
+    expect((await getSetupTestHistory(game)).records[0].current).toBe(false);
+  });
+  it('invalidates evidence when active video path changes even with identical bytes', async () => {
+    const active = join(game, 'game/citadel/cfg/video.txt');
+    const other = join(h.root, 'steam/userdata/123/1422450/local/cfg/video.txt');
+    await fs.writeFile(active, 'same video');
+    await fs.mkdir(join(other, '..'), { recursive: true });
+    await fs.writeFile(other, 'same video');
+    const initial = await getSetupTestHistory(game);
+    await recordSetupTest(game, initial.current.reviewToken, 'works');
+    h.videoPath = other;
+    expect((await getSetupTestHistory(game)).records[0].current).toBe(false);
+  });
+  it('invalidates evidence when a previously missing video file appears', async () => {
+    const video = join(game, 'game/citadel/cfg/video.txt');
+    const initial = await getSetupTestHistory(game);
+    await recordSetupTest(game, initial.current.reviewToken, 'works');
+    await fs.writeFile(video, 'new video');
+    expect((await getSetupTestHistory(game)).records[0].current).toBe(false);
+  });
+  it('treats records without the video identity contract as historical', async () => {
+    const initial = await getSetupTestHistory(game);
+    await recordSetupTest(game, initial.current.reviewToken, 'works');
+    const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+    const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+    const configs = [join(game, 'game/citadel/gameinfo.gi'), join(game, 'game/citadel/cfg/autoexec.cfg'), join(game, 'game/citadel/grimoire-performance.json')];
+    const configHashes = await Promise.all(configs.map(async path => {
+      try { return hash(await fs.readFile(path, 'utf8')); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
+    }));
+    const oldToken = digest({
+      installationKey: digest(game),
+      baseFingerprint: hash('base index'),
+      mods: initial.current.mods.map(({ sha256, priority, placement }) => [sha256, priority, placement]),
+      managed: [],
+      configs: configHashes,
+      launchOptions: '',
+    });
+    const history = join(h.root, 'setup-test-history.json');
+    const records = JSON.parse(await fs.readFile(history, 'utf8'));
+    records[0].reviewToken = oldToken;
+    await fs.writeFile(history, JSON.stringify(records));
+    expect((await getSetupTestHistory(game)).records[0].current).toBe(false);
   });
 });

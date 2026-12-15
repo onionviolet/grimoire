@@ -1,10 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { promises as fs } from 'fs';
 import { createHash } from 'crypto';
-import { join } from 'path';
+import { promises as fs } from 'fs';
 import { tmpdir } from 'os';
-import type { Mod, MergedModInfo } from '../../../src/types/mod';
+import { join } from 'path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MergedModInfo, Mod } from '../../../src/types/mod';
+import { deleteMergeRecipe, listMergeRecipes, renameMergeRecipe, reviewMergeRecipe, saveMergeRecipe } from './mergeRecipes';
 import type { ModMetadata } from './metadata';
+import { analyzeMerge, mergeMods } from './modMerger';
+import { writeNativeVpk } from './nativeVpk';
+import { parseVpkDirectory, readVpkEntryBytes } from './vpk';
 const h = vi.hoisted(() => ({ root: '', mods: [] as Mod[], metadata: {} as Record<string, ModMetadata> }));
 vi.mock('electron', () => ({ app: { getPath: () => h.root, getAppPath: () => process.cwd(), getVersion: () => '1.30.1', isPackaged: false } }));
 vi.mock('../utils/paths', () => ({ getUserDataPath: () => h.root }));
@@ -22,10 +26,6 @@ vi.mock('./modSafety', () => ({ assertVpkSafety: async () => {}, carryVpkSafety:
 vi.mock('./profiles', () => ({ retargetProfileModSha: () => {} }));
 vi.mock('./portableProfile', () => ({ encodeShareCode: (text: string) => text }));
 vi.mock('./vpkIdentity', () => ({ resolveVpkIdentity: async (path: string) => ({ sha256: createHash('sha256').update(await fs.readFile(path)).digest('hex') }) }));
-import { writeNativeVpk } from './nativeVpk';
-import { parseVpkDirectory, readVpkEntryBytes } from './vpk';
-import { analyzeMerge, mergeMods } from './modMerger';
-import { listMergeRecipes, saveMergeRecipe, reviewMergeRecipe } from './mergeRecipes';
 const policy = { include: ['sounds/'], exclude: ['sounds/drop.txt'] };
 async function source(id: string, entries: Record<string, string>, priority: number) {
   const path = join(h.root, `${id}_dir.vpk`);
@@ -33,6 +33,10 @@ async function source(id: string, entries: Record<string, string>, priority: num
   const mod = { id, path, metaKey: id, name: id, fileName: `${id}_dir.vpk`, priority, enabled: false, size: (await fs.stat(path)).size } as Mod;
   h.mods.push(mod); h.metadata[id] = { gameBananaId: priority, gameBananaFileId: priority + 100 };
   return mod;
+}
+async function save(name: string, extra: Partial<Parameters<typeof saveMergeRecipe>[1]> = {}) {
+  const review = await analyzeMerge(h.root, ['a', 'b'], { flatten: true, respectOrder: true, pathPolicy: policy });
+  await saveMergeRecipe(h.root, { name, strict: false, policy, modIds: ['a', 'b'], reviewToken: review.reviewToken!, ...extra });
 }
 beforeEach(async () => { h.root = await fs.mkdtemp(join(await fs.realpath(tmpdir()), 'grimoire-merge-recipe-')); h.mods = []; h.metadata = {}; });
 afterEach(async () => fs.rm(h.root, { recursive: true, force: true }));
@@ -52,6 +56,53 @@ describe('reviewed merge recipes with real VPKs', () => {
     expect(changed.changed).toEqual(['sounds/shared.txt']); expect(changed.added).toEqual(['sounds/new.txt']); expect(changed.removed).toEqual(['sounds/only-b.txt']);
     await expect(mergeMods(h.root, ['a', 'b'], { name: 'Mix', sourceOrder: ['b', 'a'], pathPolicy: policy, reviewToken: review.reviewToken })).rejects.toThrow('stale');
     await expect(fs.stat(join(h.root, 'merged_dir.vpk'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+  it('requires explicit same-name overwrite and preserves recipe identity', async () => {
+    await source('a', { 'sounds/a.txt': 'A' }, 1);
+    await source('b', { 'sounds/b.txt': 'B' }, 2);
+    await save('Named');
+    await save('Second');
+    const original = (await listMergeRecipes())[0];
+    const second = (await listMergeRecipes())[1];
+    await expect(save('Named', { strict: true })).rejects.toThrow('Confirm overwrite');
+    expect((await listMergeRecipes())[0]).toEqual(original);
+    await save('Named', { strict: true, overwrite: true });
+    const replaced = (await listMergeRecipes())[0];
+    expect(replaced.id).toBe(original.id);
+    expect(replaced.name).toBe(original.name);
+    expect(replaced.strict).toBe(true);
+    expect(replaced.sources.map(source => source.name)).toEqual(original.sources.map(source => source.name));
+    expect((await listMergeRecipes()).map(recipe => recipe.id)).toEqual([original.id, second.id]);
+  });
+  it('renames without changing recipe payload and rejects invalid names or collisions', async () => {
+    await source('a', { 'sounds/a.txt': 'A' }, 1);
+    await source('b', { 'sounds/b.txt': 'B' }, 2);
+    await save('First'); await save('Second');
+    const [first, second] = await listMergeRecipes();
+    await expect(renameMergeRecipe(first.id, 'Second')).rejects.toThrow('already exists');
+    await expect(renameMergeRecipe(first.id, '  ')).rejects.toThrow('Invalid');
+    await expect(renameMergeRecipe(first.id, 'x'.repeat(121))).rejects.toThrow('Invalid');
+    const renamed = await renameMergeRecipe(first.id, '  Renamed  ');
+    expect(renamed.name).toBe('Renamed');
+    expect({ ...renamed, name: first.name }).toEqual(first);
+    expect((await listMergeRecipes()).map(recipe => recipe.id)).toEqual([first.id, second.id]);
+  });
+  it('deletes recipes, rejects missing IDs and frees a bounded slot', async () => {
+    await source('a', { 'sounds/a.txt': 'A' }, 1);
+    await source('b', { 'sounds/b.txt': 'B' }, 2);
+    for (let index = 0; index < 30; index++) await save(`Recipe ${index}`);
+    const records = await listMergeRecipes();
+    await expect(save('Recipe 30')).rejects.toThrow('storage is full');
+    await expect(deleteMergeRecipe('bad-id')).rejects.toThrow('Invalid');
+    await expect(deleteMergeRecipe('00000000-0000-4000-8000-000000000000')).rejects.toThrow('no longer available');
+    await deleteMergeRecipe(records[0].id);
+    expect((await listMergeRecipes()).length).toBe(29);
+    await save('Recipe 30');
+    expect((await listMergeRecipes()).length).toBe(30);
+  });
+  it('rejects malformed save requests', async () => {
+    await expect(saveMergeRecipe(h.root, null as never)).rejects.toThrow('Invalid merge recipe save request');
+    await expect(saveMergeRecipe(h.root, { name: 'x'.repeat(121), modIds: [], strict: false, policy, reviewToken: 'token' })).rejects.toThrow('Invalid');
   });
   it('reviews nested merges as their actual leaves and builds the same filtered winner set', async () => {
     const a = await source('a', { 'sounds/shared.txt': 'A', 'sounds/drop.txt': 'drop', 'models/other.txt': 'model' }, 1);

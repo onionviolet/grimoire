@@ -149,40 +149,39 @@ function masked(scan: Scan, mod: Mod, path: string): boolean {
     return winner !== null && winner !== mod.id;
 }
 
-let stock: { buildKey: string; paths: Set<string> | null } | undefined;
+interface StockIndex { paths: Set<string>; citadel: Set<string> }
+let stock: { buildKey: string; root: string; index: StockIndex } | undefined;
 
-/**
- * Entry paths of the base game, cached per build: citadel/pak01 and core/pak01,
- * the two packs the stock search paths mount. Core matters: it ships 62 Panorama
- * files (panorama_base, popups_shared, tooltip_base, split_label...), and before
- * 2026-12-13 a mod including one of them read as a confirmed missing file.
- * Null: citadel's pack is unreadable, so unknown. A missing core pack only
- * narrows the base set.
- */
-function stockPaths(deadlockPath: string, buildKey: string): Set<string> | null {
-    if (stock?.buildKey === buildKey) return stock.paths;
-    const index = parseVpkEntryIndex(join(getCitadelPath(deadlockPath), 'pak01_dir.vpk'));
-    const core = index ? parseVpkEntryIndex(join(deadlockPath, 'game', 'core', 'pak01_dir.vpk')) : null;
-    stock = { buildKey, paths: index ? new Set([...index, ...(core ?? [])].map(entry => entry.path.toLowerCase())) : null };
-    return stock.paths;
+/** Keep the provider for each stock path. An empty decoded file is not a reason to try a lower mount. */
+function stockPaths(deadlockPath: string, buildKey: string): StockIndex | null {
+    if (stock?.buildKey === buildKey && stock.root === deadlockPath) return stock.index;
+    const entries = parseVpkEntryIndex(join(getCitadelPath(deadlockPath), 'pak01_dir.vpk'));
+    const corePath = join(deadlockPath, 'game', 'core', 'pak01_dir.vpk');
+    const core = existsSync(corePath) ? parseVpkEntryIndex(corePath) : [];
+    if (!entries || !core) return null;
+    const citadel = new Set(entries.map(entry => entry.path.toLowerCase()));
+    const paths = new Set(citadel);
+    for (const entry of core) paths.add(entry.path.toLowerCase());
+    stock = { buildKey, root: deadlockPath, index: { paths, citadel } };
+    return stock.index;
 }
 
-let gameBinaries: { buildKey: string; binaries: Buffer[] | null } | undefined;
+let gameBinaries: { buildKey: string; root: string; binaries: Buffer[] } | undefined;
 
 /**
  * The binaries that register Panorama panel types, cached per build. Null when
- * client.dll is missing (a partial install or another layout): the panel type
- * check then stays silent rather than guessing.
+ * the registration files are unavailable. Retry failures on the next review.
  */
 function panelTypeBinaries(deadlockPath: string, buildKey: string): Buffer[] | null {
-    if (gameBinaries?.buildKey === buildKey) return gameBinaries.binaries;
+    if (gameBinaries?.buildKey === buildKey && gameBinaries.root === deadlockPath) return gameBinaries.binaries;
     const paths = [join(getCitadelPath(deadlockPath), 'bin', 'win64', 'client.dll'),
         join(deadlockPath, 'game', 'bin', 'win64', 'panorama.dll'), join(deadlockPath, 'game', 'bin', 'win64', 'panoramauiclient.dll')];
     let binaries: Buffer[] | null;
     try {
-        binaries = [readFileSync(paths[0]), ...paths.slice(1).filter(path => existsSync(path)).map(path => readFileSync(path))];
+        binaries = paths.map(path => readFileSync(path));
+        if (binaries.some(binary => !binary.length)) return null;
     } catch { binaries = null; }
-    gameBinaries = { buildKey, binaries };
+    if (binaries) gameBinaries = { buildKey, root: deadlockPath, binaries };
     return binaries;
 }
 
@@ -215,10 +214,9 @@ const REQUIRED_LAYOUT = 'panorama/layout/hud.vxml_c';
  * Style files hud.xml reaches through its includes and their @imports, each
  * followed in the copy that loads: a mod's winning copy, otherwise the base
  * game's, read entry by entry (a few seconds once per build, then cached). If
- * the base files cannot be read the walk stops there, and the per-file rules
- * still apply.
+ * a read fails, retain known dependencies and report the incomplete walk.
  */
-async function hudStyleChain(deadlockPath: string, scan: Scan, base: Set<string>, winners: PanoramaReference[]): Promise<Set<string>> {
+async function hudStyleChain(deadlockPath: string, scan: Scan, base: StockIndex, winners: PanoramaReference[], unverified: LaunchUnverified[]): Promise<Set<string>> {
     const modRefs = new Map<string, PanoramaReference[]>();
     for (const ref of winners) modRefs.set(ref.from, [...(modRefs.get(ref.from) ?? []), ref]);
     const citadel = join(getCitadelPath(deadlockPath), 'pak01_dir.vpk');
@@ -226,12 +224,15 @@ async function hudStyleChain(deadlockPath: string, scan: Scan, base: Set<string>
     const chain = new Set([REQUIRED_LAYOUT]);
     let frontier = [REQUIRED_LAYOUT];
     while (frontier.length) {
-        const fromBase = frontier.filter(file => !scan.claims.winnerOf(file) && base.has(file));
-        const inCitadel = fromBase.length ? await entryReferences(citadel, fromBase) : [];
-        if (!inCitadel) return chain;
-        const read = new Set(inCitadel.map(ref => ref.from));
-        const rest = fromBase.filter(file => !read.has(file));
-        const baseRefs = [...inCitadel, ...(rest.length && existsSync(core) ? await entryReferences(core, rest) ?? [] : [])];
+        const fromBase = frontier.filter(file => !scan.claims.winnerOf(file) && base.paths.has(file));
+        const primary = fromBase.filter(file => base.citadel.has(file));
+        const secondary = fromBase.filter(file => !base.citadel.has(file));
+        const inCitadel = primary.length ? await entryReferences(citadel, primary) : [];
+        const inCore = secondary.length ? await entryReferences(core, secondary) : [];
+        if ((!inCitadel || !inCore) && !unverified.some(item => item.reason === 'hud-incomplete')) {
+            unverified.push({ reason: 'hud-incomplete' });
+        }
+        const baseRefs = [...(inCitadel ?? []), ...(inCore ?? [])];
         const next: string[] = [];
         for (const file of frontier) {
             const refs = scan.claims.winnerOf(file) ? modRefs.get(file) ?? [] : baseRefs.filter(ref => ref.from === file);
@@ -277,15 +278,20 @@ interface DependencyReview {
  */
 async function reviewDependencies(deadlockPath: string, scan: Scan, buildKey: string): Promise<DependencyReview> {
     const review: DependencyReview = { broken: [], probable: new Map(), unverified: [], unreadable: [] };
-    const withCode = scan.mods.filter(mod => (parseVpkDirectoryCached(mod.path) ?? []).some(isPanoramaCode));
+    const withCode = scan.mods.filter(mod => {
+        const paths = parseVpkDirectoryCached(mod.path);
+        if (!paths) review.unreadable.push(mod);
+        return paths?.some(isPanoramaCode);
+    });
     if (!withCode.length) return review;
-    const base = stockPaths(deadlockPath, buildKey);
-    if (!base) return { ...review, unverified: [{ reason: 'build-unreadable' }] };
+    const index = stockPaths(deadlockPath, buildKey);
+    if (!index) return { ...review, unverified: [{ reason: 'build-unreadable' }] };
+    const base = index.paths;
     const names = new Map(scan.providers.map(mod => [mod.id, modName(mod)]));
     const winners: PanoramaReference[] = [];
     const sources = new Map<string, Mod>();
     for (const mod of withCode) {
-        const refs = await panoramaReferences(mod.path);
+        const refs = await panoramaReferences(mod.path, (parseVpkDirectoryCached(mod.path) ?? []).filter(path => isPanoramaCode(path) && !masked(scan, mod, path)));
         if (!refs) { review.unreadable.push(mod); continue; }
         for (const ref of refs) {
             if (masked(scan, mod, ref.from)) continue;
@@ -293,7 +299,7 @@ async function reviewDependencies(deadlockPath: string, scan: Scan, buildKey: st
             sources.set(ref.from, mod);
         }
     }
-    const chain = await hudStyleChain(deadlockPath, scan, base, winners);
+    const chain = await hudStyleChain(deadlockPath, scan, index, winners, review.unverified);
     for (const ref of winners) {
         const mod = sources.get(ref.from)!;
         const resolved = base.has(ref.to) || scan.claims.winnerOf(ref.to) || looseFile(deadlockPath, ref.to);
@@ -323,13 +329,17 @@ async function reviewDependencies(deadlockPath: string, scan: Scan, buildKey: st
     }
     // A panel type the game no longer defines. Below the layout's top panel the engine builds each element by type
     // name, and an unknown one fails the layout ("Unrecognized panel type"); in the HUD that stops the game.
-    const binaries = panelTypeBinaries(deadlockPath, buildKey);
+    const uses: Array<[Mod, PanoramaPanelUse]> = [];
+    for (const mod of withCode) {
+        if (review.unreadable.includes(mod)) continue;
+        const panels = await panoramaPanelUses(mod.path);
+        if (!panels) { review.unreadable.push(mod); continue; }
+        for (const use of panels) if (!masked(scan, mod, use.from)) uses.push([mod, use]);
+    }
+    const needsTypes = uses.some(([, use]) => !use.root && base.has(use.from));
+    const binaries = needsTypes ? panelTypeBinaries(deadlockPath, buildKey) : null;
+    if (needsTypes && !binaries) review.unverified.push({ reason: 'panels-incomplete' });
     if (binaries) {
-        const uses: Array<[Mod, PanoramaPanelUse]> = [];
-        for (const mod of withCode) {
-            if (review.unreadable.includes(mod)) continue;
-            for (const use of await panoramaPanelUses(mod.path) ?? []) if (!masked(scan, mod, use.from)) uses.push([mod, use]);
-        }
         const defined = new Set(uses.filter(([, use]) => use.root).map(([, use]) => use.type));
         const named = new Map<string, boolean>();
         const known = (type: string) => defined.has(type) || (named.get(type) ?? named.set(type, panelTypeNamedIn(type, binaries)).get(type)!);

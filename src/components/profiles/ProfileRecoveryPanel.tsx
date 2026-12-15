@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { listProfileRecoveryPoints, previewProfileRecovery, restoreProfileRecovery } from '../../lib/api';
-import type { ProfileRecoveryPreview, ProfileRecoverySummary } from '../../types/profileRecovery';
-import { Button, Card } from '../common/ui';
-import { ConfirmModal } from '../common/PageComponents';
 import { formatAbsoluteDate } from '../../lib/dates';
+import type { ProfileRecoveryPreview, ProfileRecoverySummary } from '../../types/profileRecovery';
+import { ConfirmModal } from '../common/PageComponents';
+import { Button, Card } from '../common/ui';
 
 export default function ProfileRecoveryPanel({ revision, onRestored }: { revision: string; onRestored: () => Promise<void> }) {
   const { t } = useTranslation();
@@ -60,6 +60,7 @@ export default function ProfileRecoveryPanel({ revision, onRestored }: { revisio
                 <p className="text-text-primary break-words">{point.purpose === 'isolation' ? t('profiles.recovery.isolationPoint') : point.profileName}</p>
                 <p className="text-xs text-text-secondary">{t(point.retainedBytes ? 'profiles.recovery.retainedBytes' : 'profiles.recovery.identityOnly')}</p>
                 {point.includesLocker && <p className="text-xs text-text-secondary">{t('profiles.recovery.includesLocker')}</p>}
+                {point.version !== 3 && <p className="text-xs text-text-secondary">{t('profiles.recovery.legacyVideo')}</p>}
                 <p className="text-xs text-text-secondary">{formatAbsoluteDate(point.createdAt)} · {t('profiles.recovery.counts', { enabled: point.enabledCount, total: point.modCount })}</p>
               </div>
               <Button variant="secondary" disabled={busy} onClick={() => void review(point.id)}>{t('profiles.recovery.preview')}</Button>

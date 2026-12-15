@@ -1,16 +1,16 @@
 import { randomUUID } from 'crypto';
 import { promises as fs } from 'fs';
 import { join } from 'path';
-import { getUserDataPath } from '../utils/paths';
-import { assertRecoveryPath, writeRecoveryJson } from './recoveryBackup';
-import { analyzeMerge } from './modMerger';
-import { scanMods, runExclusiveModMutation } from './mods';
-import { getModMetadata } from './metadata';
-import { resolveVpkIdentity } from './vpkIdentity';
-import { parseVpkEntryIndex } from './vpk';
-import { normalizeMergePolicy, mergePathSelected } from '../../../src/lib/mergePathPolicy';
-import type { MergeRecipe, MergeRecipeReview, MergePathPolicy } from '../../../src/types/mergeRecipe';
+import { mergePathSelected, normalizeMergePolicy } from '../../../src/lib/mergePathPolicy';
+import type { MergePathPolicy, MergeRecipe, MergeRecipeReview } from '../../../src/types/mergeRecipe';
 import type { MergeAnalysisResult } from '../../../src/types/mod';
+import { getUserDataPath } from '../utils/paths';
+import { getModMetadata } from './metadata';
+import { analyzeMerge } from './modMerger';
+import { runExclusiveModMutation, scanMods } from './mods';
+import { assertRecoveryPath, writeRecoveryJson } from './recoveryBackup';
+import { parseVpkEntryIndex } from './vpk';
+import { resolveVpkIdentity } from './vpkIdentity';
 
 const file = () => join(getUserDataPath(), 'merge-recipes.json');
 export async function listMergeRecipes(): Promise<MergeRecipe[]> {
@@ -43,9 +43,9 @@ async function outputs(gamePath: string, analysis: MergeAnalysisResult, policy: 
   if (result.size > 10000) throw new Error('A saved recipe supports up to 10,000 output paths');
   return [...result.values()].sort((a, b) => a.path.localeCompare(b.path));
 }
-export function saveMergeRecipe(gamePath: string, args: { name: string; modIds: string[]; strict: boolean; policy: MergePathPolicy; reviewToken: string }): Promise<void> {
+export function saveMergeRecipe(gamePath: string, args: import('../../../src/types/mergeRecipe').MergeRecipeSave): Promise<void> {
   return runExclusiveModMutation(async () => {
-    if (typeof args.name !== 'string' || !args.name.trim() || args.name.trim().length > 120 || typeof args.strict !== 'boolean') throw new Error('Invalid merge recipe name');
+    if (!args || typeof args !== 'object' || typeof args.name !== 'string' || !args.name.trim() || args.name.trim().length > 120 || typeof args.strict !== 'boolean' || !Array.isArray(args.modIds) || !args.modIds.every(id => typeof id === 'string') || typeof args.reviewToken !== 'string' || args.overwrite !== undefined && typeof args.overwrite !== 'boolean') throw new Error('Invalid merge recipe save request');
     const policy = normalizeMergePolicy(args.policy);
     const analysis = await analyzeMerge(gamePath, args.modIds, { flatten: true, respectOrder: true, pathPolicy: policy });
     if (!args.reviewToken || args.reviewToken !== analysis.reviewToken || analysis.unreadableModIds.length) throw new Error('Merge recipe needs a fresh complete review');
@@ -62,8 +62,34 @@ export function saveMergeRecipe(gamePath: string, args: { name: string; modIds: 
     const records = await listMergeRecipes();
     const name = args.name.trim();
     const existing = records.find(record => record.name === name);
-    const next = [...records.filter(record => record.name !== name), { id: existing?.id ?? randomUUID(), name, strict: args.strict, policy, sources, outputs: recipeOutputs, createdAt: new Date().toISOString() }];
+    if (existing && args.overwrite !== true) throw new Error('A merge recipe with this name already exists. Confirm overwrite to replace it.');
+    const replacement: MergeRecipe = { id: existing?.id ?? randomUUID(), name, strict: args.strict, policy, sources, outputs: recipeOutputs, createdAt: new Date().toISOString() };
+    const next = existing ? records.map(record => record.id === existing.id ? replacement : record) : [...records, replacement];
     if (next.length > 30 || Buffer.byteLength(JSON.stringify(next)) > 2 * 1024 * 1024) throw new Error('Merge recipe storage is full');
+    await writeRecoveryJson(file(), next);
+  });
+}
+export function renameMergeRecipe(id: string, name: string): Promise<MergeRecipe> {
+  return runExclusiveModMutation(async () => {
+    if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id) || typeof name !== 'string' || !name.trim() || name.trim().length > 120) throw new Error('Invalid merge recipe rename request');
+    const records = await listMergeRecipes();
+    const index = records.findIndex(record => record.id === id);
+    if (index < 0) throw new Error('Merge recipe is no longer available');
+    const normalized = name.trim();
+    if (records.some(record => record.id !== id && record.name === normalized)) throw new Error('A merge recipe with this name already exists');
+    const updated = { ...records[index], name: normalized };
+    records[index] = updated;
+    if (Buffer.byteLength(JSON.stringify(records)) > 2 * 1024 * 1024) throw new Error('Merge recipe storage is full');
+    await writeRecoveryJson(file(), records);
+    return updated;
+  });
+}
+export function deleteMergeRecipe(id: string): Promise<void> {
+  return runExclusiveModMutation(async () => {
+    if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) throw new Error('Invalid merge recipe ID');
+    const records = await listMergeRecipes();
+    const next = records.filter(record => record.id !== id);
+    if (next.length === records.length) throw new Error('Merge recipe is no longer available');
     await writeRecoveryJson(file(), next);
   });
 }

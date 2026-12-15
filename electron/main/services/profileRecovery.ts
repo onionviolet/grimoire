@@ -1,22 +1,23 @@
 import { createHash, randomUUID } from 'crypto';
 import { promises as fs } from 'fs';
 import { basename, dirname, join, resolve } from 'path';
+import type { InterruptedRecovery, ProfileRecoveryPreview, ProfileRecoverySummary } from '../../../src/types/profileRecovery';
 import { getUserDataPath } from '../utils/paths';
-import { scanMods, runExclusiveModMutation, type Mod } from './mods';
-import { fingerprintFile } from './fileMatch';
-import { findChunkSiblingNames } from './vpk';
 import { getAutoexecPath } from './autoexec';
-import { getGameinfoPath, metaKeyFor, getModScanRootPaths, getDisabledPath, isReservedPriorityVpkArtifact } from './deadlock';
-import { migrateModMetadata, getModMetadata, setModMetadata, type ModMetadata } from './metadata';
-import { moveSafetySnapshot, assertVpkSafety } from './modSafety';
+import { getDisabledPath, getGameinfoPath, getModScanRootPaths, isReservedPriorityVpkArtifact, metaKeyFor } from './deadlock';
+import { fingerprintFile } from './fileMatch';
 import { assertCanMoveLoadedGameMods, syncRunningGameModSnapshotFromMods } from './gameSessionMods';
-import { loadSettings, saveSettings } from './settings';
+import { getModMetadata, migrateModMetadata, setModMetadata, type ModMetadata } from './metadata';
+import { runExclusiveModMutation, scanMods, type Mod } from './mods';
+import { assertVpkSafety, moveSafetySnapshot } from './modSafety';
+import { getVideoPath } from './performanceVideo';
 import { assertRecoveryPath, hasRecoveryFile, placeRecoveryFile, pruneRecoveryFiles, retainRecoveryFile, writeRecoveryJson } from './recoveryBackup';
 import { clearRecoveryJournal, createRecoveryJournal, journalMetadataMoves, journalRecoveryMetadata, journalIsolationState, journalLaunchOptions, rollbackRecoveryMetadata, beginRecoveryMutation, journalRecoveryPaths, previewInterruptedRecovery, readRecoveryJournal, rollbackRecoveryJournal, type RecoveryJournal } from './recoveryJournal';
-import type { InterruptedRecovery, ProfileRecoveryPreview, ProfileRecoverySummary } from '../../../src/types/profileRecovery';
 import { applyLockerRecovery, checkLockerRecovery, isLockerRecovery, readLockerRecovery, type LockerRecovery } from './lockerRecovery';
 import { mayHaveCustomChatWheelBindings } from './chatWheel';
 import { gameSearchPaths } from './gameinfoSearchPaths';
+import { loadSettings, saveSettings } from './settings';
+import { findChunkSiblingNames } from './vpk';
 
 interface RecoveryMod {
   id: string;
@@ -29,7 +30,7 @@ interface RecoveryMod {
   metadata?: ModMetadata;
 }
 interface RecoveryPoint extends ProfileRecoverySummary {
-  version: 1 | 2;
+  version: 1 | 2 | 3;
   deadlockPath: string;
   activeProfileId: string | null;
   mods: RecoveryMod[];
@@ -38,6 +39,7 @@ interface RecoveryPoint extends ProfileRecoverySummary {
   performanceState?: string | null;
   locker?: LockerRecovery;
   steamLaunchOptions?: string;
+  video?: { path: string; hash: string | null; content: string | null };
 }
 const HISTORY_LIMIT = 10;
 const MAX_CONFIG_BYTES = 4 * 1024 * 1024;
@@ -96,10 +98,14 @@ async function capture(deadlockPath: string, profileName: string, current?: Mod[
     entries.push({ id: mod.id, name: mod.name, path: mod.path, enabled: mod.enabled,
       priorityMod: !!getModMetadata(mod.metaKey)?.priorityMod, metadata: getModMetadata(mod.metaKey), hashes: retained, files: files.map(file => basename(file)) });
   }
-  return { version: 2, id: randomUUID(), createdAt: new Date().toISOString(), profileName,
+  const videoPath = resolve(getVideoPath(deadlockPath));
+  await assertRecoveryPath(videoPath);
+  const videoContent = await readConfig(videoPath);
+  const videoHash = videoContent === null ? null : createHash('sha256').update(Buffer.from(videoContent, 'base64')).digest('hex');
+  return { version: 3, id: randomUUID(), createdAt: new Date().toISOString(), profileName,
     modCount: entries.length, enabledCount: entries.filter(mod => mod.enabled).length,
     deadlockPath: resolve(deadlockPath), activeProfileId: loadSettings().activeProfileId ?? null,
-    mods: entries, autoexec: await readConfig(getAutoexecPath(deadlockPath)), gameinfo: await readConfig(getGameinfoPath(deadlockPath)), performanceState: await readConfig(performanceStatePath(deadlockPath)) };
+    mods: entries, autoexec: await readConfig(getAutoexecPath(deadlockPath)), gameinfo: await readConfig(getGameinfoPath(deadlockPath)), performanceState: await readConfig(performanceStatePath(deadlockPath)), video: { path: videoPath, hash: videoHash, content: videoContent } };
 }
 /** Caller already owns the mod mutation lock. A failed capture blocks mutation. */
 export async function captureProfileRecoveryUnlocked(deadlockPath: string, profileName: string, current?: Mod[], purpose?: 'isolation'): Promise<ProfileRecoverySummary> {
@@ -160,15 +166,15 @@ async function readPoint(id: string): Promise<RecoveryPoint> {
     if (typeof value !== 'string' || value.length > Math.ceil(MAX_CONFIG_BYTES / 3) * 4) return false;
     return Buffer.from(value, 'base64').toString('base64') === value && Buffer.from(value, 'base64').length <= MAX_CONFIG_BYTES;
   };
-  if (!point || (point.version !== 1 && point.version !== 2) || point.id !== id || !Array.isArray(point.mods) ||
+  if (!point || ![1, 2, 3].includes(point.version) || point.id !== id || !Array.isArray(point.mods) ||
     typeof point.deadlockPath !== 'string' || !point.deadlockPath || resolve(point.deadlockPath) !== point.deadlockPath ||
     (point.purpose !== undefined && point.purpose !== 'isolation') || typeof point.profileName !== 'string' || typeof point.createdAt !== 'string' || !Number.isFinite(Date.parse(point.createdAt)) ||
     (point.activeProfileId !== null && typeof point.activeProfileId !== 'string') ||
     !validConfig(point.autoexec) || !validConfig(point.gameinfo) ||
-    (point.steamLaunchOptions !== undefined && (point.version !== 2 || point.purpose === 'isolation' ||
+    (point.steamLaunchOptions !== undefined && (point.version === 1 || point.purpose === 'isolation' ||
       typeof point.steamLaunchOptions !== 'string' || point.steamLaunchOptions.length > MAX_CONFIG_BYTES || point.steamLaunchOptions.includes('\0'))) ||
-    (point.locker !== undefined && (point.version !== 2 || point.purpose === 'isolation' || !isLockerRecovery(point.locker))) ||
-    (point.performanceState !== undefined && !validConfig(point.performanceState)) || point.modCount !== point.mods.length ||
+    (point.locker !== undefined && (point.version === 1 || point.purpose === 'isolation' || !isLockerRecovery(point.locker))) ||
+    (point.performanceState !== undefined && !validConfig(point.performanceState)) || (point.version === 3 && (!point.video || typeof point.video.path !== 'string' || resolve(point.video.path) !== point.video.path || (point.video.hash !== null && (typeof point.video.hash !== 'string' || !/^[0-9a-f]{64}$/.test(point.video.hash))) || !validConfig(point.video.content) || (point.video.content === null) !== (point.video.hash === null) || (point.video.content !== null && createHash('sha256').update(Buffer.from(point.video.content, 'base64')).digest('hex') !== point.video.hash))) || point.modCount !== point.mods.length ||
     point.enabledCount !== point.mods.filter(mod => mod?.enabled === true).length) throw new Error('Invalid recovery point');
   const roots = [...getModScanRootPaths(point.deadlockPath), getDisabledPath(point.deadlockPath)].map(root => resolve(root));
   const paths = new Set<string>();
@@ -181,7 +187,7 @@ async function readPoint(id: string): Promise<RecoveryPoint> {
       (basename(dirname(mod.path)) === 'grimoire' && isReservedPriorityVpkArtifact(basename(mod.path))) ||
       !Array.isArray(mod.hashes) || !mod.hashes.length || !mod.hashes.every(hash => typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash))) throw new Error('Invalid recovery asset');
     await assertRecoveryPath(mod.path);
-    if (point.version === 2) {
+    if (point.version >= 2) {
       const files = mod.files;
       const allowed = files ? [basename(mod.path), ...findChunkSiblingNames(basename(mod.path), files).sort()] : [];
       if (!Array.isArray(files) || files.length !== mod.hashes.length || JSON.stringify(files) !== JSON.stringify(allowed) ||
@@ -192,7 +198,7 @@ async function readPoint(id: string): Promise<RecoveryPoint> {
   return point;
 }
 function summary(point: RecoveryPoint): ProfileRecoverySummary {
-  return { id: point.id, createdAt: point.createdAt, profileName: point.profileName, modCount: point.modCount, enabledCount: point.enabledCount, retainedBytes: point.version === 2, purpose: point.purpose, includesLocker: !!point.locker };
+  return { id: point.id, createdAt: point.createdAt, profileName: point.profileName, modCount: point.modCount, enabledCount: point.enabledCount, retainedBytes: point.version >= 2, purpose: point.purpose, version: point.version, includesLocker: !!point.locker };
 }
 export async function listProfileRecoveryPoints(): Promise<ProfileRecoverySummary[]> {
   const result: ProfileRecoverySummary[] = [];
@@ -214,7 +220,7 @@ async function resolvePoint(point: RecoveryPoint, deadlockPath: string, current:
   const used = new Set<string>();
   for (const saved of point.mods) {
     let candidates = current.filter(mod => JSON.stringify(live.get(mod)) === JSON.stringify(saved.hashes));
-    if (!candidates.length && point.version === 2) {
+    if (!candidates.length && point.version >= 2) {
       candidates = [];
       for (const mod of current) {
         if (live.get(mod)?.[0] !== saved.hashes[0]) continue;
@@ -234,7 +240,7 @@ async function resolvePoint(point: RecoveryPoint, deadlockPath: string, current:
     const candidate = candidates[0];
     if (!candidate) {
       const changed = current.some(mod => mod.id === saved.id || mod.path === saved.path);
-      let available = point.version === 2 && !changed;
+      let available = point.version >= 2 && !changed;
       for (const hash of saved.hashes) if (!await hasRecoveryFile(hash)) available = false;
       if (available) retained.push(saved);
       else issues.push({ name: saved.name, reason: changed ? 'changed' : 'missing' });
@@ -244,6 +250,12 @@ async function resolvePoint(point: RecoveryPoint, deadlockPath: string, current:
   }
   const configs: ReviewedConfig[] = [];
   for (const path of [getAutoexecPath(deadlockPath), getGameinfoPath(deadlockPath), performanceStatePath(deadlockPath)]) configs.push({ path, value: await readConfig(path) });
+  if (point.version === 3) {
+    const activeVideoPath = resolve(getVideoPath(deadlockPath));
+    await assertRecoveryPath(activeVideoPath);
+    if (activeVideoPath !== point.video!.path) issues.push({ name: 'video.txt', reason: 'changed' });
+    else configs.push({ path: activeVideoPath, value: await readConfig(activeVideoPath) });
+  }
   const locker = point.locker ? await readLockerRecovery(deadlockPath) : undefined;
   for (const [name, slot] of Object.entries(point.locker ?? {})) {
     for (const hash of Object.values(slot.files)) if (!await hasRecoveryFile(hash)) {
@@ -335,7 +347,7 @@ async function applyPointUnlocked(point: RecoveryPoint, deadlockPath: string, jo
   await verifyReviewedState?.();
   // These are the approved preimages, captured by resolution before safety waits.
   for (const config of resolution.configs) {
-    if (config.path === performanceStatePath(deadlockPath) && (point.version !== 2 || point.performanceState === undefined)) continue;
+    if (config.path === performanceStatePath(deadlockPath) && (point.version < 2 || point.performanceState === undefined)) continue;
     await journalRecoveryPaths(journal, [{ path: config.path, expectedBefore: config.value === null ? null : createHash('sha256').update(Buffer.from(config.value, 'base64')).digest('hex') }]);
   }
   const reviewedValue = (path: string) => resolution.configs.find(config => config.path === path)!.value;
@@ -361,7 +373,7 @@ async function applyPointUnlocked(point: RecoveryPoint, deadlockPath: string, jo
   if (afterSafety.preview.reviewToken !== token) throw new Error('Recovery review changed during safety check');
   await verifyReviewedState?.();
   // Fill missing chunks only when every remaining byte matches the retained set.
-  for (const [saved, mod] of resolution.matches) if (point.version === 2) {
+  for (const [saved, mod] of resolution.matches) if (point.version >= 2) {
     const stem = basename(mod.path).replace(/_dir\.vpk$/, '');
     const savedStem = basename(saved.path).replace(/_dir\.vpk$/, '');
     for (let index = 1; index < saved.files!.length; index++) {
@@ -407,7 +419,8 @@ async function applyPointUnlocked(point: RecoveryPoint, deadlockPath: string, jo
   }
   await writeConfig(getAutoexecPath(deadlockPath), point.autoexec, journal, reviewedValue(getAutoexecPath(deadlockPath)));
   await writeConfig(getGameinfoPath(deadlockPath), point.gameinfo, journal, reviewedValue(getGameinfoPath(deadlockPath)));
-  if (point.version === 2 && point.performanceState !== undefined) await writeConfig(performanceStatePath(deadlockPath), point.performanceState, journal, reviewedValue(performanceStatePath(deadlockPath)));
+  if (point.version === 3) await writeConfig(point.video!.path, point.video!.content, journal, reviewedValue(point.video!.path));
+  if (point.version >= 2 && point.performanceState !== undefined) await writeConfig(performanceStatePath(deadlockPath), point.performanceState, journal, reviewedValue(performanceStatePath(deadlockPath)));
   if (point.locker && resolution.locker) await applyLockerRecovery(deadlockPath, point.locker, resolution.locker, journal);
   const settings = loadSettings();
   settings.activeProfileId = point.activeProfileId;
@@ -426,7 +439,7 @@ export async function restoreProfileRecovery(deadlockPath: string, id: string, r
     const current = await scanMods(deadlockPath);
     const { preview } = await resolvePoint(point, deadlockPath, current);
     if (!preview.canRestore || !reviewToken || preview.reviewToken !== reviewToken) throw new Error('Recovery review is stale or assets cannot be restored. Preview again.');
-    const journal = await createRecoveryJournal(deadlockPath, loadSettings().activeProfileId ?? null);
+    const journal = await createRecoveryJournal(deadlockPath, loadSettings().activeProfileId ?? null, undefined, point.version === 3 ? point.video!.path : undefined);
     try { await applyPointUnlocked(point, deadlockPath, journal, reviewToken); await clearRecoveryJournal(); }
     catch (error) {
       try { await recoverInterruptedUnlocked(deadlockPath); }
@@ -477,7 +490,7 @@ export async function applyIsolationRecoveryUnlocked(deadlockPath: string, id: s
   const trial = { ...point, activeProfileId: null, mods: point.mods.map(mod => ({ ...mod,
     enabled: enabled.has(mod.id), path: enabled.has(mod.id) ? mod.path : join(getDisabledPath(deadlockPath), `isolation-${mod.id.replace(/[^a-zA-Z0-9-]/g, '')}_${basename(mod.path)}`) })) };
   trial.enabledCount = trial.mods.filter(mod => mod.enabled).length;
-  const journal = await createRecoveryJournal(deadlockPath, loadSettings().activeProfileId ?? null);
+  const journal = await createRecoveryJournal(deadlockPath, loadSettings().activeProfileId ?? null, undefined, point.version === 3 ? point.video!.path : undefined);
   try { await journalIsolationState(journal); await applyPointUnlocked(trial, deadlockPath, journal, undefined, verifyReviewedState); await commitSession?.(journal); await clearRecoveryJournal(); }
   catch (error) { await recoverInterruptedUnlocked(deadlockPath); throw error; }
 }
@@ -485,7 +498,7 @@ export async function applyIsolationRecoveryUnlocked(deadlockPath: string, id: s
 export async function restoreIsolationRecoveryUnlocked(deadlockPath: string, id: string, verifyReviewedState?: () => Promise<void>, commitSession?: (journal: RecoveryJournal) => Promise<void>): Promise<void> {
   const point = await readPoint(id);
   await verifyReviewedState?.();
-  const journal = await createRecoveryJournal(deadlockPath, loadSettings().activeProfileId ?? null);
+  const journal = await createRecoveryJournal(deadlockPath, loadSettings().activeProfileId ?? null, undefined, point.version === 3 ? point.video!.path : undefined);
   try { await journalIsolationState(journal); await applyPointUnlocked(point, deadlockPath, journal, undefined, verifyReviewedState); await commitSession?.(journal); await clearRecoveryJournal(); }
   catch (error) { await recoverInterruptedUnlocked(deadlockPath); throw error; }
 }

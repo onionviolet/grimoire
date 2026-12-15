@@ -8,6 +8,7 @@ export interface ProfileRecoverySummary {
   retainedBytes?: boolean;
   includesLocker?: boolean;
   purpose?: 'isolation';
+  version?: 1 | 2 | 3;
 }
 export interface ProfileRecoveryIssue {
   name: string;

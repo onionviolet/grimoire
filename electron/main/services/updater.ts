@@ -1,12 +1,12 @@
-import pkg from 'electron-updater';
-const { autoUpdater } = pkg;
-import type { UpdateInfo } from 'electron-updater';
 import { app, BrowserWindow } from 'electron';
 import log from 'electron-log';
-import { isValidSemver } from './version';
-import { pruneUpdaterCache } from './updaterCache';
+import type { UpdateInfo } from 'electron-updater';
+import pkg from 'electron-updater';
 import { loadSettings } from './settings';
 import { updateChannelPolicy, updateVersionAllowed } from './updatePolicy';
+import { pruneUpdaterCache } from './updaterCache';
+import { isValidSemver } from './version';
+const { autoUpdater } = pkg;
 
 export type InstallSource = 'managed' | 'appimage' | 'standard' | 'fork' | 'manual';
 
@@ -20,7 +20,6 @@ export type InstallSource = 'managed' | 'appimage' | 'standard' | 'fork' | 'manu
 // onionviolet/grimoire, a fork build only sees its own releases and can safely
 // self-update.
 export function getInstallSource(): InstallSource {
-    if (process.env.GRIMOIRE_FORK_BUILD) return 'fork';
     // The macOS build is ad-hoc signed: there is no Developer ID certificate,
     // so the bundle carries no signing identity (`TeamIdentifier=not set`).
     // Squirrel.Mac refuses to swap in an update whose identity does not match
@@ -43,7 +42,7 @@ export function getInstallSource(): InstallSource {
             return 'managed';
         }
     }
-    return 'standard';
+    return process.env.GRIMOIRE_FORK_BUILD ? 'fork' : 'standard';
 }
 
 const installSource = getInstallSource();
