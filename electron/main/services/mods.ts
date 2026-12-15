@@ -1107,8 +1107,6 @@ async function scanFolder(folder: string, enabled: boolean, diagnostics = false)
     return mods;
 }
 
-/** Diagnostics must never reconcile collisions, clean temporary files or heal metadata.
- * Includes reserved VPKs so their resources can suppress misleading attribution. */
 async function withMounts(deadlockPath: string, mods: Mod[]): Promise<Mod[]> {
     const roots = managedMounts(await fs.readFile(join(deadlockPath, 'game/citadel/gameinfo.gi'), 'utf8').catch(() => null));
     if (roots.length) {
@@ -1120,6 +1118,8 @@ async function withMounts(deadlockPath: string, mods: Mod[]): Promise<Mod[]> {
     return mods;
 }
 
+/** Diagnostics must never reconcile collisions, clean temporary files or heal metadata.
+ * Includes reserved VPKs so their resources can suppress misleading attribution. */
 export async function scanModsReadOnly(deadlockPath: string): Promise<Mod[]> {
     const root = join(deadlockPath, 'game/citadel');
     const folders = ['grimoire', 'addons', ...(await fs.readdir(root)).filter(name => /^addons[1-9]$/.test(name)).sort()];
@@ -1681,10 +1681,12 @@ async function findExistingAddonSlot(
         reservedByFolder?: Map<string, Set<number>>;
     },
     folders = getAddonFolderPaths(deadlockPath),
+    freeing: Mod[] = [],
 ): Promise<AllocatedSlot | null> {
     for (let i = 0; i < folders.length; i++) {
         const folder = folders[i];
         const used = await folderPakNumbers(folder);
+        for (const mod of freeing) if (dirname(mod.path) === folder) used.delete(mod.priority);
         const extra = opts.reservedByFolder?.get(folder);
         const forbidden = new Set<number>([
             ...used,
@@ -1702,6 +1704,25 @@ async function findExistingAddonSlot(
     }
 
     return null;
+}
+
+export async function previewTrialSlot(gamePath: string, target: Mod, outgoing: Mod[], global: boolean) {
+    const { enabledRoots, disabledPath } = peekModFolders(gamePath);
+    if (global) {
+        const used = await folderPakNumbers(enabledRoots[0]);
+        for (const mod of outgoing) if (dirname(mod.path) === enabledRoots[0]) used.delete(mod.priority);
+        for (let slot = PRIORITY_FIRST_SLOT; slot <= MAX_VPK_PRIORITY; slot++) {
+            if (!used.has(slot)) return { folder: basename(enabledRoots[0]), slot };
+        }
+        throw new Error(PRIORITY_LIMIT_MESSAGE);
+    }
+    const disabledForbidden = await folderPakNumbers(disabledPath);
+    const own = parseVpkPriority(target.fileName);
+    if (own !== null) disabledForbidden.delete(own);
+    const dest = await findExistingAddonSlot(gamePath, {
+        disabledForbidden, preferred: [getModMetadata(target.metaKey)?.lastPriority, own ?? undefined],
+    }, enabledRoots.slice(1), outgoing);
+    return dest ? { folder: basename(dest.folder), slot: parseVpkPriority(dest.fileName)! } : null;
 }
 
 /** Read the slot a new install would use without creating overflow folders. */

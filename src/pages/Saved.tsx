@@ -125,6 +125,9 @@ export default function Saved() {
   const remove = async (row: SavedRow) => {
     await window.electronAPI.removeSavedMod(row.saved.modId, row.saved.section, row.saved.fileId);
     setRows((current) => current.filter((candidate) => candidate !== row));
+    const keep = (key: string) => key !== rowKey(row);
+    store({ active: shortlists.active?.filter(keep) ?? null,
+      lists: shortlists.lists.map(list => ({ ...list, keys: list.keys.filter(keep) })) });
   };
 
   const rowKey = (row: SavedRow) => `${row.saved.section}:${row.saved.modId}:${row.saved.fileId ?? 'parent'}`;

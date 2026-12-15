@@ -2725,12 +2725,17 @@ function InstalledPage({ viewportRef, toolbarRef }: {
     try {
       const replaceIds = replaced.map(mod => mod.id);
       const review = await window.electronAPI.reviewModTrial(id, replaceIds);
+      if (review && review.files === review.masked) {
+        showToast(t('player.masked'), { tone: 'warning' });
+        return;
+      }
       if (!await confirm({
         title: t('installed.trial.title', { name: target.variantLabel || target.name }),
         message: <div className="space-y-2">
           <p>{t('installed.trial.message')}</p>
           {review && <p>{t('player.trialFolder', { file: target.sourceFileName || target.fileName,
-            folder: review.global ? t('player.globalFolder') : t('player.addonFolder'), files: review.files, masked: review.masked })}</p>}
+            folder: review.global ? t('player.globalFolder') : review.folder, files: review.files, masked: review.masked })}</p>}
+          {!!review?.examples.length && <p className="break-all text-xs">{t('player.examples', { files: review.examples.join(', ') })}</p>}
           {review && review.total > 0 && <p>{t('installed.trial.overlaps', { names: review.names.join(', ') })}{' '}
             {review.total > review.names.length && t('installed.trial.moreOverlaps', { count: review.total - review.names.length })}</p>}
           {(!review || review.incomplete) && <p>{t('installed.trial.incomplete')}</p>}

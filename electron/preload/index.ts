@@ -790,7 +790,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     createProfile: (name: string, crosshairSettings?: ProfileCrosshairSettings, shuffle?: ProfileShuffle) => ipcRenderer.invoke('create-profile', name, crosshairSettings, shuffle),
     createProfileFromGameBananaIds: (args: { name: string; gameBananaIds: number[] }) =>
         ipcRenderer.invoke('create-profile-from-gamebanana-ids', args),
-    updateProfile: (profileId: string, crosshairSettings?: ProfileCrosshairSettings, shuffle?: ProfileShuffle) => ipcRenderer.invoke('update-profile', profileId, crosshairSettings, shuffle),
+    updateProfile: (profileId, crosshairSettings, shuffle, backupName) => ipcRenderer.invoke('update-profile', profileId, crosshairSettings, shuffle, backupName),
     previewProfile: (profileId, mappings) => ipcRenderer.invoke('preview-profile', profileId, mappings),
     applyProfile: (profileId, reviewToken, mappings) => ipcRenderer.invoke('apply-profile', profileId, reviewToken, mappings),
     listProfileRecoveryPoints: () => ipcRenderer.invoke('list-profile-recovery-points'),

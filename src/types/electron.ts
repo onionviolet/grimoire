@@ -1487,7 +1487,7 @@ export interface ElectronAPI {
     getLaunchPreflight: () => Promise<import('./launchPreflight').LaunchPreflight>;
     acknowledgeLaunchPreflight: (selection: { crashSuspectIds: string[]; patchRiskKeys: string[] }) => Promise<import('./launchPreflight').LaunchPreflight>;
     launchModTrial: (id: string, replaceIds: string[]) => Promise<void>;
-    reviewModTrial: (id: string, replaceIds: string[]) => Promise<{ names: string[]; total: number; incomplete: boolean; global: boolean; files: number; masked: number } | null>;
+    reviewModTrial: (id: string, replaceIds: string[]) => Promise<{ names: string[]; total: number; incomplete: boolean; global: boolean; folder: string; examples: string[]; files: number; masked: number } | null>;
     keepModTrial: (token: string) => Promise<void>;
     onModTrialFinished: (callback: (restored: boolean, offer?: { token: string; name: string }) => void) => () => void;
     launchVanilla: () => Promise<void>;
@@ -1648,7 +1648,7 @@ export interface ElectronAPI {
     getProfiles: () => Promise<Profile[]>;
     createProfile: (name: string, crosshairSettings?: ProfileCrosshairSettings, shuffle?: ProfileShuffle) => Promise<Profile>;
     createProfileFromGameBananaIds: (args: { name: string; gameBananaIds: number[] }) => Promise<Profile>;
-    updateProfile: (profileId: string, crosshairSettings?: ProfileCrosshairSettings, shuffle?: ProfileShuffle) => Promise<Profile>;
+    updateProfile: (profileId: string, crosshairSettings?: ProfileCrosshairSettings, shuffle?: ProfileShuffle, backupName?: string) => Promise<Profile & { previousName?: string }>;
     previewProfile: (profileId: string, mappings?: ProfileApplyMapping[]) => Promise<ProfileApplyPreview>;
     applyProfile: (profileId: string, reviewToken?: string, mappings?: ProfileApplyMapping[]) => Promise<ApplyProfileResult>;
     listProfileRecoveryPoints: () => Promise<import('./profileRecovery').ProfileRecoverySummary[]>;

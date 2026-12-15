@@ -72,6 +72,12 @@ export function duplicateProfile(profileId: string, copyName: string): Profile {
     const profiles = loadProfiles();
     const source = profiles.find(profile => profile.id === profileId);
     if (!source) throw new Error('The source profile no longer exists');
+    const copy = appendProfileCopy(profiles, source, copyName);
+    saveProfiles(profiles);
+    return copy;
+}
+
+function appendProfileCopy(profiles: Profile[], source: Profile, copyName: string): Profile {
     const stem = copyName.trim();
     const names = new Set(profiles.map(profile => profile.name.toLowerCase()));
     let name = stem;
@@ -79,7 +85,6 @@ export function duplicateProfile(profileId: string, copyName: string): Profile {
     const now = new Date().toISOString();
     const copy = { ...source, id: generateProfileId(), name, createdAt: now, updatedAt: now };
     profiles.push(copy);
-    saveProfiles(profiles);
     return copy;
 }
 
@@ -382,7 +387,7 @@ export async function createProfileFromGameBananaIds(
  * Update an existing profile with current mod state
  * Only saves enabled mods - disabled mods are not included
  */
-export async function updateProfile(deadlockPath: string, profileId: string, crosshairSettings?: ProfileCrosshairSettings, shuffle?: ProfileShuffle, locker?: ProfileLocker): Promise<Profile> {
+export async function updateProfile(deadlockPath: string, profileId: string, crosshairSettings?: ProfileCrosshairSettings, shuffle?: ProfileShuffle, locker?: ProfileLocker, backupName?: string): Promise<Profile & { previousName?: string }> {
     return runExclusiveModMutation(async () => {
         const mods = await scanMods(deadlockPath);
         // Only save enabled mods, and never the Locker-managed VPKs (cards/sounds):
@@ -410,6 +415,9 @@ export async function updateProfile(deadlockPath: string, profileId: string, cro
             throw new Error(`Profile not found: ${profileId}`);
         }
 
+        // Save the previous version with the update in one write, even from Installed.
+        const previousName = typeof backupName === 'string' && backupName.trim()
+            ? appendProfileCopy(profiles, profiles[index], backupName).name : undefined;
         const inferredVpkIndexes = inferMissingVpkIndexes(enabledMods);
         profiles[index] = {
             ...profiles[index],
@@ -425,7 +433,7 @@ export async function updateProfile(deadlockPath: string, profileId: string, cro
         };
 
         saveProfiles(profiles);
-        return profiles[index];
+        return previousName ? { ...profiles[index], previousName } : profiles[index];
     });
 }
 

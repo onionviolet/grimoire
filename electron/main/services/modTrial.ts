@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { installedVariantGroupKey } from '../../../src/lib/localVariantEligibility';
 import { isChatWheelAddon } from '../../../src/lib/chatWheelAddon';
-import { scanModsReadOnly, scanMods, disableModUnlocked, enableModUnlocked, runExclusiveModMutation } from './mods';
+import { previewTrialSlot, scanModsReadOnly, scanMods, disableModUnlocked, enableModUnlocked, runExclusiveModMutation } from './mods';
 import { isLaunchInFlight, probeDeadlockRunning, readStash } from './launch';
 import { clearRecoveryJournal, journalRecoveryMetadata, createRecoveryJournal, markModTrialLaunchRequested, readRecoveryJournal, withRecoveryMutationJournal } from './recoveryJournal';
 import { recoverInterruptedUnlocked } from './profileRecovery';
@@ -10,12 +10,15 @@ import { getActiveDeadlockPath, loadSettings } from './settings';
 import { setModTrialWindow } from './vanillaWindow';
 import { hasPendingGameLaunch } from './gameSessionMods';
 import { shouldIgnoreFile } from './conflicts';
-import { parseVpkDirectoriesAsync } from './vpk';
+import { findChunkSiblingNames, parseVpkDirectoriesAsync } from './vpk';
 import { getModMetadata, setModMetadata } from './metadata';
 import { getGameinfoStatus } from './system';
 import { randomUUID } from 'crypto';
 import { fingerprintFile } from './fileMatch';
-import { getGameinfoPath, PRIORITY_FIRST_SLOT } from './deadlock';
+import { getGameinfoPath } from './deadlock';
+import { basename, dirname, join } from 'path';
+import { promises as fs } from 'fs';
+import { managedMounts } from './gameinfoSearchPaths';
 
 const LAUNCH_TIMEOUT = 60_000;
 const POLL_DELAY = 2_000;
@@ -66,17 +69,17 @@ export async function reviewModTrial(gamePath: string, modId: string, replacedId
     if (!files) return null;
     const targetFiles = new Set(files.filter(file => !shouldIgnoreFile(file)));
     const names = others.filter(mod => parsed.get(mod.path)?.some(file => targetFiles.has(file))).map(mod => mod.name);
-    const same = others.filter(mod => mod.metaKey.startsWith('grimoire/') === global);
-    const used = new Set(same.map(mod => mod.priority));
-    const preferred = getModMetadata(target.metaKey)?.lastPriority ?? target.priority;
-    let slot = global ? PRIORITY_FIRST_SLOT : preferred > 0 && !used.has(preferred) ? preferred : 1;
-    while (used.has(slot)) slot++;
+    const plan = await previewTrialSlot(gamePath, target, mods.filter(mod => replacedIds.includes(mod.id)), global);
+    const mounts = managedMounts(await fs.readFile(getGameinfoPath(gamePath), 'utf8'));
+    const order = plan ? mounts.indexOf(`citadel/${plan.folder}`) : -1;
+    if (!plan || order === -1) throw new Error('No free mounted slot for this trial. Check the game folders in Settings.');
     const masked = new Set<string>();
     for (const mod of others) {
-        const earlier = same.includes(mod) ? mod.priority < slot : !global;
+        const earlier = (mod.mountOrder ?? Infinity) < order || (mod.mountOrder === order && mod.priority < plan.slot);
         if (earlier) for (const file of parsed.get(mod.path) ?? []) if (targetFiles.has(file)) masked.add(file);
     }
-    return { global, files: targetFiles.size, masked: masked.size, names: names.slice(0, 5), total: names.length, incomplete: others.some(mod => !parsed.get(mod.path)) };
+    const examples = [...targetFiles].filter(file => !masked.has(file)).slice(0, 3);
+    return { global, folder: plan.folder, examples, files: targetFiles.size, masked: masked.size, names: names.slice(0, 5), total: names.length, incomplete: others.some(mod => !parsed.get(mod.path)) };
 }
 
 async function restoreTrial(gamePath: string): Promise<void> {
@@ -160,7 +163,11 @@ export async function launchModTrial(
             const state = JSON.stringify([
                 (await fingerprintFile(getGameinfoPath(gamePath))).sha256,
                 mods.map(mod => [mod.id, mod.path, mod.size, mod.priority]),
-                await Promise.all([target, ...outgoing].map(async mod => (await fingerprintFile(mod.path)).sha256)),
+                await Promise.all([target, ...outgoing].map(async mod => {
+                    const root = dirname(mod.path);
+                    const chunks = findChunkSiblingNames(basename(mod.path), await fs.readdir(root)).sort();
+                    return Promise.all([mod.path, ...chunks.map(file => join(root, file))].map(async path => (await fingerprintFile(path)).sha256));
+                })),
             ]);
             if (keep && keep.state !== state) throw new Error('Your setup changed since the trial. Review it in Installed.');
             choice = { token: randomUUID(), name: target.name, gamePath, modId, replaceIds, state };
@@ -172,7 +179,7 @@ export async function launchModTrial(
             await journalRecoveryMetadata(journal, [target.metaKey, ...outgoing.map(mod => mod.metaKey)]);
             await withRecoveryMutationJournal(journal, async () => {
                 for (const mod of outgoing) await disableModUnlocked(gamePath, mod.id);
-                const global = getGameinfoStatus(gamePath).reason === 'global-only';
+                const global = getGameinfoStatus(gamePath).reason === 'global-only' || !!getModMetadata(target.metaKey)?.priorityMod;
                 const staged = await enableModUnlocked(gamePath, target.id, global);
                 if (keep && global) setModMetadata(staged.metaKey, { priorityMod: true });
                 const live = (await scanModsReadOnly(gamePath))

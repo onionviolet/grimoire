@@ -413,9 +413,8 @@ export default function Profiles() {
       // re-bake the editor's crosshair, which would undo a Remove.
       const current = profiles.find(p => p.id === profileId);
       if (!current) return;
-      const copy = await duplicateProfile(profileId, t('player.previous', { name: current.name, date: new Date().toLocaleString() }));
-      setPreviousProfile(copy.name);
-      await updateProfile(profileId, current.crosshair);
+      const updated = await updateProfile(profileId, current.crosshair, t('player.previous', { name: current.name, date: new Date().toLocaleString() }));
+      setPreviousProfile(updated.previousName ?? null);
       await loadProfileList();
     } catch (err) {
       setError(String(err));

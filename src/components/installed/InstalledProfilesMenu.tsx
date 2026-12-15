@@ -195,7 +195,9 @@ export function InstalledProfilesMenu({ onApplied, className = '' }: InstalledPr
       // Pass the profile's existing crosshair straight back through. Update
       // overwrites the saved mod list only: it must not re-bake the editor's
       // current crosshair, which would undo a Remove done on the Profiles page.
-      await updateProfile(activeProfile.id, activeProfile.crosshair);
+      const updated = await updateProfile(activeProfile.id, activeProfile.crosshair,
+        t('player.previous', { name: activeProfile.name, date: new Date().toLocaleString() }));
+      if (updated?.previousName) showToast(t('player.rollback', { name: updated.previousName }), { duration: 10000 });
       await refresh();
       showToast(t('installed.profiles.updatedToast', { name: activeProfile.name }), { tone: 'success' });
     } catch (err) {

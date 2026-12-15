@@ -69,12 +69,12 @@ ipcMain.handle(
 );
 
 // update-profile
-ipcMain.handle('update-profile', async (_, profileId: string, crosshairSettings?: ProfileCrosshairSettings, shuffle?: unknown): Promise<Profile> => {
+ipcMain.handle('update-profile', async (_, profileId: string, crosshairSettings?: ProfileCrosshairSettings, shuffle?: unknown, backupName?: string): Promise<Profile> => {
     const deadlockPath = getActiveDeadlockPath();
     if (!deadlockPath) {
         throw new Error('No Deadlock path configured');
     }
-    const profile = await updateProfile(deadlockPath, profileId, crosshairSettings, profileShuffleSchema.optional().parse(shuffle), currentProfileLocker());
+    const profile = await updateProfile(deadlockPath, profileId, crosshairSettings, profileShuffleSchema.optional().parse(shuffle), currentProfileLocker(), backupName);
     releaseLockerHold(profileId);
     return profile;
 });

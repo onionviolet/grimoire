@@ -1408,9 +1408,9 @@ export async function createProfileFromGameBananaIds(
   return window.electronAPI.createProfileFromGameBananaIds({ name, gameBananaIds });
 }
 
-export async function updateProfile(profileId: string, crosshairSettings?: ProfileCrosshairSettings): Promise<Profile> {
+export async function updateProfile(profileId: string, crosshairSettings?: ProfileCrosshairSettings, backupName?: string): Promise<Profile & { previousName?: string }> {
   const { useAppStore } = await import('../stores/appStore');
-  return window.electronAPI.updateProfile(profileId, crosshairSettings, useAppStore.getState().captureProfileShuffle());
+  return window.electronAPI.updateProfile(profileId, crosshairSettings, useAppStore.getState().captureProfileShuffle(), backupName);
 }
 
 export async function previewProfile(profileId: string, mappings?: import('../types/electron').ProfileApplyMapping[]): Promise<ProfileApplyPreview> {

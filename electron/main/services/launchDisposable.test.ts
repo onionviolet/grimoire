@@ -102,7 +102,7 @@ import {
 } from './launchPreflight';
 import { disableMod, enableMod, reorderMods, reorderPriorityMods, runExclusiveModMutation, scanMods } from './mods';
 import { applyProfile, createProfile } from './profiles';
-import { assertNoModTrial, launchModTrial, resetModTrialForTests } from './modTrial';
+import { reviewModTrial, assertNoModTrial, launchModTrial, resetModTrialForTests } from './modTrial';
 import { applyModIsolationTrial, finishModIsolation, getModIsolationSession, recordModIsolationResult, startModIsolation } from './modIsolation';
 import { recoverInterruptedUnlocked } from './profileRecovery';
 import { fixGameinfo, getGameinfoStatus } from './system';
@@ -1442,6 +1442,9 @@ it('refuses a completely masked trial and restores the selected file', async () 
     const game = globalOnly();
     writeFileSync(join(game.disabled, 'pak08_dir.vpk'), vpkBytes({ [ICON]: 'trial' }, PAD + 13));
     const target = (await scanMods(game.root)).find(mod => !mod.enabled)!;
+    expect(await reviewModTrial(game.root, target.id, [])).toMatchObject({
+        folder: 'grimoire', masked: 1, files: 1, examples: [],
+    });
     const original = fileState(game);
     await expect(launchModTrial(game.root, target.id, [], async () => { h.starts++; }, () => undefined))
         .rejects.toThrow(/override every file/);
