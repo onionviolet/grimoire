@@ -59,8 +59,15 @@ export function buildProfileApplyPlan(profile: Profile, mods: Mod[], getMeta: Me
         mappings: [...mappings].sort((a, b) => a.entryIndex - b.entryIndex),
         mappingFingerprints,
     })).digest('hex');
+    const retained = mods.filter(mod => mod.enabled && mod.mountOrder !== -1 && matches.get(mod.id)?.enabled)
+        .sort((a, b) => (a.mountOrder ?? 0) - (b.mountOrder ?? 0));
+    const ranks = [...matches.values()].map(entry => entry.priority);
+    const legacy = new Set(ranks).size !== ranks.length;
+    const rank = (id: string) => legacy ? profile.mods.indexOf(matches.get(id)!) : matches.get(id)!.priority;
+    const desired = [...retained].sort((a, b) => rank(a.id) - rank(b.id));
     const preview: ProfileApplyPreview = { profileId: profile.id, profileName: profile.name,
         entries, issues, enableCount, disableCount, reviewToken, mappings,
+        orderChange: desired.some((mod, index) => mod.id !== retained[index].id) ? desired.map(mod => mod.name) : undefined,
         toEnable: mods.filter(mod => !mod.enabled && matches.get(mod.id)?.enabled).map(mod => mod.name),
         toDisable: mods.filter(mod => mod.enabled && mod.mountOrder !== -1 && !matches.get(mod.id)?.enabled).map(mod => mod.name),
         localMods: mods.filter(mod => mod.mountOrder !== -1 && !mod.activationDormant).map(mod => ({ id: mod.id, name: mod.name, fileName: mod.fileName })) };

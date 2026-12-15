@@ -35,6 +35,7 @@ export default function ProfileApplyReview({ preview, busy, onClose, onApply, on
                 <p className="text-sm text-text-primary">{t('profiles.review.summary', {
                     available, enable: preview.enableCount, disable: preview.disableCount,
                 })}</p>
+                {!!preview.orderChange?.length && <p className="mt-2 break-words text-sm">{t('player.order', { names: preview.orderChange.join(' → ') })}</p>}
                 {!!preview.toEnable?.length && <p className="mt-2 break-words text-sm">{t('player.enable', { names: preview.toEnable.join(', ') })}</p>}
                 {!!preview.toDisable?.length && <p className="mt-2 break-words text-sm">{t('player.disable', { names: preview.toDisable.join(', ') })}</p>}
                 <p className="mt-2 text-sm text-text-secondary">{t('profiles.review.explanation')}</p>

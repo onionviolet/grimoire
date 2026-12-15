@@ -101,6 +101,7 @@ import { classifyModFiles } from '../lib/updateFileMatch';
 import { decideFileDownload, groupModUpdates, modUpdateGroup, replaceableFilesFor, summarizeUpdateScope } from '../lib/updateActions';
 import { installsOutsideMerge, mergeSourceInstalls } from '../lib/updateCheck';
 import { updateCheckCache } from '../lib/updateCheckCache';
+import PackageCoverageReview from '../components/installed/PackageCoverageReview';
 import { visibleInstalledMods } from '../lib/visibleMods';
 import { sameEntryCardProps } from '../components/installed/sameEntryCardProps';
 import { entryCardShell } from '../components/installed/entryCardShell';
@@ -3689,13 +3690,14 @@ function InstalledPage({ viewportRef, toolbarRef }: {
         />
       )}
 
-      {(mountCounts.parked > 0 || mountCounts.unknown > 0 || mountFilter !== 'all') && (
+      {(mountCounts.mounted > 0 || mountCounts.parked > 0 || mountCounts.unknown > 0 || mountFilter !== 'all') && (
         <div role="group" aria-label={t('player.filter')} className="mb-3 flex flex-wrap items-center gap-2">
           {([['all', t('player.all')], ['mounted', t('player.mounted')], ['parked', t('player.parked')], ['unknown', t('player.unknown')]] as const)
             .map(([key, label]) => (key === 'all' || mountCounts[key] > 0 || mountFilter === key) && (
               <Button key={key} size="sm" aria-pressed={mountFilter === key} variant={mountFilter === key ? 'secondary' : 'ghost'}
                 onClick={() => setMountFilter(key)}>{label}{key !== 'all' && ` (${mountCounts[key]})`}</Button>
             ))}
+          <PackageCoverageReview />
           {mountCounts.parked > 0 && <span className="text-xs text-text-secondary">{t('player.dormant', { count: mountCounts.parked })}</span>}
         </div>
       )}

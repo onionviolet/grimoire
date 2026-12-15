@@ -1410,7 +1410,10 @@ export async function createProfileFromGameBananaIds(
 
 export async function updateProfile(profileId: string, crosshairSettings?: ProfileCrosshairSettings, backupName?: string): Promise<Profile & { previousName?: string }> {
   const { useAppStore } = await import('../stores/appStore');
-  return window.electronAPI.updateProfile(profileId, crosshairSettings, useAppStore.getState().captureProfileShuffle(), backupName);
+  const shuffle = useAppStore.getState().captureProfileShuffle();
+  return backupName
+    ? window.electronAPI.updateProfile(profileId, crosshairSettings, shuffle, backupName)
+    : window.electronAPI.updateProfile(profileId, crosshairSettings, shuffle);
 }
 
 export async function previewProfile(profileId: string, mappings?: import('../types/electron').ProfileApplyMapping[]): Promise<ProfileApplyPreview> {

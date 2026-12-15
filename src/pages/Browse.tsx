@@ -1780,7 +1780,7 @@ export default function Browse() {
     });
   });
 
-  const handleOpenGameBananaItem = useStableCallback(async (item: GameBananaItemRef, fromSaved = false) => {
+  const handleOpenGameBananaItem = useStableCallback(async (item: GameBananaItemRef, fromSaved = false, file?: number) => {
     if (selectedMod && item.id === selectedMod.id && item.section === selectedDetailsSection) {
       return;
     }
@@ -1793,6 +1793,7 @@ export default function Browse() {
       const details = await getModDetails(item.id, item.section, { includeSubmitter: true });
       if (modalNavigationRequestRef.current !== requestId) return;
 
+      if (fromSaved) setSavedTarget({ ...item, file });
       setSelectedMod(details);
       setSelectedDetailsSection(item.section);
       // Dates may not be in the current grid (cross-section / off-page link).
@@ -1829,8 +1830,7 @@ export default function Browse() {
     if (!browserHandoffItem) return;
     const fromSaved = searchParams.get('from') === 'saved';
     const file = Number(searchParams.get('file'));
-    if (fromSaved) setSavedTarget({ ...browserHandoffItem, file: Number.isSafeInteger(file) && file > 0 ? file : undefined });
-    void handleOpenGameBananaItem(browserHandoffItem, fromSaved);
+    void handleOpenGameBananaItem(browserHandoffItem, fromSaved, Number.isSafeInteger(file) && file > 0 ? file : undefined);
     navigate('/browse', { replace: true });
   }, [browserHandoffItem, handleOpenGameBananaItem, navigate, searchParams]);
 

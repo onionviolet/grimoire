@@ -86,6 +86,7 @@ vi.mock('child_process', async () => {
 });
 
 import { shell } from 'electron';
+import { reviewPackageCoverage } from './mountReview';
 import { ensureGrimoireConfigured, healLockerVpks } from './lockerVpk';
 import { setModMetadata } from './metadata';
 import { dismissCrashAdvisory, getCrashAdvisories } from './crashAdvisories';
@@ -1450,4 +1451,15 @@ it('refuses a completely masked trial and restores the selected file', async () 
         .rejects.toThrow(/override every file/);
     expect(h.starts).toBe(0);
     expect(fileState(game)).toEqual(original);
+});
+
+it('separates dormant packages from earlier winners and fully masked packages', async () => {
+    const game = globalOnly();
+    writeMod(game, 'pak11_dir.vpk', { [ICON]: 'parked' }, PAD + 8);
+    writeFileSync(join(game.grimoire, 'pak06_dir.vpk'), vpkBytes({ [ICON]: 'later' }, PAD + 7));
+    const rows = await reviewPackageCoverage(game.root);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ files: 1, winning: 1, incomplete: false });
+    expect(rows[1]).toMatchObject({ files: 1, winning: 0, incomplete: false });
+    expect(rows[1].overriddenBy[0]).toContain('grimoire/pak05_dir.vpk');
 });

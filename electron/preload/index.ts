@@ -594,6 +594,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
         ipcRenderer.invoke('copy-image-to-clipboard', source),
     cleanupAddons: () => ipcRenderer.invoke('cleanup-addons'),
     getGameinfoStatus: () => ipcRenderer.invoke('get-gameinfo-status'),
+    reviewPackageCoverage: () => ipcRenderer.invoke('review-package-coverage'),
     reviewMountRepair: () => ipcRenderer.invoke('review-mount-repair'),
     fixGameinfo: (token) => ipcRenderer.invoke('fix-gameinfo', token),
     getPerformanceConfigStatus: () => ipcRenderer.invoke('get-performance-config-status'),

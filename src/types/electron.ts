@@ -145,6 +145,15 @@ export interface CleanupResult {
     removedArchives: number;
 }
 
+export interface PackageCoverage {
+    name: string;
+    path: string;
+    files: number;
+    winning: number;
+    overriddenBy: string[];
+    incomplete: boolean;
+}
+
 export interface MountImpact {
     folders: string[];
     count: number;
@@ -1524,6 +1533,7 @@ export interface ElectronAPI {
     copyImageToClipboard: (source: string) => Promise<void>;
     cleanupAddons: () => Promise<CleanupResult>;
     getGameinfoStatus: () => Promise<GameinfoStatus>;
+    reviewPackageCoverage: () => Promise<PackageCoverage[]>;
     reviewMountRepair: () => Promise<MountImpact>;
     fixGameinfo: (token?: string) => Promise<GameinfoStatus>;
     getPerformanceConfigStatus: () => Promise<PerformanceConfigStatus>;
@@ -2151,6 +2161,7 @@ export interface ProfileApplyEntry {
 }
 
 export interface ProfileApplyPreview {
+    orderChange?: string[];
     toEnable?: string[];
     toDisable?: string[];
     profileId: string;

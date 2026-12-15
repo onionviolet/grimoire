@@ -166,6 +166,12 @@ ipcMain.handle('get-always-on-top', (): boolean => {
 });
 
 // fix-gameinfo
+ipcMain.handle('review-package-coverage', async () => {
+    const path = getActiveDeadlockPath();
+    if (!path) throw new Error('No Deadlock path configured');
+    return (await import('../services/mountReview')).reviewPackageCoverage(path);
+});
+
 ipcMain.handle('review-mount-repair', async () => {
     const path = getActiveDeadlockPath();
     if (!path) throw new Error('No Deadlock path configured');

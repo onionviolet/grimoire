@@ -31,7 +31,7 @@ export function useReviewedProfileApply() {
             const review = await previewProfile(profileId);
             if (!mounted.current) return null;
             let token: string | undefined;
-            if (review.issues.length > 0 || review.enableCount || review.disableCount) {
+            if (review.issues.length > 0 || review.enableCount || review.disableCount || review.orderChange?.length) {
                 const decision = await new Promise<ProfileApplyPreview | null>((resolve) => {
                     pending.current = resolve;
                     setMappingError(false);

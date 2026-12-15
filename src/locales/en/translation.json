@@ -6583,6 +6583,13 @@
     "saveList": "Save list",
     "updateList": "Update list",
     "saveFailed": "Could not save to this device. This selection will last until you leave Saved.",
-    "missingFile": "This saved file is no longer listed. Your bookmark is unchanged. Review the available files before picking another."
+    "missingFile": "This saved file is no longer listed. Your bookmark is unchanged. Review the available files before picking another.",
+    "order": "Requested order for retained mods is {{names}}.",
+    "coverage": "Check file winners",
+    "coverageHint": "Packages appear in game search order, including Locker. The first package to supply a shared file wins. This estimate skips metadata and can’t confirm which files Deadlock uses.",
+    "scanFailed": "Couldn’t read the mod folders. Try again after refreshing Installed.",
+    "fullyMasked": "Fully overridden ({{count}})",
+    "winning": "Wins {{winning}} of {{files}} files",
+    "earlier": "Earlier copies come from {{names}}."
   }
 }
