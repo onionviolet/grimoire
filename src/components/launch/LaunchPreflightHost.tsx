@@ -87,7 +87,7 @@ export function LaunchPreflightHost() {
         <ul className="space-y-1">{unreadable.map(item => <li key={item.modId} className="font-mod-title break-words text-sm text-text-primary">{item.modName}</li>)}</ul>
       </section>}
       {broken.length > 0 && <section className="space-y-2">
-        <p className="text-sm text-text-primary">{t('launchPreflight.brokenExplanation', { count: broken.length })}</p>
+        <p className="text-sm text-text-primary">{t('launchPreflight.brokenExplanation', { count: new Set(broken.map(item => item.modId)).size })}</p>
         <ul className="max-h-56 space-y-2 overflow-y-auto">
           {broken.map(item => <li key={`${item.modId}:${item.entry}:${item.missing}`} className="text-sm text-text-primary">
             <span className="font-mod-title break-words">{item.modName}</span>
