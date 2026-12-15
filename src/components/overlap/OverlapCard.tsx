@@ -180,6 +180,9 @@ export default function OverlapCard({
           <StackCard mod={a} side="left" state={stateOf(a)} locked={locked} busy={busy} onPick={() => pick(a)} />
           <StackCard mod={b} side="right" state={stateOf(b)} locked={locked} busy={busy} onPick={() => pick(b)} />
         </div>
+        {!undecided && <p className="mt-3 text-xs text-text-secondary">
+          {t(locked ? 'player.locked' : 'player.swap', { winner: winner.name, loser: loser.name, count: allFiles.length })}
+        </p>}
         {undecided ? (
           <p className="mt-3 text-center text-xs text-state-warning">{t('overlap.notes.sameSlot')}</p>
         ) : (

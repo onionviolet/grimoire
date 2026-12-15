@@ -404,14 +404,18 @@ export default function Profiles() {
     }
   };
 
+  const [previousProfile, setPreviousProfile] = useState<string | null>(null);
   const handleUpdateProfile = async (profileId: string) => {
     setUpdatingId(profileId);
     try {
       // Preserve whatever crosshair the profile already has (set at creation or
       // cleared via Remove). Update refreshes mods/autoexec but must not silently
       // re-bake the editor's crosshair, which would undo a Remove.
-      const existingCrosshair = profiles.find((p) => p.id === profileId)?.crosshair;
-      await updateProfile(profileId, existingCrosshair);
+      const current = profiles.find(p => p.id === profileId);
+      if (!current) return;
+      const copy = await duplicateProfile(profileId, t('player.previous', { name: current.name, date: new Date().toLocaleString() }));
+      setPreviousProfile(copy.name);
+      await updateProfile(profileId, current.crosshair);
       await loadProfileList();
     } catch (err) {
       setError(String(err));
@@ -501,6 +505,7 @@ export default function Profiles() {
       {reviewDialog}
       <div className="flex flex-col gap-6 flex-1 overflow-auto px-1">
         <div className="space-y-6 pr-1">
+          {previousProfile && <p role="status" className="text-sm text-text-secondary">{t('player.rollback', { name: previousProfile })}</p>}
           {error && (
             <div className="bg-state-danger/10 border border-state-danger/30 rounded-lg p-4 flex items-center gap-2 text-state-danger">
               <AlertTriangle className="w-5 h-5" />

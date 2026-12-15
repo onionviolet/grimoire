@@ -1,5 +1,9 @@
 import { AlertTriangle, Hammer, Layers3, Loader2, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { z } from 'zod';
+import { useFoundryDraft } from '../../lib/useFoundryDraft';
+import { savedTrays } from '../../lib/foundryDrafts';
+import { Select } from '../common/forms';
 import { useTranslation } from 'react-i18next';
 import type { FoundryEditKind, FoundryStagedEdit } from './buildTray';
 import {
@@ -22,6 +26,7 @@ import { relinkSoundSources } from './soundRebuildSources';
 import type { FoundryForgeRequest, FoundrySoundInstallReview } from '../../types/foundry';
 
 interface FoundryBuildTrayProps {
+  onLoadEdits?: (edits: FoundryStagedEdit[]) => void;
   edits: readonly FoundryStagedEdit[];
   outputName: string;
   onOutputNameChange: (name: string) => void;
@@ -54,10 +59,23 @@ const KIND_LABEL_KEYS: Record<FoundryEditKind, string> = {
  * this component owns the last gate before a build: the source-file preflight,
  * the in-app confirmation, and the promise that cancelling changes nothing.
  */
-export default function FoundryBuildTray({ edits, outputName, onOutputNameChange, onForge, onInstall, onRemove, onRelinkSoundPaths, className = '' }: FoundryBuildTrayProps) {
+export default function FoundryBuildTray({ edits, onLoadEdits, outputName, onOutputNameChange, onForge, onInstall, onRemove, onRelinkSoundPaths, className = '' }: FoundryBuildTrayProps) {
   const { t } = useTranslation();
   // New edits start included. An explicit exclusion stays with its row.
-  const [excludedIds, setExcludedIds] = useState(new Set<string>());
+  type Draft = { name: string; edits: FoundryStagedEdit[]; excluded: string[] };
+  const [saved, setSaved] = useFoundryDraft<Draft[]>('tray:saved', savedTrays, []);
+  const [excluded, setExcluded] = useFoundryDraft('tray:excluded', z.array(z.string()), []);
+  const excludedIds = useMemo(() => new Set(excluded), [excluded]);
+  const setExcludedIds = (value: Set<string> | ((current: Set<string>) => Set<string>)) =>
+    setExcluded([...(typeof value === 'function' ? value(excludedIds) : value)]);
+  const [undo, setUndo] = useState<Draft | null>(null);
+  const snapshot = () => ({ name: outputName, edits: [...edits], excluded: excluded.filter(id => edits.some(edit => edit.id === id)) });
+  const open = (draft: Draft) => {
+    setUndo(snapshot());
+    onLoadEdits?.(draft.edits);
+    setExcluded(draft.excluded);
+    onOutputNameChange(draft.name);
+  };
   const effectiveSelection = useMemo(() => new Set(edits.filter((edit) => !excludedIds.has(edit.id)).map((edit) => edit.id)), [edits, excludedIds]);
   const review = useMemo(() => reviewStagedEdits(edits, effectiveSelection), [edits, effectiveSelection]);
   const allSelected = edits.length > 0 && review.selected.length === edits.length;
@@ -178,6 +196,16 @@ export default function FoundryBuildTray({ edits, outputName, onOutputNameChange
         {t('foundry.buildTray.outputName')}
         <input value={outputName} onChange={(event) => onOutputNameChange(event.target.value)} placeholder={finalName} className="mt-1 w-full rounded-sm border border-border bg-bg-primary px-2 py-1.5 text-sm text-text-primary" />
       </label>
+      {onLoadEdits && <div className="mt-2 flex flex-wrap gap-2">
+        <Button variant="secondary" size="sm" disabled={busy || !outputName.trim() || !edits.length}
+          onClick={() => setSaved(current => [snapshot(), ...current])}>{t('player.saveDraft')}</Button>
+        {!!saved.length && <Select aria-label={t('player.draftName')} value="" disabled={busy}
+          onChange={event => { if (event.target.value) open(saved[Number(event.target.value)]); }}>
+          <option value="">{t('player.loadDraft')}</option>
+          {saved.map((draft, index) => <option key={index} value={index}>{draft.name} ({draft.edits.length})</option>)}
+        </Select>}
+        {undo && <Button size="sm" variant="ghost" disabled={busy} onClick={() => open(undo)}>{t('player.restoreDraft')}</Button>}
+      </div>}
       <p className="mt-1 text-2xs text-text-secondary">{t('foundry.buildTray.willCreate', { name: finalName })}</p>
       <div className="mt-4 space-y-2 text-xs text-text-secondary">
         <div className="flex items-center justify-between">

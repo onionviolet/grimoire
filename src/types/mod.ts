@@ -698,6 +698,7 @@ export interface Mod {
   metaKey: string;
   /** Game search order. -1 means dormant, absent means disabled or unknown. */
   mountOrder?: number;
+  activationDormant?: boolean;
   enabled: boolean;
   priority: number;
   size: number;

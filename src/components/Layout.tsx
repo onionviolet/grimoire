@@ -104,8 +104,19 @@ export default function Layout() {
       void state.loadMods({ afterCurrent: true, silent: true });
     }
   }), []);
-  useEffect(() => window.electronAPI.onModTrialFinished?.(restored => {
+  useEffect(() => window.electronAPI.onModTrialFinished?.((restored, offer) => {
     void useAppStore.getState().loadMods({ afterCurrent: true, silent: true });
+    if (restored && offer) {
+      showToast(t('player.restored', { name: offer.name }), {
+        tone: 'success', duration: 60000, dismissable: true, actionLabel: t('player.keep'),
+        onAction: () => {
+          void window.electronAPI.keepModTrial(offer.token)
+            .then(() => useAppStore.getState().loadMods({ afterCurrent: true, silent: true }))
+            .catch(error => showToast(String(error), { tone: 'error' }));
+        },
+      });
+      return;
+    }
     showToast(restored ? t('installed.trial.restored') : t('installed.trial.restoreFailed'), {
       tone: restored ? 'success' : 'error',
     });

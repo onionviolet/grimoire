@@ -3,7 +3,7 @@ import { installedVariantGroupKey } from '../../../src/lib/localVariantEligibili
 import { isChatWheelAddon } from '../../../src/lib/chatWheelAddon';
 import { scanModsReadOnly, scanMods, disableModUnlocked, enableModUnlocked, runExclusiveModMutation } from './mods';
 import { isLaunchInFlight, probeDeadlockRunning, readStash } from './launch';
-import { journalRecoveryMetadata, createRecoveryJournal, markModTrialLaunchRequested, readRecoveryJournal, withRecoveryMutationJournal } from './recoveryJournal';
+import { clearRecoveryJournal, journalRecoveryMetadata, createRecoveryJournal, markModTrialLaunchRequested, readRecoveryJournal, withRecoveryMutationJournal } from './recoveryJournal';
 import { recoverInterruptedUnlocked } from './profileRecovery';
 import { assertVpkSafety } from './modSafety';
 import { getActiveDeadlockPath, loadSettings } from './settings';
@@ -11,13 +11,26 @@ import { setModTrialWindow } from './vanillaWindow';
 import { hasPendingGameLaunch } from './gameSessionMods';
 import { shouldIgnoreFile } from './conflicts';
 import { parseVpkDirectoriesAsync } from './vpk';
-import { getModMetadata } from './metadata';
+import { getModMetadata, setModMetadata } from './metadata';
 import { getGameinfoStatus } from './system';
-import { PRIORITY_FIRST_SLOT } from './deadlock';
+import { randomUUID } from 'crypto';
+import { fingerprintFile } from './fileMatch';
+import { getGameinfoPath, PRIORITY_FIRST_SLOT } from './deadlock';
 
 const LAUNCH_TIMEOUT = 60_000;
 const POLL_DELAY = 2_000;
 let pending = false;
+
+type TrialOffer = { token: string; name: string };
+type TrialResult = (restored: boolean, offer?: TrialOffer) => void;
+interface TrialChoice extends TrialOffer { gamePath: string; modId: string; replaceIds: string[]; state: string }
+let lastTrial: TrialChoice | undefined;
+
+export async function keepModTrial(token: string) {
+    const choice = lastTrial;
+    if (!choice || choice.token !== token) throw new Error('This trial has expired.');
+    await launchModTrial(choice.gamePath, choice.modId, choice.replaceIds, async () => {}, () => {}, choice);
+}
 
 function assertNoModTrialPending(): void {
     if (pending) throw new Error('Finish the one-launch mod trial first.');
@@ -32,6 +45,7 @@ export async function assertNoModTrial(gamePath: string): Promise<void> {
 /** Clears the in-memory trial flags between tests. */
 export function resetModTrialForTests(): void {
     pending = false;
+    lastTrial = undefined;
     setModTrialWindow(false);
 }
 
@@ -73,7 +87,7 @@ async function restoreTrial(gamePath: string): Promise<void> {
     }, { exemptFromModTrial: true });
 }
 
-function monitorTrial(gamePath: string, requestedAt: number | null, notify: (restored: boolean) => void): void {
+function monitorTrial(gamePath: string, requestedAt: number | null, notify: TrialResult, choice?: TrialChoice): void {
     void (async () => {
         let sawGame = false;
         let consecutiveClosed = 0;
@@ -90,9 +104,11 @@ function monitorTrial(gamePath: string, requestedAt: number | null, notify: (res
             await delay(POLL_DELAY, undefined, { ref: false });
         }
         await restoreTrial(gamePath);
-    })().then(() => {
+        return sawGame ? choice : undefined;
+    })().then(offer => {
         endTrial();
-        notify(true);
+        lastTrial = offer;
+        notify(true, offer && { token: offer.token, name: offer.name });
     }, error => {
         endTrial();
         console.error('[mod trial] Restore requires Recovery:', error);
@@ -100,7 +116,7 @@ function monitorTrial(gamePath: string, requestedAt: number | null, notify: (res
     });
 }
 
-export async function resumeModTrial(gamePath: string, notify: (restored: boolean) => void): Promise<void> {
+export async function resumeModTrial(gamePath: string, notify: TrialResult): Promise<void> {
     if (pending) return;
     const journal = await readRecoveryJournal(gamePath);
     if (!journal?.modTrial || pending) return;
@@ -114,10 +130,13 @@ export async function launchModTrial(
     modId: string,
     replaceIds: string[],
     launch: (markRequested: () => Promise<void>) => Promise<void>,
-    notify: (restored: boolean) => void,
+    notify: TrialResult,
+    keep?: TrialChoice,
 ): Promise<void> {
     assertNoModTrialPending();
     pending = true;
+    lastTrial = undefined;
+    let choice: TrialChoice | undefined;
     let ownsJournal = false;
     try {
         const journal = await runExclusiveModMutation(async () => {
@@ -137,6 +156,13 @@ export async function launchModTrial(
             if (replaceIds.length !== outgoing.length || outgoing.some(mod => !replaceIds.includes(mod.id))) {
                 throw new Error('The selected variants changed. Review the trial again.');
             }
+            const state = JSON.stringify([
+                (await fingerprintFile(getGameinfoPath(gamePath))).sha256,
+                mods.map(mod => [mod.id, mod.path, mod.size, mod.priority]),
+                await Promise.all([target, ...outgoing].map(async mod => (await fingerprintFile(mod.path)).sha256)),
+            ]);
+            if (keep && keep.state !== state) throw new Error('Your setup changed since the trial. Review it in Installed.');
+            choice = { token: randomUUID(), name: target.name, gamePath, modId, replaceIds, state };
             await assertVpkSafety(target.path, { name: target.name });
             await checkLaunch();
             const journal = await createRecoveryJournal(gamePath, loadSettings().activeProfileId ?? null, { requestedAt: null });
@@ -147,6 +173,7 @@ export async function launchModTrial(
                 for (const mod of outgoing) await disableModUnlocked(gamePath, mod.id);
                 const global = getGameinfoStatus(gamePath).reason === 'global-only';
                 const staged = await enableModUnlocked(gamePath, target.id, global);
+                if (keep && global) setModMetadata(staged.metaKey, { priorityMod: true });
                 const live = (await scanModsReadOnly(gamePath))
                     .filter(mod => mod.enabled && mod.mountOrder !== -1)
                     .sort((a, b) => (a.mountOrder ?? 0) - (b.mountOrder ?? 0));
@@ -162,13 +189,18 @@ export async function launchModTrial(
                     }
                 }
             });
+            if (keep) await clearRecoveryJournal();
             return journal;
         });
+        if (keep) {
+            endTrial();
+            return;
+        }
         await launch(async () => {
             if (await probeDeadlockRunning() !== false) throw new Error('Deadlock started before the trial could launch.');
             await markModTrialLaunchRequested(journal);
         });
-        monitorTrial(gamePath, journal.modTrial!.requestedAt, notify);
+        monitorTrial(gamePath, journal.modTrial!.requestedAt, notify, choice);
     } catch (error) {
         if (ownsJournal) {
             try { await restoreTrial(gamePath); }

@@ -2024,7 +2024,7 @@ export async function finishModIsolation(reviewToken: string): Promise<void> {
 export async function getSetupTestHistory(): Promise<import('../types/setupTestHistory').SetupTestHistory> {
   return window.electronAPI.getSetupTestHistory();
 }
-export async function recordSetupTest(reviewToken: string, result: 'works' | 'crashes', note: string): Promise<void> {
+export async function recordSetupTest(reviewToken: string, result: import('../types/setupTestHistory').SetupResult, note: string): Promise<void> {
   return window.electronAPI.recordSetupTest(reviewToken, result, note);
 }
 

@@ -1488,7 +1488,8 @@ export interface ElectronAPI {
     acknowledgeLaunchPreflight: (selection: { crashSuspectIds: string[]; patchRiskKeys: string[] }) => Promise<import('./launchPreflight').LaunchPreflight>;
     launchModTrial: (id: string, replaceIds: string[]) => Promise<void>;
     reviewModTrial: (id: string, replaceIds: string[]) => Promise<{ names: string[]; total: number; incomplete: boolean; global: boolean; files: number; masked: number } | null>;
-    onModTrialFinished: (callback: (restored: boolean) => void) => () => void;
+    keepModTrial: (token: string) => Promise<void>;
+    onModTrialFinished: (callback: (restored: boolean, offer?: { token: string; name: string }) => void) => () => void;
     launchVanilla: () => Promise<void>;
     getGameRunningStatus: () => Promise<GameRunningStatus>;
     stopGame: () => Promise<StopGameResult>;
@@ -1660,7 +1661,7 @@ export interface ElectronAPI {
     recordModIsolationResult: (reviewToken: string, result: 'works' | 'crashes') => Promise<import('./recovery').ModIsolationSession>;
     finishModIsolation: (reviewToken: string) => Promise<void>;
     getSetupTestHistory: () => Promise<import('./setupTestHistory').SetupTestHistory>;
-    recordSetupTest: (reviewToken: string, result: 'works' | 'crashes', note: string) => Promise<void>;
+    recordSetupTest: (reviewToken: string, result: import('./setupTestHistory').SetupResult, note: string) => Promise<void>;
     previewDownloadCache: () => Promise<import('./downloadCache').DownloadCachePreview>;
     cleanDownloadCache: (reviewToken: string) => Promise<import('./downloadCache').DownloadCacheCleanup>;
     previewProfileRecovery: (id: string) => Promise<import('./profileRecovery').ProfileRecoveryPreview>;

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { useScrollRestore } from '../lib/useScrollRestore';
+import { stagedTray } from '../lib/foundryDrafts';
 import { useFoundryDraft } from '../lib/useFoundryDraft';
 import { skinEditLinkSchema } from '../lib/skinEditSchema';
 import { movementFxLinkSchema } from '../lib/movementFx';
@@ -115,21 +116,19 @@ export default function Foundry() {
   const [heroes, setHeroes] = useState<HeroInfo[]>([]);
   const [nonStandardReport, setNonStandardReport] = useState<import('../types/foundry').NonStandardReport | null>(null);
   const [scanningNonStandard, setScanningNonStandard] = useState(false);
-  // The tray is intentionally ephemeral until all forge flows can hand a single
-  // typed build request to main. Merely browsing Foundry never mutates a mod.
-  const [stagedEdits, setStagedEdits] = useState<FoundryStagedEdit[]>([]);
-  const [outputName, setOutputName] = useState('');
+  const [stagedEdits, setStagedEdits] = useFoundryDraft<FoundryStagedEdit[]>('tray:edits', stagedTray, []);
+  const [outputName, setOutputName] = useFoundryDraft('tray:name', z.string(), '');
   const stageEdit = useCallback((edit: FoundryStagedEdit) => setStagedEdits((current) => [
     ...current.filter((item) => item.id !== edit.id),
     { ...edit, precedence: Math.max(-1, ...current.map((item) => item.precedence)) + 1 },
-  ]), []);
+  ]), [setStagedEdits]);
   const clearBuiltEdits = useCallback((request: import('../types/foundry').FoundryForgeRequest) => {
     const built = new Map(request.edits.map((edit) => [edit.id, edit.precedence]));
     setStagedEdits((current) => current.filter((edit) => built.get(edit.id) !== edit.precedence));
-  }, []);
+  }, [setStagedEdits]);
   const relinkSoundPaths = useCallback((paths: Map<string, string>) => setStagedEdits((current) => current.map((edit) =>
-    isStagedSoundEdit(edit) ? { ...edit, request: replaceSoundSourcePaths(edit.request, paths) } : edit)), []);
-  const removeEdit = useCallback((id: string) => setStagedEdits((current) => current.filter((item) => item.id !== id)), []);
+    isStagedSoundEdit(edit) ? { ...edit, request: replaceSoundSourcePaths(edit.request, paths) } : edit)), [setStagedEdits]);
+  const removeEdit = useCallback((id: string) => setStagedEdits((current) => current.filter((item) => item.id !== id)), [setStagedEdits]);
   // Cancelling the native save dialog is a normal outcome, not an error: main
   // reports { exported: false } and has already removed its own build temp, so
   // the only correct renderer response is to keep every staged edit exactly as
@@ -472,7 +471,7 @@ export default function Foundry() {
           )}
         </PageLayout>
       </div>
-      {activeTool !== 'assets' && (!hideEmptyTray || stagedEdits.length > 0) && <FoundryBuildTray edits={stagedEdits} outputName={outputName} onOutputNameChange={setOutputName} onForge={forge} onInstall={install} onRemove={removeEdit} onRelinkSoundPaths={relinkSoundPaths} />}
+      {activeTool !== 'assets' && (!hideEmptyTray || stagedEdits.length > 0) && <FoundryBuildTray edits={stagedEdits} onLoadEdits={setStagedEdits} outputName={outputName} onOutputNameChange={setOutputName} onForge={forge} onInstall={install} onRemove={removeEdit} onRelinkSoundPaths={relinkSoundPaths} />}
     </div>
   );
 }

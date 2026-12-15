@@ -56,6 +56,7 @@ async function snapshot(gamePath: string): Promise<SetupTestSnapshot> {
   // Names and the active profile label do not alter the running setup.
   const launchOptions = loadSettings().steamLaunchOptions;
   return { installationKey, baseFingerprint, modCount: mods.length, managedFileCount: managed.length, mods,
+    configHash: digest({ configs, videoIdentity, launchOptions }), lockerHash: digest(managed),
     reviewToken: digest({ contract: 'video-path-v1', installationKey, baseFingerprint, mods: mods.map(({ sha256, priority, placement }) => [sha256, priority, placement]), managed, configs, videoIdentity, launchOptions }) };
 }
 async function loadRecords(): Promise<SetupTestRecord[]> {
@@ -65,7 +66,7 @@ async function loadRecords(): Promise<SetupTestRecord[]> {
     if ((await fs.stat(path)).size > 2 * 1024 * 1024) throw new Error('Setup test history exceeds its size limit.');
     const records: unknown = JSON.parse(await fs.readFile(path, 'utf8'));
     if (!Array.isArray(records) || records.length > 100 || records.some(record => !record ||
-      !/^[0-9a-f-]{36}$/.test(record.id) || !['works', 'crashes'].includes(record.result) ||
+      !/^[0-9a-f-]{36}$/.test(record.id) || !['works', 'crashes', 'startup', 'gameplay', 'shutdown'].includes(record.result) ||
       !Number.isFinite(Date.parse(record.testedAt)) || typeof record.note !== 'string' || record.note.length > 300 ||
       ![record.reviewToken, record.installationKey, record.baseFingerprint].every(hash => typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash)) ||
       !Array.isArray(record.mods) || record.mods.length !== record.modCount || record.mods.length > 10000 ||
@@ -86,9 +87,9 @@ export function getSetupTestHistory(gamePath: string): Promise<SetupTestHistory>
     return { current, records: records.reverse() };
   });
 }
-export function recordSetupTest(gamePath: string, reviewToken: string, result: 'works' | 'crashes', note = ''): Promise<void> {
+export function recordSetupTest(gamePath: string, reviewToken: string, result: import('../../../src/types/setupTestHistory').SetupResult, note = ''): Promise<void> {
   return runExclusiveModMutation(async () => {
-    if (!['works', 'crashes'].includes(result) || typeof note !== 'string' || note.length > 300) throw new Error('Invalid setup test feedback.');
+    if (!['works', 'crashes', 'startup', 'gameplay', 'shutdown'].includes(result) || typeof note !== 'string' || note.length > 300) throw new Error('Invalid setup test feedback.');
     const current = await snapshot(gamePath);
     if (reviewToken !== current.reviewToken) throw new Error('Setup changed since review. Refresh before recording a test.');
     const records = await loadRecords();

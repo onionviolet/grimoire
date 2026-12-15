@@ -58,3 +58,13 @@ export function restoreMovementFxDraft(storage: Pick<Storage, 'setItem'>, scope:
   ];
   return entries.every(([key, value]) => writeFoundryDraft(storage, foundryDraftKey(scope, key), value));
 }
+
+// Retain tool-specific data. The build command still validates each source.
+const trayEdit = z.object({
+  id: z.string().min(1), title: z.string(), precedence: z.number().finite(),
+  affectedFiles: z.array(z.string()), kind: z.enum(['sound', 'texture', 'recolor', 'model']),
+  request: z.object({ assignments: z.array(z.object({ clipPath: z.string() }).passthrough()).optional() }).passthrough().optional(),
+  source: z.object({ entryPath: z.string(), imagePath: z.string() }).passthrough().optional(),
+}).passthrough().refine(edit => edit.kind === 'texture' ? !!edit.source : !!edit.request);
+export const stagedTray = z.array(trayEdit);
+export const savedTrays = z.array(z.object({ name: z.string(), edits: stagedTray, excluded: z.array(z.string()) }));

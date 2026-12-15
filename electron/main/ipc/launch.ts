@@ -24,7 +24,7 @@ import { recordCrashLaunchConfiguration, recordVanillaCrashLaunch } from '../ser
 import { acknowledgeLaunchPreflight, assertLaunchPreflightClear, assertNoConfirmedBreak, getLaunchPreflight } from '../services/launchPreflight';
 import { auditInstalledSafety } from '../services/modSafetyAudit';
 import { pruneModQuarantine, pruneModSafetyPathCache } from '../services/modSafety';
-import { assertNoModTrial, launchModTrial, resumeModTrial, reviewModTrial } from '../services/modTrial';
+import { keepModTrial, assertNoModTrial, launchModTrial, resumeModTrial, reviewModTrial } from '../services/modTrial';
 import {
     captureEmptyGameMods,
     captureLoadedGameMods,
@@ -63,8 +63,8 @@ async function launchConfiguredModded(deadlockPath: string, markTrialRequested?:
     }
 }
 
-function emitModTrialFinished(restored: boolean): void {
-    getMainWindow()?.webContents.send('mod-trial-finished', restored);
+function emitModTrialFinished(restored: boolean, offer?: { token: string; name: string }): void {
+    getMainWindow()?.webContents.send('mod-trial-finished', restored, offer);
 }
 
 ipcMain.handle('launch-modded', async (): Promise<void> => {
@@ -99,6 +99,7 @@ function trialPath(id: string, replaceIds: string[]): string {
     return path;
 }
 
+ipcMain.handle('keep-mod-trial', (_, token: string) => keepModTrial(token));
 ipcMain.handle('review-mod-trial', (_event, id: string, replaceIds: string[]) =>
     reviewModTrial(trialPath(id, replaceIds), id, replaceIds));
 ipcMain.handle('launch-mod-trial', async (_event, id: string, replaceIds: string[]): Promise<void> => {

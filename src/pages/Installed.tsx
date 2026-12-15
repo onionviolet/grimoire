@@ -886,6 +886,14 @@ function InstalledPage({ viewportRef, toolbarRef }: {
   // Selected list ids. A separate axis from tagFilter (which holds derived
   // category keys) so the two AND together: "in my Ivy list AND tagged Skins"
   // is the useful reading, where folding lists into tagFilter would OR them.
+  const [mountFilter, setMountFilter] = useState<'all' | 'mounted' | 'parked' | 'unknown'>('all');
+  const mountCounts = useMemo(() => {
+    const counts = { mounted: 0, parked: 0, unknown: 0 };
+    for (const mod of visibleMods) {
+      if (mod.enabled) counts[mod.mountOrder === -1 ? 'parked' : mod.mountOrder === undefined ? 'unknown' : 'mounted']++;
+    }
+    return counts;
+  }, [visibleMods]);
   const [listFilter, setListFilter] = useState<string[]>([]);
   useEffect(() => {
     const id = (location.state as { crashSuspectId?: string } | null)?.crashSuspectId;
@@ -896,7 +904,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
     setStatusSel(['enabled', 'disabled']);
     setHeroFilter([]);
     setTagFilter([]); setExcludedTagFilter([]);
-    setListFilter([]);
+    setListFilter([]); setMountFilter('all');
     navigate(location.pathname, { replace: true, state: null });
   }, [location, mods, navigate]);
   const installedHideNsfwPreviews = shouldBlurNsfw(settings);
@@ -1236,7 +1244,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
     setStatusSel(['enabled', 'disabled']);
     setHeroFilter([]);
     setTagFilter([]); setExcludedTagFilter([]);
-    setListFilter([]);
+    setListFilter([]); setMountFilter('all');
     setSortMode('priority');
     setEnabledCollapsed(false);
     setDisabledCollapsed(false);
@@ -3019,7 +3027,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
   const statusActive = statusSel.length !== 2;
   const heroActive = heroFilter.length > 0;
   const filtersActive =
-    sourceActive || statusActive || removedOnly || heroActive || tagFilter.length > 0 || excludedTagFilter.length > 0 || listFilter.length > 0;
+    mountFilter !== 'all' || sourceActive || statusActive || removedOnly || heroActive || tagFilter.length > 0 || excludedTagFilter.length > 0 || listFilter.length > 0;
   const sortActive = sortMode !== 'priority';
   const viewIsReorderable = !listsView && !searchNeedle && !filtersActive && !sortActive;
   const disabledAlphabetical = disabledSortMode === 'name';
@@ -3041,6 +3049,8 @@ function InstalledPage({ viewportRef, toolbarRef }: {
       listFilter.length === 0 ||
       (entryListIds.get(entry.key) ?? EMPTY_LIST_IDS).some((id) => listFilter.includes(id));
     const matchesAllFilters = (entry: ModEntry) =>
+      (mountFilter === 'all' || (entry.kind === 'single' ? [entry.mod] : entry.variants).some(mod => mod.enabled &&
+        (mod.mountOrder === -1 ? 'parked' : mod.mountOrder === undefined ? 'unknown' : 'mounted') === mountFilter)) &&
       matchesSearchEntry(entry) &&
       matchesSourceEntry(entry) &&
       (!removedOnly || !!entryRemoval(entry, removedMods)) &&
@@ -3074,7 +3084,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
         }))
       : [];
     return { visibleEnabled, visibleDisabled };
-  }, [searchNeedle, sourceSel, removedOnly, removedMods, heroFilter, tagFilter, excludedTagFilter, listFilter, entryFacetMeta, taxonomyContext, entryListIds, sortMode, sortActive, statusSel, enabledEntries, disabledEntries, disabledAlphabetical, disabledOrder, disabledFavorites]);
+  }, [mountFilter, searchNeedle, sourceSel, removedOnly, removedMods, heroFilter, tagFilter, excludedTagFilter, listFilter, entryFacetMeta, taxonomyContext, entryListIds, sortMode, sortActive, statusSel, enabledEntries, disabledEntries, disabledAlphabetical, disabledOrder, disabledFavorites]);
   const totalMatches = visibleEnabled.length + visibleDisabled.length;
   const listGroups = useMemo(() => buildInstalledListGroups([...visibleEnabled, ...visibleDisabled], modLists, listPreferences.unlistedOrder), [visibleEnabled, visibleDisabled, modLists, listPreferences.unlistedOrder]);
   const activeCollapsedLists = searchNeedle
@@ -3168,7 +3178,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
       setStatusSel(['enabled', 'disabled']);
       setHeroFilter([]);
       setTagFilter([]); setExcludedTagFilter([]);
-      setListFilter([]);
+      setListFilter([]); setMountFilter('all');
     }
     if (isEntryEnabled(entry)) setEnabledCollapsed(false);
     else setDisabledCollapsed(false);
@@ -3627,7 +3637,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
               onReset={() => {
                 setListView('all');
                 setSourceSel(['gamebanana', 'local']); setStatusSel(['enabled', 'disabled']); setRemovedOnly(false);
-                setHeroFilter([]); setTagFilter([]); setExcludedTagFilter([]); setListFilter([]);
+                setHeroFilter([]); setTagFilter([]); setExcludedTagFilter([]); setListFilter([]); setMountFilter('all');
               }} />
             <InstalledOptionsMenu
               cardSizeMultiplier={cardSizeMultiplier} onCardSizeChange={setCardSizeMultiplier}
@@ -3674,6 +3684,17 @@ function InstalledPage({ viewportRef, toolbarRef }: {
         />
       )}
 
+      {(mountCounts.parked > 0 || mountCounts.unknown > 0 || mountFilter !== 'all') && (
+        <div role="group" aria-label={t('player.filter')} className="mb-3 flex flex-wrap items-center gap-2">
+          {([['all', t('player.all')], ['mounted', t('player.mounted')], ['parked', t('player.parked')], ['unknown', t('player.unknown')]] as const)
+            .map(([key, label]) => (key === 'all' || mountCounts[key] > 0 || mountFilter === key) && (
+              <Button key={key} size="sm" aria-pressed={mountFilter === key} variant={mountFilter === key ? 'secondary' : 'ghost'}
+                onClick={() => setMountFilter(key)}>{label}{key !== 'all' && ` (${mountCounts[key]})`}</Button>
+            ))}
+          {mountCounts.parked > 0 && <span className="text-xs text-text-secondary">{t('player.dormant', { count: mountCounts.parked })}</span>}
+        </div>
+      )}
+
       {!listsView && (searchNeedle || filtersActive) && totalMatches === 0 && (
         <div className="flex flex-col items-center justify-center py-16 text-text-secondary">
           <Search className="w-12 h-12 mb-3 opacity-50" />
@@ -3692,7 +3713,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
               setStatusSel(['enabled', 'disabled']);
               setHeroFilter([]);
               setTagFilter([]); setExcludedTagFilter([]);
-              setListFilter([]);
+              setListFilter([]); setMountFilter('all');
             }}
           >
             {searchNeedle ? t('installed.filters.clearSearch') : t('installed.filters.clearFilters')}
