@@ -1,8 +1,20 @@
 # Windows launch safety and Mac reconciliation, December 15, 2026
 
+## Current setup at 11:40 CST
+
+The earlier pak11 assessment below predates the QOL-only mount. **Leave Fix Configuration alone to keep ordinary addons off.** The live Global slot is `citadel/grimoire/pak05_dir.vpk` (QOL Lock q15e, SHA-256 `18D6CC3F38A7B52BDE57219D35F5171667D0F55AFA80D6900ACECA521F946F4C`). Neither retired panel appears in that HUD. The obsolete August copy in addons/pak11 remains dormant, along with 82 other packages. No advisory was dismissed.
+
+- V1. Windows Steam build 27334807 mounted pak05 at 11:29:35, completed dl_hideout sign-on at 11:29:43 and displayed Press any key. QOL registered 56 features. All 22 enabled features remained active in the last sample with zero feature errors. The prior q15d disabled self-parry after ten invalid Panorama x assignments. The fix separates the percentage anchor from the pixel margin. No gameplay or settings persistence tested.
+- V2. Startup required an active display on this host. The headless attempt fell back to software rendering and crashed in D3D10Warp.dll. A temporary Parsec display used Intel UHD 770. After teardown the driver accepted removal and no PnP monitor remained, but Windows still reported a forced ParsecVDA target with no device path. No driver reset or restart attempted.
+- V3. Both display-backed launches hit an access violation following HSR_QUIT on window close. The second dump points to client.dll+0x1eb94a0. The cause is unknown. Compare normal in-game Quit and a stock control on the same physical monitor before assigning blame. No Steam repair performed.
+- V4. Grimoire product commit `2d720be5` scopes review and dependency providers to managed Game mounts in declared order. Missing, unparseable and stock-only lists retain the conservative all-enabled review. A disposable test re-enabled a dormant broken layout and the review caught it. Live read-only review with copied user data found 2,579 winning QOL files, zero broken dependencies, zero crash suspects, zero unknowns and one style warning. The banner and Settings explain that fixing configuration also mounts ordinary addons.
+- V5. Windows passed 7,335 tests with 33 skipped. Type, lint (115 warnings), UI, encoding, reference and localization checks passed. Packaged smoke, restart and installed isolated-profile checks passed. Installed archive SHA-256 `01401F6B96B9B2F133CAB760028E3D7823065061A849939FC8C9560AC2BAA82A`. The profile JSON files, pak05, pak11 and gameinfo retained their hashes. Windows evidence under `.local/` includes `mount15-results`, `mount15-test.log`, `mount15.log`, `q15-launch/probe.txt`, `q15-launch/install.log`, `q15-launch/installed.log` and the three launch JSON reports. The new setup is in `coord-1214/pkgclone3/dist-mount15`. The previous installer in dist-final15 remains available for rollback.
+
+## Earlier report before the QOL-only mount
+
 Grimoire 1.35.2.0 is installed in the Windows per-user location. The product commit is `4e384b47`, following `aed9fb04`. Mac and Windows local main contain both. The original Mac checkout stays on `codex/absorb-upstream-1.33` with its pre-existing edits. The remote was unchanged. The [December 14 launch goal](https://github.com/onionviolet/grimoire/blob/8a9457b1/docs/launch-preflight-plan-2026-12-13.md) is to catch file-detectable failures before Deadlock starts across mod combinations and load orders.
 
-## Current setup
+### Earlier setup
 
 The active August QOL Lock HUD in pak11 is incompatible with the installed game. On a read-only scan of the real set with copied profile data, Grimoire found one recorded suspect and two invalid panel types in `panorama/layout/hud.vxml_c`. They were `CitadelRadialAbilities` at line 124 and `CitadelChatWheel` at line 271. There were nine additional reviewable entries and zero unverified entries. These findings overlap and do not count distinct broken mods.
 
