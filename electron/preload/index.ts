@@ -805,7 +805,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getSetupTestHistory: () => ipcRenderer.invoke('recovery:setup-tests'),
     previewDownloadCache: () => ipcRenderer.invoke('recovery:download-cache'),
     cleanDownloadCache: (reviewToken: string) => ipcRenderer.invoke('recovery:clean-download-cache', reviewToken),
-    recordSetupTest: (reviewToken: string, result: 'works' | 'crashes', note: string) => ipcRenderer.invoke('recovery:record-setup-test', reviewToken, result, note),
+    recordSetupTest: (reviewToken, result, note) => ipcRenderer.invoke('recovery:record-setup-test', reviewToken, result, note),
     previewProfileRecovery: (id: string) => ipcRenderer.invoke('preview-profile-recovery', id),
     restoreProfileRecovery: (id: string, reviewToken: string) => ipcRenderer.invoke('restore-profile-recovery', id, reviewToken),
     recovery: {

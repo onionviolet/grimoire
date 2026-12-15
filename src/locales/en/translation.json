@@ -6576,6 +6576,12 @@
     "loadDraft": "Open a saved build",
     "restoreDraft": "Return to previous tray",
     "restored": "Your original setup is back. Keep the tested version of {{name}} instead?",
-    "keep": "Keep trial"
+    "keep": "Keep trial",
+    "shortlist": "Shortlist name",
+    "loadList": "Open shortlist",
+    "saveList": "Save list",
+    "updateList": "Update list",
+    "saveFailed": "Could not save to this device. This selection will last until you leave Saved.",
+    "missingFile": "This saved file is no longer listed. Your bookmark is unchanged. Review the available files before picking another."
   }
 }

@@ -417,6 +417,7 @@ export default function Browse() {
   // Section of the open details item. Usually matches the browse tab, but
   // description/changelog links can jump to a Sound/Wip/Mod from another tab;
   // downloads and comments must use this, not the grid's current section.
+  const [savedTarget, setSavedTarget] = useState<{ id: number; section: string; file?: number } | null>(null);
   const [selectedDetailsSection, setSelectedDetailsSection] = useState(section);
   const [selectedModDates, setSelectedModDates] = useState<{ dateAdded: number; dateModified: number } | null>(null);
   // Saved (bookmarked) items, keyed `${section}:${id}` because a browse list can
@@ -1779,7 +1780,7 @@ export default function Browse() {
     });
   });
 
-  const handleOpenGameBananaItem = useStableCallback(async (item: GameBananaItemRef) => {
+  const handleOpenGameBananaItem = useStableCallback(async (item: GameBananaItemRef, fromSaved = false) => {
     if (selectedMod && item.id === selectedMod.id && item.section === selectedDetailsSection) {
       return;
     }
@@ -1810,6 +1811,7 @@ export default function Browse() {
       }
     } catch (err) {
       if (modalNavigationRequestRef.current === requestId) {
+        if (fromSaved) navigate(-1);
         toastModActionError(err);
       }
     } finally {
@@ -1825,9 +1827,12 @@ export default function Browse() {
   // another explicit file-install choice.
   useEffect(() => {
     if (!browserHandoffItem) return;
-    void handleOpenGameBananaItem(browserHandoffItem);
+    const fromSaved = searchParams.get('from') === 'saved';
+    const file = Number(searchParams.get('file'));
+    if (fromSaved) setSavedTarget({ ...browserHandoffItem, file: Number.isSafeInteger(file) && file > 0 ? file : undefined });
+    void handleOpenGameBananaItem(browserHandoffItem, fromSaved);
     navigate('/browse', { replace: true });
-  }, [browserHandoffItem, handleOpenGameBananaItem, navigate]);
+  }, [browserHandoffItem, handleOpenGameBananaItem, navigate, searchParams]);
 
   // Without this, a file the author re-uploaded renders as a plain "Install" and
   // the mod reads as never downloaded, even though the Installed page flags the
@@ -2440,6 +2445,7 @@ export default function Browse() {
       <ModDetailsModal
         variant={variant}
         onChangeView={setBrowseDetailsView}
+        savedFileId={savedTarget?.id === selectedMod.id && savedTarget.section === selectedDetailsSection ? savedTarget.file : undefined}
         mod={selectedMod}
         section={selectedDetailsSection}
         installed={installedItemKeys.has(`${selectedDetailsSection}:${selectedMod.id}`)}
@@ -2461,7 +2467,7 @@ export default function Browse() {
         isNavigating={!!modalNavigation}
         navigationDirection={modalNavigation?.direction}
         navigationLabel={modalNavigation?.label}
-        onClose={closeSelectedMod}
+        onClose={savedTarget ? () => navigate(-1) : closeSelectedMod}
         onDownload={handleDownload}
         onNavigatePrevious={previousSelectedMod ? navigateToPreviousMod : undefined}
         onNavigateNext={nextSelectedMod ? navigateToNextMod : undefined}

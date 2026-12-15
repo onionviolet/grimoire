@@ -1,9 +1,12 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useRef, useEffect, useId, useMemo, useState } from 'react';
 import { Heart, ExternalLink, Loader2, Search, Trash2, Pencil, Save as SaveIcon, X, Upload, Download, RefreshCw, ListChecks } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import ModThumbnail from '../components/ModThumbnail';
-import { Button, IconButton } from '../components/common/ui';
+import { z } from 'zod';
+import { Modal, ModalBody, ModalFooter } from '../components/common/Modal';
+import { Input, Select } from '../components/common/forms';
+import { Button, IconButton, ModalHeader } from '../components/common/ui';
 import ResultSummary from '../components/common/ResultSummary';
 import type { CachedMod, SavedMod, SavedModUpdateResult } from '../types/electron';
 import { formatDate } from '../types/gamebanana';
@@ -24,14 +27,27 @@ const sectionLabels: Record<SavedFilter, string> = {
   Wip: 'WiPs',
 };
 
+const shortlistStorage = 'grimoire.saved.shortlists.v1';
+const shortlistSchema = z.object({
+  active: z.array(z.string()).nullable(),
+  lists: z.array(z.object({ name: z.string(), keys: z.array(z.string()) })),
+});
+function readShortlists(): z.infer<typeof shortlistSchema> {
+  try { return shortlistSchema.parse(JSON.parse(localStorage.getItem(shortlistStorage) ?? 'null')); }
+  catch { return { active: null, lists: [] }; }
+}
+
+let savedPlace: { filter: SavedFilter; sort: SavedSort; search: string; top: number } | undefined;
+
 export default function Saved() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const setBrowseUi = useAppStore((state) => state.setBrowseUi);
   const [rows, setRows] = useState<SavedRow[]>([]);
-  const [filter, setFilter] = useState<SavedFilter>('all');
-  const [sort, setSort] = useState<SavedSort>('saved');
-  const [search, setSearch] = useState('');
+  const container = useRef<HTMLDivElement>(null);
+  const [filter, setFilter] = useState<SavedFilter>(savedPlace?.filter ?? 'all');
+  const [sort, setSort] = useState<SavedSort>(savedPlace?.sort ?? 'saved');
+  const [search, setSearch] = useState(savedPlace?.search ?? '');
   const summaryId = useId();
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -39,6 +55,23 @@ export default function Saved() {
   const [draft, setDraft] = useState({ notes: '', tags: '', whySaved: '', watchUpdates: false });
   const [fileAction, setFileAction] = useState<string | null>(null);
   const [watchResults, setWatchResults] = useState<SavedModUpdateResult[]>([]);
+  useEffect(() => {
+    if (!loading && savedPlace && container.current) {
+      container.current.scrollTop = savedPlace.top;
+      savedPlace = undefined;
+    }
+  }, [loading]);
+  const previewId = useId();
+  const [shortlists, setShortlists] = useState(readShortlists);
+  const [listName, setListName] = useState('');
+  const [saveError, setSaveError] = useState(false);
+  const store = (next: typeof shortlists) => {
+    setShortlists(next);
+    try {
+      localStorage.setItem(shortlistStorage, JSON.stringify(next));
+      setSaveError(false);
+    } catch { setSaveError(true); }
+  };
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewKeys, setPreviewKeys] = useState<Set<string>>(new Set());
 
@@ -82,6 +115,7 @@ export default function Saved() {
   }, [filter, rows, search, sort]);
 
   const openInBrowse = (row: SavedRow) => {
+    savedPlace = { filter, sort, search, top: container.current?.scrollTop ?? 0 };
     setBrowseUi({ section: row.saved.section, search: '', categoryId: 'all', heroCategoryId: 'all', submitter: undefined });
     const params = new URLSearchParams({ item: `${row.saved.section}:${row.saved.modId}`, from: 'saved' });
     if (row.saved.fileId != null) params.set('file', String(row.saved.fileId));
@@ -149,12 +183,13 @@ export default function Saved() {
   };
 
   const openPreview = () => {
-    setPreviewKeys(new Set(visibleRows.map(rowKey)));
+    const existing = new Set(rows.map(rowKey));
+    setPreviewKeys(new Set(shortlists.active?.filter(key => existing.has(key)) ?? visibleRows.map(rowKey)));
     setPreviewOpen(true);
   };
 
   return (
-    <div className="h-full overflow-y-auto p-4 md:p-6">
+    <div ref={container} className="h-full overflow-y-auto p-4 md:p-6">
       <div className="mx-auto max-w-7xl">
         <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -247,6 +282,7 @@ export default function Saved() {
                     <IconButton icon={Trash2} label={t('saved.remove')} onClick={() => void remove(row)} className="shrink-0" />
                   </div>
                   <p className="mt-1 text-xs uppercase tracking-wider text-accent">{t(`saved.sections.${row.saved.section}`, row.saved.section)}{row.saved.fileName ? ` · ${row.saved.fileName}` : ''}</p>
+                  {row.saved.notes && <p className="mt-1 break-words text-xs text-text-secondary">{row.saved.notes}</p>}
                   {row.mod ? (
                     <p className="mt-1 text-xs text-text-secondary">{row.mod.submitterName ?? t('saved.unknownCreator')} · {t('saved.updated', { date: formatDate(row.mod.dateModified) })}</p>
                   ) : (
@@ -277,14 +313,32 @@ export default function Saved() {
           </div>
         )}
       </div>
+      {saveError && !previewOpen && <p role="alert">{t('player.saveFailed')}</p>}
       {previewOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true">
-          <div className="max-h-[85vh] w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-bg-secondary shadow-2xl">
-            <div className="flex items-start justify-between border-b border-border p-4">
-              <div><h2 className="text-lg font-semibold text-text-primary">{t('saved.profilePreviewTitle')}</h2><p className="mt-1 text-sm text-text-secondary">{t('saved.profilePreviewDescription')}</p></div>
-              <IconButton icon={X} label={t('common.actions.close')} onClick={() => setPreviewOpen(false)} />
+        <Modal onClose={() => setPreviewOpen(false)} labelledBy={previewId} size="lg">
+          <ModalHeader title={t('saved.profilePreviewTitle')} titleId={previewId} onClose={() => setPreviewOpen(false)} />
+          <ModalBody>
+            <p className="mb-3 text-sm text-text-secondary">{t('saved.profilePreviewDescription')}</p>
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <Input className="min-w-0 flex-1" value={listName} maxLength={80} placeholder={t('player.shortlist')}
+                aria-label={t('player.shortlist')} onChange={event => setListName(event.target.value)} />
+              <Button size="sm" variant="secondary" disabled={!listName.trim()} onClick={() => {
+                const name = listName.trim();
+                store({ active: [...previewKeys], lists: [{ name, keys: [...previewKeys] }, ...shortlists.lists.filter(list => list.name !== name)] });
+                setListName('');
+              }}>{shortlists.lists.some(list => list.name === listName.trim()) ? t('player.updateList') : t('player.saveList')}</Button>
+              {!!shortlists.lists.length && <Select value="" aria-label={t('player.loadList')} onChange={event => {
+                const list = shortlists.lists.find(item => item.name === event.target.value);
+                if (!list) return;
+                setListName(list.name);
+                setPreviewKeys(new Set(rows.map(rowKey).filter(key => list.keys.includes(key))));
+              }}>
+                <option value="">{t('player.loadList')}</option>
+                {shortlists.lists.map(list => <option key={list.name} value={list.name}>{list.name}</option>)}
+              </Select>}
             </div>
-            <div className="max-h-[55vh] space-y-2 overflow-y-auto p-4">
+            {saveError && <p role="alert">{t('player.saveFailed')}</p>}
+            <div className="space-y-2">
               {visibleRows.map((row) => {
                 const key = rowKey(row);
                 const selected = previewKeys.has(key);
@@ -293,9 +347,15 @@ export default function Saved() {
                 return <label key={key} className="flex items-center gap-3 rounded-lg border border-border bg-bg-primary/30 p-3 text-sm"><input type="checkbox" checked={selected} onChange={() => setPreviewKeys((current) => { const next = new Set(current); if (selected) next.delete(key); else next.add(key); return next; })} /><span className="min-w-0 flex-1"><span className="block truncate text-text-primary">{label}</span><span className="text-xs text-text-secondary">{row.saved.fileName ?? t('saved.parentBookmark')}</span></span><span className={`text-xs ${unresolved ? 'text-state-warning' : 'text-state-success'}`}>{unresolved ? t('saved.profileUnresolved') : t('saved.profileReady')}</span></label>;
               })}
             </div>
-            <div className="flex items-center justify-between border-t border-border p-4"><span className="text-sm text-text-secondary">{t('saved.profileSelected', { count: previewKeys.size })}</span><Button onClick={() => setPreviewOpen(false)}>{t('saved.profileDone')}</Button></div>
-          </div>
-        </div>
+          </ModalBody>
+          <ModalFooter>
+            <span className="mr-auto text-sm text-text-secondary">{t('saved.profileSelected', { count: previewKeys.size })}</span>
+            <Button onClick={() => {
+              store({ ...shortlists, active: [...previewKeys] });
+              setPreviewOpen(false);
+            }}>{t('saved.profileDone')}</Button>
+          </ModalFooter>
+        </Modal>
       )}
     </div>
   );

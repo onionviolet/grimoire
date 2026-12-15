@@ -69,6 +69,7 @@ import { RemovedNotice } from './installed/RemovedTag';
 type ModDetailsNavigationDirection = 'previous' | 'next';
 
 interface ModDetailsModalProps {
+  savedFileId?: number;
   onBack?: () => void;
   requirementsLayer?: boolean;
   mod: GameBananaModDetails;
@@ -161,6 +162,7 @@ interface ModDetailsModalProps {
 
 
 function ModDetailsModal({
+  savedFileId,
   onBack,
   requirementsLayer = false,
   mod,
@@ -311,6 +313,7 @@ function ModDetailsModal({
   // entry inside is its own collapsed dropdown.
   const [changelogOpen, setChangelogOpen] = useState(false);
   const [openUpdates, setOpenUpdates] = useState<Set<number>>(new Set());
+  const savedRow = useRef<HTMLDivElement>(null);
   const [archivedFilesOpen, setArchivedFilesOpen] = useState(false);
   // Lightbox state - when true, the selected image renders full-screen at
   // its native GB resolution so the user can inspect detail the inline
@@ -344,8 +347,8 @@ function ModDetailsModal({
     (f) => f.isArchived && installedFileIds.has(f.id),
   );
   useEffect(() => {
-    setArchivedFilesOpen(installedFileIsArchived);
-  }, [mod.id, installedFileIsArchived]);
+    setArchivedFilesOpen(installedFileIsArchived || !!mod.files?.some(file => file.id === savedFileId && file.isArchived));
+  }, [mod.id, mod.files, savedFileId, installedFileIsArchived]);
 
   useEffect(() => {
     // Offline fallback mods were built from the local cache; comments and
@@ -560,6 +563,15 @@ function ModDetailsModal({
   const files = mod.files ?? [];
   const currentFiles = files.filter((file) => !file.isArchived);
   const archivedFiles = files.filter((file) => file.isArchived);
+  const savedFile = files.find(file => file.id === savedFileId);
+  useEffect(() => {
+    if (!savedFileId || !savedRow.current) return;
+    const frame = requestAnimationFrame(() => {
+      savedRow.current?.focus({ preventScroll: true });
+      savedRow.current?.scrollIntoView({ block: 'center' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [savedFileId, savedFile?.isArchived, archivedFilesOpen]);
   const totalDownloads = files.reduce((sum, f) => sum + f.downloadCount, 0);
   const outdated = dateModified ? isModOutdated(dateModified) : false;
   const submitterProfileUrl = mod.submitter?.profileUrl
@@ -718,7 +730,10 @@ function ModDetailsModal({
     return (
       <div
         key={file.id}
+        ref={file.id === savedFileId ? savedRow : undefined}
+        tabIndex={file.id === savedFileId ? -1 : undefined}
         className={`flex flex-wrap items-center gap-3 p-3 rounded-lg border transition-colors sm:flex-nowrap ${
+          file.id === savedFileId ? 'border-accent bg-bg-secondary' :
           isUpdate
             ? 'border-state-update/40 bg-state-update/5'
             : isActive
@@ -1669,6 +1684,7 @@ function ModDetailsModal({
                     ))}
                 </div>
               )}
+              {savedFileId && !savedFile && <p role="status" className="text-sm text-state-warning">{t('player.missingFile')}</p>}
               {filesSection}
               <RequirementsPanel source={{ id: mod.id, section, name: mod.name, requirements: mod.requirements ?? { status: 'unavailable', checkedAt: 0 } }} />
 
