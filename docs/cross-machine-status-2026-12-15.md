@@ -1,6 +1,10 @@
 # Windows launch safety and Mac reconciliation, December 15, 2026
 
-## Current setup at 11:40 CST
+## Installed Windows update at 14:40 CST
+
+The [player experience verification](windows-player-verification-2026-12-15.md) covers installed Grimoire `8d6d474c`. The current Global package hash begins `54C3A800EBCA`. The earlier pack hash and installer below describe the morning run. All 83 ordinary packages remain dormant. The latest pass used copied packages and did not repeat the live game launch or establish the cause of the shutdown crash.
+
+## Earlier setup at 11:40 CST
 
 The earlier pak11 assessment below predates the QOL-only mount. **Leave Fix Configuration alone to keep ordinary addons off.** The live Global slot is `citadel/grimoire/pak05_dir.vpk` (QOL Lock q15e, SHA-256 `18D6CC3F38A7B52BDE57219D35F5171667D0F55AFA80D6900ACECA521F946F4C`). Neither retired panel appears in that HUD. The obsolete August copy in addons/pak11 remains dormant, along with 82 other packages. No advisory was dismissed.
 
