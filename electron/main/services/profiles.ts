@@ -270,7 +270,8 @@ export async function createProfile(deadlockPath: string, name: string, crosshai
         // they're owned by the Locker, hidden, and auto-pinned, so they don't belong
         // in a profile's mod list (and have no gameBananaId to re-resolve anyway).
         const enabledMods = dedupeEnabledForProfile(
-            mods.filter(mod => mod.enabled && !isLockerManaged(mod.metaKey))
+            mods.filter(mod => mod.enabled && mod.mountOrder !== -1 && !isLockerManaged(mod.metaKey))
+                .sort((a, b) => (a.mountOrder ?? 0) - (b.mountOrder ?? 0))
         );
 
         await ensureProfileContentHashes(enabledMods);
@@ -388,7 +389,8 @@ export async function updateProfile(deadlockPath: string, profileId: string, cro
         // they're owned by the Locker, hidden, and auto-pinned, so they don't belong
         // in a profile's mod list (and have no gameBananaId to re-resolve anyway).
         const enabledMods = dedupeEnabledForProfile(
-            mods.filter(mod => mod.enabled && !isLockerManaged(mod.metaKey))
+            mods.filter(mod => mod.enabled && mod.mountOrder !== -1 && !isLockerManaged(mod.metaKey))
+                .sort((a, b) => (a.mountOrder ?? 0) - (b.mountOrder ?? 0))
         );
 
         await ensureProfileContentHashes(enabledMods);
@@ -588,7 +590,7 @@ export async function applyProfile(deadlockPath: string, profileId: string, revi
         );
 
         assertCanMoveLoadedGameMods(currentMods.filter((mod) => {
-            if (!mod.enabled || isLockerManaged(mod.metaKey)) return false;
+            if (!mod.enabled || mod.mountOrder === -1 || isLockerManaged(mod.metaKey)) return false;
             const profileMod = profileModByCurrentId.get(mod.id);
             return !profileMod || !profileMod.enabled || profileMod.priority !== mod.priority;
         }));
@@ -622,7 +624,7 @@ export async function applyProfile(deadlockPath: string, profileId: string, revi
                 // most 99 enabled mods). The two passes act on disjoint sets of currentMods
                 // (was-enabled vs was-disabled), so the snapshot ids stay valid across both.
                 for (const mod of currentMods) {
-                    if (!mod.enabled) continue;
+                    if (!mod.enabled || mod.mountOrder === -1) continue;
                     // Locker-managed VPKs (hero cards + ability sounds) aren't part of any
                     // profile: they're hidden, auto-pinned, and owned by the Locker. Never
                     // disable them on a profile switch, or applied cosmetics would silently
@@ -687,7 +689,7 @@ export async function applyProfile(deadlockPath: string, profileId: string, revi
                         reorderSkippedUnmatched++;
                         continue;
                     }
-                    if (!resolution.mod.enabled) {
+                    if (!resolution.mod.enabled || resolution.mod.mountOrder === -1) {
                         reorderSkippedDisabled++;
                         continue;
                     }
@@ -709,7 +711,7 @@ export async function applyProfile(deadlockPath: string, profileId: string, revi
                 // Re-assert the Locker-managed VPKs at the front: the profile reorder only
                 // sequences the profile's own mods (managed VPKs are excluded), so pin them
                 // back to pak01.. so applied cards/sounds keep winning every collision.
-                const finalMods = (await scanMods(deadlockPath)).filter(mod => mod.enabled).sort((a, b) => a.priority - b.priority);
+                const finalMods = (await scanMods(deadlockPath)).filter(mod => mod.enabled && mod.mountOrder !== -1).sort((a, b) => a.priority - b.priority);
                 const lockerRank = (mod: typeof finalMods[number]): number => {
                     const meta = getModMetadata(mod.metaKey);
                     return meta?.lockerCosmetics ? 0 : meta?.lockerSounds ? 1 : 2;

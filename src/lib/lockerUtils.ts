@@ -438,6 +438,7 @@ export function getLockerSkinKey(mod: Mod): string {
  * math stays consistent across both surfaces.
  */
 export function modLoadOrder(mod: Mod): number {
+  if (mod.mountOrder !== undefined) return (mod.mountOrder < 0 ? 1000 : mod.mountOrder) * 100 + mod.priority;
   // The priority root (citadel/grimoire) is the FIRST Game line in the
   // canonical SearchPaths block, so it outranks every addons folder. Ranking it
   // -1 is what makes a Global mod sort ahead of pak01 in the base folder. Keep

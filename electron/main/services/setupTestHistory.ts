@@ -33,7 +33,7 @@ async function snapshot(gamePath: string): Promise<SetupTestSnapshot> {
   const installationKey = digest(resolve(gamePath));
   const baseFingerprint = (await stableHash(join(getCitadelPath(gamePath), 'pak01_dir.vpk')))!;
   const mods = [];
-  for (const mod of (await scanMods(gamePath)).filter(mod => mod.enabled).sort((a, b) => a.priority - b.priority || a.id.localeCompare(b.id))) {
+  for (const mod of (await scanMods(gamePath)).filter(mod => mod.enabled && mod.mountOrder !== -1).sort((a, b) => (a.mountOrder ?? 0) - (b.mountOrder ?? 0) || a.priority - b.priority || a.id.localeCompare(b.id))) {
     const chunks = findChunkSiblingNames(mod.fileName, await fs.readdir(dirname(mod.path))).sort();
     const hashes = [];
     for (const path of [mod.path, ...chunks.map(name => join(dirname(mod.path), name))]) hashes.push(await stableHash(path));

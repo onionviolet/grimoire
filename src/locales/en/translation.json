@@ -4398,6 +4398,7 @@
         "missing": "Not installed",
         "replaced": "Saved slot now belongs to another mod",
         "ambiguous": "More than one possible match",
+        "dormant": "Outside the game search paths. Choose a loaded copy or review folders in Settings.",
         "mapped": "Mapped by you"
       },
       "apply": "Apply reviewed matches",
@@ -4868,7 +4869,7 @@
       "moddedStash": "Restores stashed mods first, then launches Deadlock via Steam",
       "moddedDefault": "Launch Deadlock with mods active",
       "vanillaStash": "A vanilla session is already active. Restore mods first.",
-      "vanillaDefault": "Temporarily stash mods, launch Deadlock via Steam, then auto-restore after the game starts",
+      "vanillaDefault": "Temporarily remove mods and Locker packages until Deadlock starts. Game settings and launch options stay in effect.",
       "stopTitle": "Stop the running Deadlock process",
       "switchToModded": "Switch to Launch Modded",
       "switchToVanilla": "Switch to Launch Vanilla"
@@ -6536,5 +6537,15 @@
       "movement": "Movement",
       "audio": "Audio"
     }
+  },
+  "player": {
+    "expandTitle": "Load the other mod folders?",
+    "expand": "Deadlock will also read {{folders}}. This brings {{count}} packages into play and changes the winner for {{changed}} shared files. Cancel keeps Global only.",
+    "expandAction": "Enable addon folders",
+    "incomplete": "Some packages could not be read. The comparison may be incomplete.",
+    "dormant": "{{count}} packages are outside the game search paths.",
+    "trialFolder": "{{file}} will use {{folder}} for this launch. {{masked}} of {{files}} files have an earlier provider.",
+    "globalFolder": "Global",
+    "addonFolder": "Addons"
   }
 }

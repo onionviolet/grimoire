@@ -3,7 +3,7 @@ import { join, dirname, basename, resolve } from 'path';
 import { randomBytes } from 'crypto';
 import { getAddonsPath, getDisabledPath, getAddonFolderPaths, peekModFolders, isValidDeadlockPath, getGrimoirePath, createNextOverflowFolder, overflowAddonsPath, MAX_ADDON_FOLDERS, metaKeyFor, isPriorityFolderPath, isReservedPriorityVpkPath, PRIORITY_FIRST_SLOT, getGameinfoPath } from './deadlock';
 import { fixGameinfo, getGameinfoStatus } from './system';
-import { findSearchPathsBlock } from './gameinfoSearchPaths';
+import { findSearchPathsBlock, managedMounts } from './gameinfoSearchPaths';
 import { getMetadataPath, getModMetadata, setModMetadata, removeModMetadata, migrateModMetadata, applyModMetadataBatch, ensureModUids, pruneOrphanMetadata, type ModMetadata } from './metadata';
 import { compareFileContents } from './fileMatch';
 import { resolveVpkIdentity, readEmbeddedAddonInfo, carryForwardOriginalIdentity } from './vpkIdentity';
@@ -28,7 +28,7 @@ import type { DeleteModEntry, DeleteModsProgress, DeleteModsResult, ModSwapPlace
 import { journalModRename, writeJournaledModConfig } from './recoveryJournal';
 async function fixGameinfoForModMutation(path: string) {
     let planned: { path: string; next: string; before: string } | undefined;
-    const status = fixGameinfo(path, (path, next, before) => { planned = { path, next, before }; });
+    const status = fixGameinfo(path, (path, next, before) => { planned = { path, next, before }; }, true);
     if (planned) await writeJournaledModConfig(planned.path, planned.next, planned.before);
     return status;
 }
@@ -802,6 +802,9 @@ export interface Mod {
      *  pakNN_dir.vpk can't collide across folders. This IS location-derived and
      *  changes on every move; `id` is the thing that doesn't. */
     metaKey: string;
+    /** Game search order. -1 means dormant, absent means disabled or unknown. */
+    mountOrder?: number;
+    activationDormant?: boolean;
     enabled: boolean;
     priority: number;
     size: number;
@@ -1106,6 +1109,17 @@ async function scanFolder(folder: string, enabled: boolean, diagnostics = false)
 
 /** Diagnostics must never reconcile collisions, clean temporary files or heal metadata.
  * Includes reserved VPKs so their resources can suppress misleading attribution. */
+async function withMounts(deadlockPath: string, mods: Mod[]): Promise<Mod[]> {
+    const roots = managedMounts(await fs.readFile(join(deadlockPath, 'game/citadel/gameinfo.gi'), 'utf8').catch(() => null));
+    if (roots.length) {
+        for (const mod of mods) {
+            if (mod.enabled) mod.mountOrder = roots.indexOf(`citadel/${basename(dirname(mod.path)).toLowerCase()}`);
+            else if (!roots.includes(getModMetadata(mod.metaKey)?.priorityMod ? 'citadel/grimoire' : 'citadel/addons')) mod.activationDormant = true;
+        }
+    }
+    return mods;
+}
+
 export async function scanModsReadOnly(deadlockPath: string): Promise<Mod[]> {
     const root = join(deadlockPath, 'game/citadel');
     const folders = ['grimoire', 'addons', ...(await fs.readdir(root)).filter(name => /^addons[1-9]$/.test(name)).sort()];
@@ -1114,7 +1128,7 @@ export async function scanModsReadOnly(deadlockPath: string): Promise<Mod[]> {
         scanFolder(join(root, 'addons/.disabled'), false, true),
     ]);
     // Read-only: never mint a uid. An unseen file falls back to its metaKey.
-    return scanned.flat().map((m): Mod => ({ ...m, id: getModMetadata(m.metaKey)?.modUid ?? m.metaKey })).sort((a, b) => addonFolderIndex(a.path) * 100 + a.priority - (addonFolderIndex(b.path) * 100 + b.priority));
+    return withMounts(deadlockPath, scanned.flat().map((m): Mod => ({ ...m, id: getModMetadata(m.metaKey)?.modUid ?? m.metaKey })).sort((a, b) => addonFolderIndex(a.path) * 100 + a.priority - (addonFolderIndex(b.path) * 100 + b.priority)));
 }
 
 /**
@@ -1169,7 +1183,7 @@ export async function scanMods(deadlockPath: string): Promise<Mod[]> {
         }
     }
     const uids = ensureModUids(found.map((m) => ({ metaKey: m.metaKey, seed: seeds.get(m.metaKey) })));
-    const mods: Mod[] = found.map((m) => ({ ...m, id: uids.get(m.metaKey)! }));
+    const mods = await withMounts(deadlockPath, found.map((m) => ({ ...m, id: uids.get(m.metaKey)! })));
 
     // Sort by global load order: folder first (base, then addons1, addons2, ...),
     // then pakNN within a folder, so the list reflects real load priority.
@@ -1791,13 +1805,14 @@ function ensurePriorityMountConfigured(deadlockPath: string): void {
     // mount. Like upstream, repair only a gameinfo.gi that has a SearchPaths
     // block (a file we cannot parse is left for Fix Configuration and the
     // launch preflight to report).
-    if (getGameinfoStatus(deadlockPath).configured) return;
+    const current = getGameinfoStatus(deadlockPath);
+    if (current.configured || current.reason === 'global-only') return;
     try {
         if (!findSearchPathsBlock(readFileSync(getGameinfoPath(deadlockPath), 'utf-8'))) return;
     } catch {
         return;
     }
-    const status = fixGameinfo(deadlockPath);
+    const status = fixGameinfo(deadlockPath, undefined, true);
     if (!status.configured) {
         throw new Error(`Couldn't add the priority mod folder to gameinfo.gi${status.message ? `: ${status.message}` : ''}. Open Settings and use Fix Configuration, then try again.`);
     }
@@ -2166,8 +2181,8 @@ export function runExclusiveModMutation<T>(fn: () => Promise<T>, opts?: ModMutat
 }
 
 /** Unlocked enable, for use only inside a runExclusiveModMutation batch. */
-export function enableModUnlocked(deadlockPath: string, modId: string): Promise<Mod> {
-    return enableModImpl(deadlockPath, modId);
+export function enableModUnlocked(deadlockPath: string, modId: string, trialGlobal = false): Promise<Mod> {
+    return enableModImpl(deadlockPath, modId, trialGlobal);
 }
 
 /** Unlocked disable, for use only inside a runExclusiveModMutation batch. */
@@ -2275,7 +2290,7 @@ export function setModsEnabledBatch(
     }, { healPath: deadlockPath });
 }
 
-async function enableModImpl(deadlockPath: string, modId: string): Promise<Mod> {
+async function enableModImpl(deadlockPath: string, modId: string, trialGlobal = false): Promise<Mod> {
     if (hasPendingMetadataRecovery(deadlockPath)) {
         throw new Error(PENDING_METADATA_RECOVERY_MESSAGE);
     }
@@ -2316,7 +2331,9 @@ async function enableModImpl(deadlockPath: string, modId: string): Promise<Mod> 
     // normal slot rather than refusing the enable outright: losing the Global
     // status is recoverable and visible, a failed enable is neither.
     let allocated: AllocatedSlot | null = null;
-    if (meta?.priorityMod) {
+    if (trialGlobal) {
+        allocated = await allocatePrioritySlot(deadlockPath);
+    } else if (meta?.priorityMod) {
         try {
             allocated = await allocatePrioritySlot(deadlockPath);
         } catch {

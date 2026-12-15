@@ -86,7 +86,7 @@ vi.mock('child_process', async () => {
 });
 
 import { shell } from 'electron';
-import { healLockerVpks } from './lockerVpk';
+import { ensureGrimoireConfigured, healLockerVpks } from './lockerVpk';
 import { setModMetadata } from './metadata';
 import { dismissCrashAdvisory, getCrashAdvisories } from './crashAdvisories';
 import { launchModded, launchVanilla, readStash, recoverFromStashOnStartup, restoreFromStash } from './launch';
@@ -1388,4 +1388,63 @@ describe('route wiring', () => {
         expect(configured.indexOf('assertNoConfirmedBreak')).toBeGreaterThan(-1);
         expect(configured.indexOf('assertNoConfirmedBreak')).toBeLessThan(configured.indexOf('markTrialRequested?.()'));
     });
+});
+
+function globalOnly() {
+ const game = newGame(); h.game=game.root; stockBefore(game);
+ expect(fixGameinfo(game.root).configured).toBe(true);
+ writeFileSync(game.gameinfo,readFileSync(game.gameinfo,'utf8').replace(/^.*citadel\/addons.*$/gmi,''));
+ writeFileSync(join(game.grimoire,'pak05_dir.vpk'),vpkBytes({[ICON]:'global'},PAD+1));
+ expect(getGameinfoStatus(game.root).reason).toBe('global-only');
+ return game;
+}
+it('checks the trial destination at the simulated Steam start',async()=>{
+ const game=globalOnly();
+ const parked=join(game.disabled,'pak08_dir.vpk');
+ writeFileSync(parked,vpkBytes({[HUD]:'trial'},PAD+13));
+ const target=(await scanMods(game.root)).find(m=>!m.enabled)!;
+ const original=fileState(game);
+ await launchModTrial(game.root,target.id,[],mark=>launchModded({deadlockPath:game.root,beforeLaunch:async()=>{
+  await assertNoConfirmedBreak(game.root);
+  expect(existsSync(join(game.grimoire,'pak06_dir.vpk'))).toBe(true);
+  expect(getGameinfoStatus(game.root).reason).toBe('global-only');
+  await mark();
+ }}),()=>undefined);
+ expect(h.starts).toBe(1);
+ await runExclusiveModMutation(()=>recoverInterruptedUnlocked(game.root),{exemptFromModTrial:true});
+ expect(fileState(game)).toEqual(original);
+});
+it('checks whether Locker setup reactivates an unrelated folder',async()=>{
+ const game=globalOnly();
+ writeMod(game,'pak11_dir.vpk',{[HUD]:include('panorama/styles/gone.vcss')},PAD+12);
+ expect((await getLaunchPreflight(game.root)).brokenDependencies).toHaveLength(0);
+ ensureGrimoireConfigured(game.root);
+ expect(getGameinfoStatus(game.root).reason).toBe('global-only');
+ const broken=(await getLaunchPreflight(game.root)).brokenDependencies;
+ expect(broken.map(m=>m.modId)).toEqual([]);
+ expect(h.starts).toBe(0);
+});
+it('compares what remains during Vanilla with the original files',async()=>{
+ const game=globalOnly();
+ const managed=join(game.grimoire,'pak01_dir.vpk');
+ writeFileSync(managed,vpkBytes({[ICON]:'managed'}, PAD+9));
+ const original=fileState(game);
+ await launchVanilla({deadlockPath:game.root,beforeLaunch:async()=>{
+  expect(existsSync(managed)).toBe(false);
+  expect(existsSync(join(game.grimoire,'pak05_dir.vpk'))).toBe(false);
+ }});
+ expect(h.starts).toBe(1);
+ await recoverFromStashOnStartup(game.root);
+ expect(fileState(game)).toEqual(original);
+});
+
+it('refuses a completely masked trial and restores the selected file', async () => {
+    const game = globalOnly();
+    writeFileSync(join(game.disabled, 'pak08_dir.vpk'), vpkBytes({ [ICON]: 'trial' }, PAD + 13));
+    const target = (await scanMods(game.root)).find(mod => !mod.enabled)!;
+    const original = fileState(game);
+    await expect(launchModTrial(game.root, target.id, [], async () => { h.starts++; }, () => undefined))
+        .rejects.toThrow(/override every file/);
+    expect(h.starts).toBe(0);
+    expect(fileState(game)).toEqual(original);
 });

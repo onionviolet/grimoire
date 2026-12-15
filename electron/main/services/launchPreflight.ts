@@ -8,7 +8,7 @@ import { dismissCrashAdvisory, getCrashAdvisories, refreshCrashAdvisories } from
 import { indexPatchChanges, reviewPatchChanges } from './compatibility';
 import { getCitadelPath, isReservedPriorityVpkPath } from './deadlock';
 import { foundryBuildDiff, foundryBuildFingerprintKey } from './foundryCatalog';
-import { gameSearchPaths } from './gameinfoSearchPaths';
+import { managedMounts } from './gameinfoSearchPaths';
 import { getModMetadata } from './metadata';
 import { scanModsReadOnly, type Mod } from './mods';
 import { doubleStyleLoads, entryReferences, panelTypeNamedIn, type PanoramaPanelUse, panoramaPanelUses, type PanoramaReference, panoramaReferences, vpkmergeProblem } from './panoramaDependencies';
@@ -134,8 +134,7 @@ interface Scan { mods: Mod[]; providers: Mod[]; disabled: Mod[]; claims: AssetCl
 async function activeScan(deadlockPath: string): Promise<Scan> {
     const all = await scanModsReadOnly(deadlockPath);
     const content = await fs.readFile(join(getCitadelPath(deadlockPath), 'gameinfo.gi'), 'utf8').catch(() => null);
-    const mounts = content && gameSearchPaths(content);
-    const roots = mounts ? mounts.filter(path => /^citadel\/(grimoire|addons[0-9]*)$/.test(path)) : [];
+    const roots = managedMounts(content);
     const rank = (mod: Mod) => roots.indexOf(`citadel/${basename(dirname(mod.path)).toLowerCase()}`);
     // Keep the conservative scan for stock, missing or unreadable configs.
     // Stable sort preserves the scanner's pak order within each mounted root.

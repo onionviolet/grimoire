@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { Check, X, FolderOpen, RefreshCw, Wrench, FileText, HardDrive, Loader2 } from 'lucide-react';
 import { useAppStore } from '../../../stores/appStore';
 import {
-  fixGameinfo,
   getGameinfoStatus,
   openGameFolder,
   openPerformanceConfigFile,
@@ -34,6 +33,7 @@ export default function GameSection() {
   const [gameinfoMissing, setGameinfoMissing] = useState(false);
   const [gameinfoCandidates, setGameinfoCandidates] = useState<string[]>([]);
   const [isFixingGameinfo, setIsFixingGameinfo] = useState(false);
+  const [impact, setImpact] = useState<import('../../../types/electron').MountImpact | null>(null);
   const [openGameinfoConfirm, setOpenGameinfoConfirm] = useState(false);
 
   const isDevMode = settings?.devMode ?? false;
@@ -146,11 +146,17 @@ export default function GameSection() {
     }
   };
 
-  const handleFixGameinfo = async () => {
+  const handleFixGameinfo = async (token?: string) => {
     setIsFixingGameinfo(true);
     setGameinfoStatus(null);
     try {
-      const result = await fixGameinfo();
+      if (!token && (await getGameinfoStatus()).reason === 'global-only') {
+        setImpact(await window.electronAPI.reviewMountRepair());
+        return;
+      }
+      setImpact(null);
+      const result = await window.electronAPI.fixGameinfo(token);
+      if (result.configured) await useAppStore.getState().loadMods({ force: true });
       setGameinfoStatus(result.message);
       setGameinfoConfigured(result.configured);
     } catch (err) {
@@ -317,7 +323,7 @@ export default function GameSection() {
                   <Tx k="settings.gameinfo.openFile" fallback="Open gameinfo.gi" />
                 </Button>
                 <Button
-                  onClick={handleFixGameinfo}
+                  onClick={() => void handleFixGameinfo()}
                   disabled={isFixingGameinfo || !activeDeadlockPath}
                   isLoading={isFixingGameinfo}
                   variant={gameinfoConfigured ? 'secondary' : 'primary'}
@@ -345,6 +351,19 @@ export default function GameSection() {
         </div>
       </Card>
 
+      <ConfirmModal
+        isOpen={!!impact}
+        onCancel={() => setImpact(null)}
+        onConfirm={() => void handleFixGameinfo(impact?.token)}
+        title={t('player.expandTitle')}
+        message={impact && <div className="space-y-2">
+          <p>{t('player.expand', { count: impact.count, folders: impact.folders.join(', ') || 'addons', changed: impact.changed })}</p>
+          {impact.examples.map(item => <p className="break-all text-xs" key={item}>{item}</p>)}
+          {impact.incomplete && <p>{t('player.incomplete')}</p>}
+        </div>}
+        confirmLabel={t('player.expandAction')}
+        variant="primary"
+      />
       <ConfirmModal
         isOpen={openGameinfoConfirm}
         onCancel={() => setOpenGameinfoConfirm(false)}

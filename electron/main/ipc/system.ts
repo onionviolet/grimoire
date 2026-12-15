@@ -166,7 +166,13 @@ ipcMain.handle('get-always-on-top', (): boolean => {
 });
 
 // fix-gameinfo
-ipcMain.handle('fix-gameinfo', async (): Promise<GameinfoStatus> => {
+ipcMain.handle('review-mount-repair', async () => {
+    const path = getActiveDeadlockPath();
+    if (!path) throw new Error('No Deadlock path configured');
+    return (await import('../services/mountReview')).reviewMountRepair(path);
+});
+
+ipcMain.handle('fix-gameinfo', async (_, token?: string): Promise<GameinfoStatus> => {
     const deadlockPath = getActiveDeadlockPath();
     if (!deadlockPath) {
         return {
@@ -177,7 +183,14 @@ ipcMain.handle('fix-gameinfo', async (): Promise<GameinfoStatus> => {
             candidates: [],
         };
     }
-    const status = fixGameinfo(deadlockPath);
+    const { runExclusiveModMutation } = await import('../services/mods');
+    const status = await runExclusiveModMutation(async () => {
+        if (token || getGameinfoStatus(deadlockPath).reason === 'global-only') {
+            const impact = await (await import('../services/mountReview')).reviewMountRepair(deadlockPath);
+            if (impact.token !== token) throw new Error('Review the current mod folders again in Settings.');
+        }
+        return fixGameinfo(deadlockPath);
+    });
     // Now that the grimoire search path is in place, migrate any Locker-managed
     // VPKs out of addons into citadel/grimoire immediately, so applied cards /
     // sounds relocate without needing an app restart.

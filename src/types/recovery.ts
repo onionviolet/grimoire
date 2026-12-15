@@ -22,7 +22,7 @@ export interface InstallationHealthReport {
   pathState: 'unset' | 'invalid' | 'ready';
   gamePath: string | null;
   gameinfo: { readable: boolean; writable: boolean; configured: boolean };
-  mods: { checked: number; enabled: number; disabled: number };
+  mods: { checked: number; enabled: number; dormant?: number; disabled: number };
   disk: { freeBytes: number; totalBytes: number } | null;
   issues: HealthIssue[];
 }

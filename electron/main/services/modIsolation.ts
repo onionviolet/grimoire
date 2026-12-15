@@ -43,7 +43,7 @@ async function liveToken(gamePath: string): Promise<string> {
     for (const path of [mod.path, ...chunks.map(name => join(dirname(mod.path), name))]) {
       await assertRecoveryPath(path); hashes.push((await fingerprintFile(path)).sha256);
     }
-    state.push({ id: mod.id, path: mod.path, enabled: mod.enabled, hashes });
+    state.push({ id: mod.id, path: mod.path, enabled: mod.enabled, mountOrder: mod.mountOrder, hashes });
   }
   const configs = [];
   for (const path of [getAutoexecPath(gamePath), getGameinfoPath(gamePath), join(dirname(getGameinfoPath(gamePath)), 'grimoire-performance.json')]) {
@@ -67,7 +67,7 @@ export function startModIsolation(gamePath: string): Promise<ModIsolationSession
   return runExclusiveModMutation(async () => {
     if (await readSession(gamePath)) throw new Error('Restore the previous isolation session first');
     if (await readRecoveryJournal(gamePath)) throw new Error('Resolve interrupted recovery first');
-    const mods = (await scanMods(gamePath)).filter(mod => mod.enabled);
+    const mods = (await scanMods(gamePath)).filter(mod => mod.enabled && mod.mountOrder !== -1);
     if (!mods.length) throw new Error('No enabled user mods to isolate');
     for (const mod of mods) {
       if (await mayHaveCustomChatWheelBindings(mod)) throw new Error(CHAT_WHEEL_UNBIND_REQUIRED);
@@ -85,7 +85,8 @@ export function applyModIsolationTrial(gamePath: string, token: string): Promise
     const session = await readSession(gamePath);
     if (!session || !['baseline-ready', 'ready'].includes(session.phase)) throw new Error('No isolation trial is ready');
     await validateReview(gamePath, session, token);
-    await applyIsolationRecoveryUnlocked(gamePath, session.recoveryPointId, session.testIds, async () => {
+    const dormant = (await scanMods(gamePath)).filter(mod => mod.enabled && mod.mountOrder === -1);
+    await applyIsolationRecoveryUnlocked(gamePath, session.recoveryPointId, [...session.testIds, ...dormant.map(mod => mod.id)], async () => {
       if (token !== await liveToken(gamePath)) throw new Error('Isolation review changed before mutation');
     }, async journal => {
       session.phase = session.phase === 'baseline-ready' ? 'baseline-testing' : 'testing';

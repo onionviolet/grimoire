@@ -240,7 +240,7 @@ export async function detectConflicts(deadlockPath: string): Promise<ModConflict
     // source. Exclude them.
     const enabledMods = mods.filter(m => {
         const meta = getModMetadata(m.metaKey);
-        return m.enabled && !meta?.lockerCosmetics && !meta?.lockerSounds;
+        return m.enabled && m.mountOrder !== -1 && !meta?.lockerCosmetics && !meta?.lockerSounds;
     });
     const conflicts: ModConflict[] = [];
 

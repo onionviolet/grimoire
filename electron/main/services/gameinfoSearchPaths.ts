@@ -163,7 +163,7 @@ export function hasLanguageSearchPaths(body: string): boolean {
 // citadel/addons (DMM profile folders) are dropped: their VPKs would load
 // behind Grimoire's back. A body that doesn't parse is rebuilt from stock.
 export function buildSearchPathsBlock(
-    overflow: string[], includeDeadworks: boolean, body = '', eol = '\n', stale: string[] = []
+    overflow: string[], includeDeadworks: boolean, body = '', eol = '\n', stale: string[] = [], globalOnly = false
 ): string {
     const paths = readPaths(body);
     const managed = (paths ?? []).filter(({ key, path }) => key === 'game' &&
@@ -180,7 +180,7 @@ export function buildSearchPathsBlock(
             ? preserved.slice(0, lineStart) + preserved.slice(lineEnd)
             : preserved.slice(0, start) + preserved.slice(end);
     }
-    const gamePaths = ['citadel/grimoire', 'citadel/addons', ...overflow.map((name) => `citadel/${name}`)];
+    const gamePaths = globalOnly ? ['citadel/grimoire'] : ['citadel/grimoire', 'citadel/addons', ...overflow.map((name) => `citadel/${name}`)];
     if (includeDeadworks) gamePaths.push(DEADWORKS_SEARCH_PATH);
     const missing = [...STOCK_PATHS, ...MOD_PATHS].filter(([key, path]) => !hasActivePath(body, path, key));
     // Language and low-violence mounts must precede base game content.
@@ -191,4 +191,14 @@ export function buildSearchPathsBlock(
     const lines = [...gamePaths.map((path) => line(['Game', path])), ...optional.map(line),
         ...(kept ? [kept] : []), ...base.map(line)];
     return `SearchPaths${eol}\t\t{${eol}${lines.join(eol)}${eol}\t\t}`;
+}
+
+/** Unknown and stock-only files keep the conservative launch checks. */
+export function managedMounts(content: string | null): string[] {
+    return (content ? gameSearchPaths(content) ?? [] : []).filter(path => /^citadel\/(grimoire|addons[0-9]*)$/.test(path));
+}
+
+export function globalOnlyMounts(content: string, body: string): boolean {
+    return hasActivePath(body, 'citadel/grimoire') && hasActivePath(body, 'citadel') && hasActivePath(body, 'core')
+        && !!gameSearchPaths(content)?.every(path => !/^citadel\/addons[0-9]*(?:\/|$)/.test(path));
 }

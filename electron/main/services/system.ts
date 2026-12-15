@@ -5,7 +5,7 @@ import { ensureReplayFolderLink } from './replayFolder';
 import {
     buildSearchPathsBlock,
     findSearchPathsBlock,
-    gameSearchPaths,
+    globalOnlyMounts,
     hasActivePath,
     hasLanguageSearchPaths,
     hasModSearchPaths,
@@ -139,10 +139,8 @@ export function getGameinfoStatus(deadlockPath: string): GameinfoStatus {
             };
         }
 
-        if (block && hasActivePath(block.body, 'citadel/grimoire') &&
-            hasActivePath(block.body, 'citadel') && hasActivePath(block.body, 'core') &&
-            hasModSearchPaths(block.body) && hasLanguageSearchPaths(block.body) &&
-            gameSearchPaths(content)?.every(path => !/^citadel\/addons[0-9]*(?:\/|$)/.test(path))) {
+        if (block && globalOnlyMounts(content, block.body) &&
+            hasModSearchPaths(block.body) && hasLanguageSearchPaths(block.body)) {
             return {
                 configured: false,
                 missing: false,
@@ -187,7 +185,7 @@ export function getGameinfoStatus(deadlockPath: string): GameinfoStatus {
 /**
  * Restore required mounts while preserving existing Valve and custom search paths.
  */
-export function fixGameinfo(deadlockPath: string, write: (path: string, next: string, before: string) => void = (path, next) => writeFileSync(path, next, 'utf-8')): GameinfoStatus {
+export function fixGameinfo(deadlockPath: string, write: (path: string, next: string, before: string) => void = (path, next) => writeFileSync(path, next, 'utf-8'), preserveGlobalOnly = false): GameinfoStatus {
     const gameinfoPath = getGameinfoPath(deadlockPath);
 
     if (!existsSync(gameinfoPath)) {
@@ -220,7 +218,7 @@ export function fixGameinfo(deadlockPath: string, write: (path: string, next: st
         const overflow = getOverflowFolderNames(deadlockPath);
         const includeDeadworks = hasDeadworksContentRoot(deadlockPath);
         const stale = block ? staleDeadworksPaths(block.body, (path) => existsSync(join(deadlockPath, 'game', path))) : [];
-        const canonical = buildSearchPathsBlock(overflow, includeDeadworks, block?.body, content.includes('\r\n') ? '\r\n' : '\n', stale);
+        const canonical = buildSearchPathsBlock(overflow, includeDeadworks, block?.body, content.includes('\r\n') ? '\r\n' : '\n', stale, preserveGlobalOnly && !!block && globalOnlyMounts(content, block.body));
 
         // Already correct: a real SearchPaths block with the required base paths,
         // every existing overflow folder's Game line, AND the deadworks path when
@@ -312,7 +310,7 @@ export function fixGameinfo(deadlockPath: string, write: (path: string, next: st
 export function ensureDeadworksSearchPath(deadlockPath: string): GameinfoStatus {
     const status = getGameinfoStatus(deadlockPath);
     if (status.configured) return status;
-    return fixGameinfo(deadlockPath);
+    return fixGameinfo(deadlockPath, undefined, true);
 }
 
 /**

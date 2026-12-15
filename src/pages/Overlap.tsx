@@ -209,7 +209,7 @@ export default function Overlap() {
       setModsMap(map);
       setOrderedEnabledIds(
         modsResult
-          .filter((m) => m.enabled)
+          .filter((m) => m.enabled && m.mountOrder !== -1)
           .sort((a, b) => modLoadOrder(a) - modLoadOrder(b))
           .map((m) => m.id),
       );
@@ -278,7 +278,7 @@ export default function Overlap() {
       // Global moves, nor apply stale pakNN slot ids.
       await loadMods({ silent: true, force: true });
       const enabled = useAppStore.getState().mods
-        .filter((m) => m.enabled)
+        .filter((m) => m.enabled && m.mountOrder !== -1)
         .sort((a, b) => modLoadOrder(a) - modLoadOrder(b));
       const isGlobal = (m: Mod) => !!m.priorityMod || m.metaKey.startsWith('grimoire/');
       const liveWinner = enabled.find((m) => m.id === winner.id && getModConflictIdentity(m) === winner.identity)

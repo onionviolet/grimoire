@@ -83,7 +83,7 @@ export default function WelcomeModal({ onComplete }: WelcomeModalProps) {
                 // Check gameinfo
                 const gameinfoResult = await getGameinfoStatus();
                 setGameinfoStatus(gameinfoResult.message);
-                setGameinfoConfigured(gameinfoResult.configured);
+                setGameinfoConfigured(gameinfoResult.configured || gameinfoResult.reason === 'global-only');
 
                 // Check autoexec
                 const autoexecResult = await window.electronAPI.getAutoexecStatus(localPath);

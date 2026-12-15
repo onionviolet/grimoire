@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { installedVariantGroupKey } from '../../../src/lib/localVariantEligibility';
 import { isChatWheelAddon } from '../../../src/lib/chatWheelAddon';
-import { scanMods, disableModUnlocked, enableModUnlocked, runExclusiveModMutation } from './mods';
+import { scanModsReadOnly, scanMods, disableModUnlocked, enableModUnlocked, runExclusiveModMutation } from './mods';
 import { isLaunchInFlight, probeDeadlockRunning, readStash } from './launch';
 import { journalRecoveryMetadata, createRecoveryJournal, markModTrialLaunchRequested, readRecoveryJournal, withRecoveryMutationJournal } from './recoveryJournal';
 import { recoverInterruptedUnlocked } from './profileRecovery';
@@ -12,6 +12,8 @@ import { hasPendingGameLaunch } from './gameSessionMods';
 import { shouldIgnoreFile } from './conflicts';
 import { parseVpkDirectoriesAsync } from './vpk';
 import { getModMetadata } from './metadata';
+import { getGameinfoStatus } from './system';
+import { PRIORITY_FIRST_SLOT } from './deadlock';
 
 const LAUNCH_TIMEOUT = 60_000;
 const POLL_DELAY = 2_000;
@@ -42,17 +44,25 @@ export async function reviewModTrial(gamePath: string, modId: string, replacedId
     const mods = await scanMods(gamePath);
     const target = mods.find(mod => mod.id === modId && !mod.enabled);
     if (!target) throw new Error('The selected trial mod is no longer available.');
-    const others = mods.filter(mod => {
-        if (!mod.enabled || replacedIds.includes(mod.id)) return false;
-        const meta = getModMetadata(mod.metaKey);
-        return !meta?.lockerCosmetics && !meta?.lockerSounds;
-    });
+    const global = getGameinfoStatus(gamePath).reason === 'global-only' || !!getModMetadata(target.metaKey)?.priorityMod;
+    const others = (await scanModsReadOnly(gamePath)).filter(mod =>
+        mod.enabled && mod.mountOrder !== -1 && !replacedIds.includes(mod.id));
     const parsed = await parseVpkDirectoriesAsync([target.path, ...others.map(mod => mod.path)]);
     const files = parsed.get(target.path);
     if (!files) return null;
     const targetFiles = new Set(files.filter(file => !shouldIgnoreFile(file)));
     const names = others.filter(mod => parsed.get(mod.path)?.some(file => targetFiles.has(file))).map(mod => mod.name);
-    return { names: names.slice(0, 5), total: names.length, incomplete: others.some(mod => !parsed.get(mod.path)) };
+    const same = others.filter(mod => mod.metaKey.startsWith('grimoire/') === global);
+    const used = new Set(same.map(mod => mod.priority));
+    const preferred = getModMetadata(target.metaKey)?.lastPriority ?? target.priority;
+    let slot = global ? PRIORITY_FIRST_SLOT : preferred > 0 && !used.has(preferred) ? preferred : 1;
+    while (used.has(slot)) slot++;
+    const masked = new Set<string>();
+    for (const mod of others) {
+        const earlier = same.includes(mod) ? mod.priority < slot : !global;
+        if (earlier) for (const file of parsed.get(mod.path) ?? []) if (targetFiles.has(file)) masked.add(file);
+    }
+    return { global, files: targetFiles.size, masked: masked.size, names: names.slice(0, 5), total: names.length, incomplete: others.some(mod => !parsed.get(mod.path)) };
 }
 
 async function restoreTrial(gamePath: string): Promise<void> {
@@ -122,7 +132,7 @@ export async function launchModTrial(
             const target = mods.find(mod => mod.id === modId && !mod.enabled);
             if (!target || target.merged || isChatWheelAddon(target)) throw new Error('This mod cannot be tried for one launch.');
             const group = installedVariantGroupKey(target);
-            const outgoing = group ? mods.filter(mod => mod.enabled && installedVariantGroupKey(mod) === group) : [];
+            const outgoing = group ? mods.filter(mod => mod.enabled && mod.mountOrder !== -1 && installedVariantGroupKey(mod) === group) : [];
             if (outgoing.some(isChatWheelAddon)) throw new Error('An active chat wheel cannot be swapped in a trial.');
             if (replaceIds.length !== outgoing.length || outgoing.some(mod => !replaceIds.includes(mod.id))) {
                 throw new Error('The selected variants changed. Review the trial again.');
@@ -135,7 +145,22 @@ export async function launchModTrial(
             await journalRecoveryMetadata(journal, [target.metaKey, ...outgoing.map(mod => mod.metaKey)]);
             await withRecoveryMutationJournal(journal, async () => {
                 for (const mod of outgoing) await disableModUnlocked(gamePath, mod.id);
-                await enableModUnlocked(gamePath, target.id);
+                const global = getGameinfoStatus(gamePath).reason === 'global-only';
+                const staged = await enableModUnlocked(gamePath, target.id, global);
+                const live = (await scanModsReadOnly(gamePath))
+                    .filter(mod => mod.enabled && mod.mountOrder !== -1)
+                    .sort((a, b) => (a.mountOrder ?? 0) - (b.mountOrder ?? 0));
+                const index = live.findIndex(mod => mod.path === staged.path);
+                if (index < 0) throw new Error('The trial folder is outside the game search paths.');
+                if (live[index].mountOrder !== undefined) {
+                    const parsed = await parseVpkDirectoriesAsync(live.slice(0, index + 1).map(mod => mod.path));
+                    const masked = new Set(live.slice(0, index).flatMap(mod => parsed.get(mod.path) ?? []));
+                    const files = parsed.get(staged.path);
+                    if (!files) throw new Error('The trial package could not be read.');
+                    if (!files.some(file => !shouldIgnoreFile(file) && !masked.has(file))) {
+                        throw new Error('Earlier packages override every file in this trial. Check Overlap first.');
+                    }
+                }
             });
             return journal;
         });

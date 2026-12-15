@@ -329,7 +329,7 @@ export async function stopDeadlockGame(): Promise<StopDeadlockResult> {
  * The caller (or next app startup) can then invoke restoreFromStash to
  * reassemble whatever state made it to disk.
  */
-export async function stashEnabledMods(deadlockPath: string): Promise<VanillaStash> {
+export async function stashEnabledMods(deadlockPath: string, includeLocker = false): Promise<VanillaStash> {
     const disabledPath = getDisabledPath(deadlockPath);
 
     // Enumerate every enabled-mod root and record each user VPK with its origin
@@ -341,17 +341,21 @@ export async function stashEnabledMods(deadlockPath: string): Promise<VanillaSta
         let entries: string[];
         try {
             entries = await fs.readdir(folder);
-        } catch {
+        } catch (error) {
+            if (includeLocker && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
             continue;
         }
         // Stash only VPK files (addon folders may contain other junk).
         for (const fileName of entries) {
             if (!fileName.toLowerCase().endsWith('.vpk')) continue;
             if (
-                name.toLowerCase() === PRIORITY_FOLDER_NAME &&
+                !includeLocker && name.toLowerCase() === PRIORITY_FOLDER_NAME &&
                 isReservedPriorityVpkArtifact(fileName)
             ) {
                 continue;
+            }
+            if (includeLocker && existsSync(stashSlotPath(disabledPath, name, fileName))) {
+                throw new Error(`Cannot start Vanilla while the restore slot for ${name}/${fileName} is occupied.`);
             }
             mods.push({ fileName, folder: name });
         }
@@ -694,7 +698,7 @@ export async function launchVanilla({
             async () => {
                 await beforeStash?.();
                 beginVanillaWindow();
-                return stashEnabledMods(deadlockPath);
+                return stashEnabledMods(deadlockPath, true);
             },
             { exemptFromVanillaWindow: true }
         );
@@ -714,7 +718,12 @@ export async function launchVanilla({
     }
 
     try {
-        // Vanilla leaves reserved Locker artifacts mounted. Inspect those too.
+        // A partial stash cannot give the player a clean comparison.
+        for (const folder of getModScanRootPaths(deadlockPath)) {
+            if (existsSync(folder) && (await fs.readdir(folder)).some(name => /\.vpk$/i.test(name))) {
+                throw new Error('A package is still present. Check the mod folders and retry Vanilla.');
+            }
+        }
         await assertActiveModsSafety(deadlockPath);
         await beforeLaunch?.();
         await syncLaunchOptionsToSteam();

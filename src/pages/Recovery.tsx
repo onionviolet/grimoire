@@ -100,6 +100,7 @@ export default function Recovery() {
             {health.gamePath && <p className="font-mono text-xs break-all">{health.gamePath}</p>}
             {health.pathState === 'ready' && <>
               <p>{t('recovery.modsChecked', health.mods)}</p>
+              {!!health.mods.dormant && <p>{t('player.dormant', { count: health.mods.dormant })}</p>}
               {health.disk && <p>{t('recovery.diskFree', { free: (health.disk.freeBytes / 1024 ** 3).toFixed(1), total: (health.disk.totalBytes / 1024 ** 3).toFixed(1) })}</p>}
             </>}
           </div>

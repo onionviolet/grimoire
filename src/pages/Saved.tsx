@@ -50,7 +50,7 @@ export default function Saved() {
       const loaded = await Promise.all(
         favorites.map(async (favorite) => ({
           saved: favorite,
-          mod: await window.electronAPI.getCachedMod(favorite.modId).catch(() => null),
+          mod: await window.electronAPI.getCachedMod(favorite.modId, favorite.section).catch(() => null),
         }))
       );
       setRows(loaded);
@@ -83,7 +83,9 @@ export default function Saved() {
 
   const openInBrowse = (row: SavedRow) => {
     setBrowseUi({ section: row.saved.section, search: '', categoryId: 'all', heroCategoryId: 'all', submitter: undefined });
-    navigate('/browse');
+    const params = new URLSearchParams({ item: `${row.saved.section}:${row.saved.modId}`, from: 'saved' });
+    if (row.saved.fileId != null) params.set('file', String(row.saved.fileId));
+    navigate(`/browse?${params}`);
   };
 
   const remove = async (row: SavedRow) => {

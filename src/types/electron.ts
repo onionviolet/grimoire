@@ -145,6 +145,15 @@ export interface CleanupResult {
     removedArchives: number;
 }
 
+export interface MountImpact {
+    folders: string[];
+    count: number;
+    changed: number;
+    examples: string[];
+    incomplete: boolean;
+    token: string;
+}
+
 export interface GameinfoStatus {
     configured: boolean;
     /** Why, as a code the renderer can word for users; `message` stays the
@@ -1478,7 +1487,7 @@ export interface ElectronAPI {
     getLaunchPreflight: () => Promise<import('./launchPreflight').LaunchPreflight>;
     acknowledgeLaunchPreflight: (selection: { crashSuspectIds: string[]; patchRiskKeys: string[] }) => Promise<import('./launchPreflight').LaunchPreflight>;
     launchModTrial: (id: string, replaceIds: string[]) => Promise<void>;
-    reviewModTrial: (id: string, replaceIds: string[]) => Promise<{ names: string[]; total: number; incomplete: boolean } | null>;
+    reviewModTrial: (id: string, replaceIds: string[]) => Promise<{ names: string[]; total: number; incomplete: boolean; global: boolean; files: number; masked: number } | null>;
     onModTrialFinished: (callback: (restored: boolean) => void) => () => void;
     launchVanilla: () => Promise<void>;
     getGameRunningStatus: () => Promise<GameRunningStatus>;
@@ -1514,7 +1523,8 @@ export interface ElectronAPI {
     copyImageToClipboard: (source: string) => Promise<void>;
     cleanupAddons: () => Promise<CleanupResult>;
     getGameinfoStatus: () => Promise<GameinfoStatus>;
-    fixGameinfo: () => Promise<GameinfoStatus>;
+    reviewMountRepair: () => Promise<MountImpact>;
+    fixGameinfo: (token?: string) => Promise<GameinfoStatus>;
     getPerformanceConfigStatus: () => Promise<PerformanceConfigStatus>;
     getConfigKeyIndex: () => Promise<readonly ConfigKeyDefinition[]>;
     getConfigWorkspace: () => Promise<import('./configWorkspace').ConfigWorkspaceSnapshot>;
@@ -2134,12 +2144,14 @@ export interface ProfileApplyEntry {
     entryIndex?: number;
     fileName: string;
     enabled: boolean;
-    status: 'matched' | 'changed' | 'missing' | 'replaced' | 'ambiguous' | 'mapped';
+    status: 'matched' | 'changed' | 'missing' | 'replaced' | 'ambiguous' | 'mapped' | 'dormant';
     modName?: string;
     modId?: string;
 }
 
 export interface ProfileApplyPreview {
+    toEnable?: string[];
+    toDisable?: string[];
     profileId: string;
     profileName: string;
     entries: ProfileApplyEntry[];

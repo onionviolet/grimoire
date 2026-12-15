@@ -3,7 +3,7 @@ import { join } from 'path';
 import { getMetadataPath } from '../utils/paths';
 import { isReservedPriorityVpk, metaKeyFor } from './deadlock';
 import { checkVpkFile, parseVpkDirectory } from './vpk';
-import { findSearchPathsBlock, hasActivePath, hasLanguageSearchPaths, hasModSearchPaths, hasRequiredSearchPaths, staleDeadworksPaths } from './gameinfoSearchPaths';
+import { globalOnlyMounts, managedMounts, findSearchPathsBlock, hasActivePath, hasLanguageSearchPaths, hasModSearchPaths, hasRequiredSearchPaths, staleDeadworksPaths } from './gameinfoSearchPaths';
 import type { HealthIssue, InstallationHealthReport } from '../../../src/types/recovery';
 
 const LOW_DISK_BYTES = 1024 * 1024 * 1024;
@@ -35,13 +35,15 @@ export async function scanInstallationHealth(gamePath: string | null): Promise<I
     add('folder-unreadable', 'blocking', 'settings', { location: 'game/citadel' });
   }
   const roots = ['grimoire', 'addons', ...folderNames.filter((name) => /^addons[1-9]$/.test(name)), 'addons/.disabled'];
+  let mounted: string[] = [];
   const gameinfoPath = join(citadel, 'gameinfo.gi');
   try {
     const content = await fs.readFile(gameinfoPath, 'utf8');
     report.gameinfo.readable = true;
     const block = findSearchPathsBlock(content);
-    const missingMounts = !block || !hasRequiredSearchPaths(block.body)
-      || folderNames.filter((name) => /^addons[1-9]$/.test(name)).some((name) => !hasActivePath(block.body, `citadel/${name}`))
+    mounted = managedMounts(content);
+    const missingMounts = !block || (!globalOnlyMounts(content, block.body) && (!hasRequiredSearchPaths(block.body)
+      || folderNames.filter((name) => /^addons[1-9]$/.test(name)).some((name) => !hasActivePath(block.body, `citadel/${name}`))))
       || (folderNames.includes('deadworks_addons') && !hasActivePath(block.body, 'citadel/deadworks_addons/vpks'));
     if (missingMounts) add('search-paths-missing', 'blocking', 'config');
     for (const path of block ? staleDeadworksPaths(block.body, (rel) => existsSync(join(gamePath, 'game', rel))) : []) {
@@ -99,10 +101,14 @@ export async function scanInstallationHealth(gamePath: string | null): Promise<I
       const detail = { fileName: entry.name, modName: typeof rawName === 'string' && rawName.trim() ? rawName : entry.name, location: `game/citadel/${root}/${entry.name}` };
       // Managed Locker artifacts are checked too, but never reported as orphan user metadata.
       report.mods.checked++;
-      if (root === 'addons/.disabled') report.mods.disabled++; else report.mods.enabled++;
+      const disabled = root === 'addons/.disabled';
+      const dormant = !disabled && mounted.length > 0 && !mounted.includes(`citadel/${root}`);
+      if (disabled) report.mods.disabled++;
+      else if (dormant) report.mods.dormant = (report.mods.dormant ?? 0) + 1;
+      else report.mods.enabled++;
       const check = checkVpkFile(filePath);
-      if (!check.valid) add('vpk-invalid', root === 'addons/.disabled' ? 'warning' : 'blocking', 'installed', { ...detail, format: check.format });
-      else if (parseVpkDirectory(filePath) === null) add('vpk-tree-invalid', root === 'addons/.disabled' ? 'warning' : 'blocking', 'installed', detail);
+      if (!check.valid) add('vpk-invalid', disabled || dormant ? 'warning' : 'blocking', 'installed', { ...detail, format: check.format });
+      else if (parseVpkDirectory(filePath) === null) add('vpk-tree-invalid', disabled || dormant ? 'warning' : 'blocking', 'installed', detail);
       if (reserved) continue;
       if (seen.has(key)) add('metadata-ambiguous', 'warning', 'installed', detail);
       seen.add(key);

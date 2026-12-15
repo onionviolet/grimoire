@@ -41,6 +41,7 @@ export function buildProfileApplyPlan(profile: Profile, mods: Mod[], getMeta: Me
         }
         const selected = mapped.get(entryIndex) ?? resolution.mod;
         if (mapped.has(entryIndex)) status = 'mapped';
+        if (entry.enabled && (selected?.mountOrder === -1 || selected?.activationDormant)) status = 'dormant';
         if (selected && (status === 'matched' || status === 'changed' || status === 'mapped')) {
             if (matches.has(selected.id) && [...mapped.values()].some(mod => mod.id === selected.id)) throw new Error('Two profile entries cannot map to the same local mod');
             matches.set(selected.id, entry);
@@ -50,17 +51,19 @@ export function buildProfileApplyPlan(profile: Profile, mods: Mod[], getMeta: Me
     });
     const issues = entries.filter((entry) => entry.enabled && entry.status !== 'matched');
     const enableCount = mods.filter((mod) => !mod.enabled && matches.get(mod.id)?.enabled).length;
-    const disableCount = mods.filter((mod) => mod.enabled && !matches.get(mod.id)?.enabled).length;
+    const disableCount = mods.filter((mod) => mod.enabled && mod.mountOrder !== -1 && !matches.get(mod.id)?.enabled).length;
     // Covers profile edits, metadata, toggle state and order changes since review.
     const reviewToken = createHash('sha256').update(JSON.stringify({
         profile,
-        mods: mods.map((mod) => [mod.id, mod.metaKey, mod.enabled, mod.priority, mod.size, getMeta(mod.metaKey)]),
+        mods: mods.map((mod) => [mod.id, mod.metaKey, mod.enabled, mod.mountOrder, mod.activationDormant, mod.priority, mod.size, getMeta(mod.metaKey)]),
         mappings: [...mappings].sort((a, b) => a.entryIndex - b.entryIndex),
         mappingFingerprints,
     })).digest('hex');
     const preview: ProfileApplyPreview = { profileId: profile.id, profileName: profile.name,
         entries, issues, enableCount, disableCount, reviewToken, mappings,
-        localMods: mods.map(mod => ({ id: mod.id, name: mod.name, fileName: mod.fileName })) };
+        toEnable: mods.filter(mod => !mod.enabled && matches.get(mod.id)?.enabled).map(mod => mod.name),
+        toDisable: mods.filter(mod => mod.enabled && mod.mountOrder !== -1 && !matches.get(mod.id)?.enabled).map(mod => mod.name),
+        localMods: mods.filter(mod => mod.mountOrder !== -1 && !mod.activationDormant).map(mod => ({ id: mod.id, name: mod.name, fileName: mod.fileName })) };
     return { preview, matches };
 }
 

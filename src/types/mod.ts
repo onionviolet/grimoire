@@ -696,6 +696,8 @@ export interface Mod {
    *  for the base addons folder + .disabled; `addons{N}/<file>` for overflow
    *  folders. Mirrors the backend field so the IPC Mod stays in sync. */
   metaKey: string;
+  /** Game search order. -1 means dormant, absent means disabled or unknown. */
+  mountOrder?: number;
   enabled: boolean;
   priority: number;
   size: number;

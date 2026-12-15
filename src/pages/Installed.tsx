@@ -2711,7 +2711,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
     const variants = entry.kind === 'single' ? [entry.mod] : entry.variants;
     const target = variants.find(mod => mod.id === id && !mod.enabled);
     if (!target) return;
-    const replaced = variants.filter(mod => mod.enabled);
+    const replaced = variants.filter(mod => mod.enabled && mod.mountOrder !== -1);
     soloBusyRef.current = true;
     setSoloBusy(true);
     try {
@@ -2721,6 +2721,8 @@ function InstalledPage({ viewportRef, toolbarRef }: {
         title: t('installed.trial.title', { name: target.variantLabel || target.name }),
         message: <div className="space-y-2">
           <p>{t('installed.trial.message')}</p>
+          {review && <p>{t('player.trialFolder', { file: target.sourceFileName || target.fileName,
+            folder: review.global ? t('player.globalFolder') : t('player.addonFolder'), files: review.files, masked: review.masked })}</p>}
           {review && review.total > 0 && <p>{t('installed.trial.overlaps', { names: review.names.join(', ') })}{' '}
             {review.total > review.names.length && t('installed.trial.moreOverlaps', { count: review.total - review.names.length })}</p>}
           {(!review || review.incomplete) && <p>{t('installed.trial.incomplete')}</p>}
