@@ -1127,7 +1127,11 @@ export async function scanModsReadOnly(deadlockPath: string): Promise<Mod[]> {
         ...folders.map(folder => scanFolder(join(root, folder), true, true)),
         scanFolder(join(root, 'addons/.disabled'), false, true),
     ]);
-    return inventoryWithoutNewIds(deadlockPath, scanned.flat());
+    const inventory = await inventoryWithoutNewIds(deadlockPath, scanned.flat());
+    return inventory.map(mod => {
+        const meta = getModMetadata(mod.metaKey);
+        return meta ? { ...mod, name: meta.modName || mod.name, variantLabel: meta.variantLabel, gameBananaId: meta.gameBananaId } : mod;
+    });
 }
 
 function inventoryWithoutNewIds(deadlockPath: string, found: ScannedVpk[]): Promise<Mod[]> {

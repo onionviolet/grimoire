@@ -2215,7 +2215,7 @@
     },
     "mcp": {
       "title": "AI integration (MCP)",
-      "description": "Give a local AI client read-only access to installed mods, load order, conflicts, and diagnostic summaries.",
+      "description": "Let a local AI client inspect mods, overlaps and errors, and prepare repairs. Only you can approve each change in Grimoire.",
       "starting": "Starting the local connection…",
       "unavailable": "Grimoire couldn’t start the local connection. Turn this off and on to retry.",
       "connectionHelp": "Paste the config into a trusted MCP client on this computer. It contains an access key. Keep Grimoire open while the client connects.",
@@ -2655,6 +2655,8 @@
       "empty": "This file has no compiled sounds.",
       "export": "Export MP3",
       "open": "Open audio file…",
+      "import": "Preview MP3 replacement",
+      "importFailed": "Couldn’t build a replacement. Check the MP3, the installed VPK and any open review.",
       "unavailable": "Couldn’t read this sound. Check for missing VPK parts or an unsupported codec.",
       "invalid": "Choose an audio file up to 32 MB."
     },
@@ -3331,6 +3333,19 @@
       "createGroupFailed": "Could not create the variant group",
       "updateRestoreFailed": "Could not safely preserve the local variant group during this update",
       "updateRestoreGlobalFailed": "Could not safely preserve this local variant group's load folder during the update"
+    },
+    "review": {
+      "ai": "Review AI repair",
+      "editor": "Review sound replacement",
+      "before": "Installed sound",
+      "after": "Replacement sound",
+      "gain": "Proposed sound ({{gain}} dB)",
+      "winner": "{{file}} currently takes priority over this file.",
+      "inactive": "This file is not active in game.",
+      "notice": "Close Deadlock before applying. Grimoire will save the original VPK, then replace it with the reviewed build. This review expires in 10 minutes.",
+      "decline": "Discard",
+      "approve": "Back up and apply",
+      "failed": "Couldn’t apply the reviewed change. Close Deadlock, refresh Installed and request a new review."
     },
     "repairs": {
       "backupNote": "Each repaired mod is backed up first. Close Deadlock before repairing mods it has loaded.",

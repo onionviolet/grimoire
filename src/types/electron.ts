@@ -1114,6 +1114,12 @@ export interface ElectronAPI {
     onCopyModsToDevProgress: (callback: (percent: number) => void) => () => void;
     getSettings: () => Promise<AppSettings>;
     setSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;
+    repairReview: {
+        preview: () => Promise<import('./mcp').RepairPreview | null>;
+        decide: (id: string, approve: boolean) => Promise<{ status: import('./mcp').RepairStatus; backupPath?: string }>;
+        onChanged: (callback: () => void) => () => void;
+        importSound: (modId: string, entry: string, mp3: Uint8Array) => Promise<boolean>;
+    };
     mcp: {
         getStatus: () => Promise<import('./mcp').McpStatus>;
         copyConfig: (format: import('./mcp').McpConfigFormat) => Promise<boolean>;

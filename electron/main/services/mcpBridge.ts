@@ -4,6 +4,7 @@ import { createServer, type Server, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { app } from 'electron';
 import type { McpConfigFormat, McpStatus } from '../../../src/types/mcp';
+import { disconnectReviews } from './repairReview';
 import { loadSettings } from './settings';
 
 const HOST = '127.0.0.1';
@@ -51,6 +52,7 @@ function refuse(res: ServerResponse, status: number): void {
 }
 
 function stop(server: Server): void {
+    disconnectReviews();
     server.close();
     server.closeAllConnections();
 }

@@ -132,6 +132,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
         return () => ipcRenderer.removeListener('copy-mods-to-dev-progress', listener);
     },
     getSettings: () => ipcRenderer.invoke('get-settings'),
+    repairReview: {
+        preview: () => ipcRenderer.invoke('repair:preview'),
+        decide: (id: string, approve: boolean) => ipcRenderer.invoke('repair:decide', id, approve),
+        onChanged: (callback: () => void) => {
+            const listener = () => callback();
+            ipcRenderer.on('repair:changed', listener);
+            return () => ipcRenderer.removeListener('repair:changed', listener);
+        },
+        importSound: (modId: string, entry: string, mp3: Uint8Array) => ipcRenderer.invoke('repair:import', modId, entry, mp3),
+    },
     mcp: {
         getStatus: () => ipcRenderer.invoke('mcp:status'),
         copyConfig: (format: import('../../src/types/mcp').McpConfigFormat) => ipcRenderer.invoke('mcp:copy-config', format),

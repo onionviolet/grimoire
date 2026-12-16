@@ -17,6 +17,10 @@ vi.mock('./mods', () => ({
     hasPendingMetadataRecovery: () => false,
     scanModsReadOnly: () => inspectMods(),
 }));
+vi.mock('./repairReview', () => ({
+    disconnectReviews: vi.fn(), inspectEntries: vi.fn(), reviewStatus: () => 'pending',
+    stageReview: async () => ({ id: 'request', status: 'pending', changes: [] }),
+}));
 vi.mock('./conflicts', () => ({ detectConflicts: vi.fn() }));
 vi.mock('./crashHistoryService', () => ({ crashHistory: vi.fn() }));
 vi.mock('./deadlock', () => ({ isReservedPriorityVpkPath: () => false }));
@@ -98,13 +102,23 @@ describe('Grimoire MCP', () => {
         expect((await post(url, headers, 'initialize', params)).status).toBe(200);
     });
 
-    it('advertises only read tools and validates arguments before reading mods', async () => {
+    it('only offers proposals, never remote approval, and validates arguments before reading mods', async () => {
         const { url, headers } = await connect();
         const catalog = await responseBody(await post(url, headers, 'tools/list'));
         expect(catalog.tools.map((tool: { name: string }) => tool.name)).toEqual([
             'get_grimoire_status', 'list_installed_mods', 'list_mod_conflicts', 'list_recent_crashes', 'get_recent_app_errors',
+            'inspect_mod_files', 'prepare_mod_repair', 'get_repair_status',
         ]);
-        expect(catalog.tools.every((tool: { annotations: { readOnlyHint: boolean } }) => tool.annotations.readOnlyHint)).toBe(true);
+        expect(catalog.tools.filter((tool: { annotations: { readOnlyHint: boolean } }) => !tool.annotations.readOnlyHint))
+            .toMatchObject([{ name: 'prepare_mod_repair' }]);
+        const unauthorized = await responseBody(await post(url, headers, 'tools/call', {
+            name: 'prepare_mod_repair', arguments: { modId: 'test', approve: true },
+        }));
+        expect(unauthorized.isError).toBe(true);
+        const staged = await responseBody(await post(url, headers, 'tools/call', {
+            name: 'prepare_mod_repair', arguments: { modId: 'test' },
+        }));
+        expect(staged.structuredContent).toMatchObject({ status: 'pending', id: 'request' });
 
         const invalid = await responseBody(await post(url, headers, 'tools/call', {
             name: 'list_installed_mods', arguments: { limit: 999 },

@@ -20,9 +20,22 @@ Turn on **Settings > Experimental Features > AI integration (MCP)**. Grimoire op
 | `list_mod_conflicts` | Load-slot and file overlaps, with your existing conflict ignores applied |
 | `list_recent_crashes` | Deadlock crash summaries and Grimoire's available mod attribution |
 | `get_recent_app_errors` | First lines of recent warnings and errors from Grimoire's main log, with common private fields redacted |
+| `inspect_mod_files` | Archive entries, sizes and the mod expected to win each path |
+| `prepare_mod_repair` | Build a temporary compatibility or sound repair and request your review |
+| `get_repair_status` | Check whether you applied, declined or let a proposal expire |
 
-The integration is read-only. It reads your live library and diagnostic summaries on request. The AI client may send tool results to its model provider depending on its own settings. Mod names and diagnostics can contain text from other sources, and crash attribution can be inconclusive.
+## Review a repair
 
-Turn the feature off to close the connection immediately. The same setup works if you turn it back on. Keep copied configs out of shared projects, bug reports and screenshots.
+Try asking “Check this mod for missing localization or animation bindings and prepare a fix for me to review.” Grimoire runs its compatibility tool against your installed game. It can also restore supported game data and missing footstep or movement sound bindings. Unsupported changes stay untouched.
+
+For audio, try “Find the menu sounds in this mod and prepare a 6 dB cut for the select sound.” Your client can choose an existing sound and a gain from -24 to +6 dB. In Grimoire, compare the installed and proposed audio. The review identifies any higher-priority mod. It does not change the load order. For a custom edit, choose **Installed > ⋯ > Play local audio**, export an MP3, edit it, open the edited file and choose **Preview MP3 replacement**.
+
+Close Deadlock. Review the changed paths and choose **Back up and apply** or **Discard**. Only the app can accept a proposal. Each review is for one self-contained VPK and expires after ten minutes. Switching installations or changing the mod, load order or game files can invalidate it. Use **Show original backup** on the success message to find the original archive in `mod-repair-backups` under Grimoire’s data folder. You can reimport that copy.
+
+## Privacy
+
+The AI client may send tool results to its model provider depending on its own settings. Mod names and diagnostics can contain text from other sources, and crash attribution can be inconclusive.
+
+Turn the feature off to close the connection and discard pending AI proposals. The same setup works if you turn it back on. Keep copied configs out of shared projects, bug reports and screenshots.
 
 [Codex configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference)

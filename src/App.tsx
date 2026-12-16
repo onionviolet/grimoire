@@ -3,6 +3,7 @@ import { listenForModBackupChanges } from './stores/modBackupsStore';
 import { useTranslation } from 'react-i18next';
 import { HashRouter, Navigate, Routes, Route } from 'react-router-dom';
 import { UploadCloud } from 'lucide-react';
+import { RepairReview } from './components/foundry/RepairReview';
 import Layout from './components/Layout';
 import Installed from './pages/Installed';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
@@ -91,6 +92,7 @@ export default function App() {
             Inside the boundary so a render failure in the dialog degrades the
             same way as any other. */}
         <ConfirmProvider>
+        <RepairReview />
         <Routes>
           <Route path="/" element={<Layout />}>
             <Route index element={<Installed />} />

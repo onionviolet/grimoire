@@ -16,7 +16,7 @@ Experimental means still in development and possibly rough. None of these will d
 
 | Toggle | What you get |
 |---|---|
-| **AI integration (MCP)** | A local connection for a trusted AI client to inspect mods and diagnose errors. See [AI integration](./ai-integration.md) |
+| **AI integration (MCP)** | A local connection for a trusted AI client to inspect mods, diagnose errors and propose repairs for your approval. See [AI integration](./ai-integration.md) |
 | **Stats Dashboard** | A **Stats** tab with ranked score, match history, and hero performance. See [player stats](./stats.md) |
 | **Crosshair Designer** | A **Crosshair** tab for building custom crosshairs. See [designing a crosshair](./crosshair.md) |
 | **Grimoire Social** | A **Discover** tab for publishing profiles and browsing other players' uploads, plus Steam sign-in in Settings |

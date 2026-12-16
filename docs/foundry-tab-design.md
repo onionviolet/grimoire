@@ -345,11 +345,16 @@ lift from rather than rebuild; the end state folds that logic into this Grimoire
   (sidecar binary invoked over IPC vs. a thin native addon). The CLI already exposes nearly
   every primitive, so a sidecar invoking `vpkmerge` subcommands is the low-friction path.
 
-## MCP-assisted repair proposals (2026-12-16)
+## MCP-assisted repairs (2026-12-16)
 
-Weibao proposed manual playback for installed sound mods that have been trashed
-on GameBanana. The current Installed player depends on the stored preview URL.
-The rest of this section is Codex's proposed extension to that workflow.
+Weibao approved offline sound playback, editor round-trips and AI proposals with
+in-app approval. The [guide](guide/ai-integration.md) describes the implemented
+workflow. The review uses Door Stuck's VPK comparison and sound tools from a
+global dialog so an existing workshop draft stays intact. The first release
+supports MP3 replacements, gain changes and the compatibility engine. Model and
+material editor round-trips and a dependency sidecar remain proposals.
+
+### Original design
 
 1. **Play the installed sound.** Add a manual audition action in Installed
    details. List the selected VPK's sound entries, let the player choose one,

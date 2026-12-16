@@ -44,7 +44,7 @@ One catch: drag the `.zip` itself, not a file you dragged out of an opened zip w
 
 If you copied a VPK directly to your addons folder or installed it with another tool, choose **Refresh** on the **Installed** tab. Grimoire rescans your local mods, including when the list is empty.
 
-For an offline preview, open a mod’s **⋯ > Play local audio** menu. Pick an installed file and a sound to hear that version even if its listing disappeared or another mod takes priority. **Export MP3** saves a copy for your editor. **Open audio file** plays a loose file from your computer. Missing archive chunks or unsupported sounds can prevent playback.
+For an offline preview, open a mod’s **⋯ > Play local audio** menu. Pick an installed file and a sound to hear that version even if its listing disappeared or another mod takes priority. **Export MP3** saves a copy for your editor. **Open audio file** plays a loose file from your computer. For an MP3, use **Preview MP3 replacement** to compare a new build against the selected clip before choosing whether to apply it. Missing archive chunks or unsupported sounds can prevent playback.
 
 ## If Grimoire warns about suspicious files
 

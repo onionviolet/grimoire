@@ -64,6 +64,17 @@ it('keeps a durable original backup, replaces the archive and updates profile id
     await expect(fs.stat(h.staged)).rejects.toThrow();
 });
 
+it('rejects a changed source or different rebuilt output before replacing an approved mod', async () => {
+    const { fileHash } = await import('./compatibilityHeal');
+    const approved = { validate: vi.fn(), sourceHash: 'stale', resultHash: 'unexpected' };
+    await expect(repairModCompatibility(dir, 'skin', approved)).rejects.toThrow('selected mod changed');
+    expect(h.run).not.toHaveBeenCalled();
+    approved.sourceHash = await fileHash(h.path);
+    await expect(repairModCompatibility(dir, 'skin', approved)).rejects.toThrow('reviewed output changed');
+    expect(await fs.readFile(h.path, 'utf8')).toBe('original');
+    expect(h.setHash).not.toHaveBeenCalled();
+});
+
 it('refuses loaded mods before running the engine', async () => {
     h.guard.mockImplementation(() => { throw new Error('loaded'); });
     await expect(repairModCompatibility(dir, 'skin')).rejects.toThrow('loaded');

@@ -21,17 +21,33 @@ export async function hasOtherAnimationOverrides(modPaths: string[], targetPath:
     return [...trees.values()].some((paths) => (paths === null || paths.some((path) => /\.(?:vnmskel|vnmclip|vnmgraph|vanmgrph|vanim|vagrp)_c$/i.test(path))));
 }
 
-async function fileHash(path: string): Promise<string> {
+export async function fileHash(path: string): Promise<string> {
     const hash = createHash('sha256');
     for await (const bytes of createReadStream(path)) hash.update(bytes);
     return hash.digest('hex');
 }
 
-export function repairModCompatibility(deadlockPath: string, modId: string): Promise<CompatibilityRepairResult> {
+export async function buildCompatibilityRepair(base: string, source: string, staged: string, overrides: boolean) {
+    return compatibilityFindingsSchema.parse(JSON.parse(await runVpkmergeStdout([
+        'compatibility', 'heal', '--base', base,
+        '--output', staged, '--json', ...(overrides ? ['--animation-overrides'] : []), source,
+    ])));
+}
+
+/** Issued only by the main-process review queue. Never accept paths or hashes over IPC. */
+export interface ReviewedRepair {
+    sourceHash: string;
+    resultHash: string;
+    sound?: { staged: string; entry: string };
+    validate: (path: string) => Promise<void>;
+}
+
+export function repairModCompatibility(deadlockPath: string, modId: string, approved?: ReviewedRepair): Promise<CompatibilityRepairResult> {
     return runExclusiveModMutation(async () => {
         const installed = await scanMods(deadlockPath);
         const mod = installed.find((entry) => entry.id === modId);
         if (!mod) throw new Error(`Mod not found: ${modId}`);
+        await approved?.validate(mod.path);
         await syncRunningGameModSnapshotFromMods(installed);
         assertCanMoveLoadedGameMod(mod);
         freezeLegacyVpkIndexes(installed);
@@ -44,10 +60,14 @@ export function repairModCompatibility(deadlockPath: string, modId: string): Pro
         const staged = modTempPath(dirname(mod.path), 'compatibility');
         const originalHash = await fileHash(mod.path);
         try {
-            const reports = compatibilityFindingsSchema.parse(JSON.parse(await runVpkmergeStdout([
-                'compatibility', 'heal', '--base', base,
-                '--output', staged, '--json', ...(overrides ? ['--animation-overrides'] : []), mod.path,
-            ])));
+            if (approved && originalHash !== approved.sourceHash) throw new Error('The selected mod changed.');
+            // Rebuild compatibility edits from current game data (including loose files).
+            // Sound edits use the exact temporary VPK the player heard.
+            const reports = approved?.sound
+                ? await fs.copyFile(approved.sound.staged, staged, constants.COPYFILE_EXCL).then(() => [
+                    { status: 'repairable', entry: approved.sound!.entry },
+                ])
+                : await buildCompatibilityRepair(base, mod.path, staged, overrides);
             const currentBase = await fs.stat(base);
             if (currentBase.size !== baseStamp.size || currentBase.mtimeMs !== baseStamp.mtimeMs) throw new Error('Deadlock updated during the repair. Try again.');
             const repaired = reports.filter((report) => report.status === 'repairable');
@@ -74,6 +94,10 @@ export function repairModCompatibility(deadlockPath: string, modId: string): Pro
             }
             if (await fileHash(backupPath) !== originalHash || await fileHash(mod.path) !== originalHash) {
                 throw new Error('The mod changed while its backup was being saved. Try again.');
+            }
+            if (approved) {
+                if (await fileHash(staged) !== approved.resultHash) throw new Error('The reviewed output changed.');
+                await approved.validate(mod.path);
             }
             const metaKey = metaKeyFor(mod.path);
             const previousSha = getModMetadata(metaKey)?.sha256 ?? originalHash;

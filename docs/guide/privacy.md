@@ -39,7 +39,7 @@ The features that talk to anything beyond the above are all off by default. Most
 
 ### AI integration (MCP)
 
-**Settings > Experimental Features.** Off by default. When enabled, Grimoire answers authenticated requests from an AI client on this computer. It can share installed mod names, activation and load order, mod conflicts, game setup status, crash summaries and redacted main-log warnings and errors. Grimoire makes no outbound requests for this feature. The AI client may forward results to its own model provider. Turn the integration off to close the local listener. See [AI integration](./ai-integration.md).
+**Settings > Experimental Features.** Off by default. When enabled, Grimoire answers authenticated requests from an AI client on this computer. It can share installed mod names, activation and load order, mod conflicts, archive entry names and sizes, repair summaries and decisions, game setup status, crash summaries and redacted main-log warnings and errors. Audio stays on this computer. A client can prepare a temporary repair. Applying it requires approval inside Grimoire. Grimoire makes no outbound requests for this feature. The AI client may forward results to its own model provider. Turn the integration off to close the local listener. See [AI integration](./ai-integration.md).
 
 ### Stats
 

@@ -25,14 +25,14 @@ export function InstalledAudio({ name, variants, onClose }: {
             {[item.variantLabel, item.fileName].filter(Boolean).join(' · ')}
           </option>)}
         </Select>
-        <SoundPicker key={mod.id} modId={mod.id} />
+        <SoundPicker key={mod.id} modId={mod.id} onReview={onClose} />
       </div>
     </ModalBody>
     <ModalFooter><Button variant="secondary" onClick={onClose}>{t('common.actions.close')}</Button></ModalFooter>
   </Modal>;
 }
 
-function SoundPicker({ modId }: { modId: string }) {
+function SoundPicker({ modId, onReview }: { modId: string; onReview: () => void }) {
   const { t } = useTranslation();
   const volume = useAppStore(state => state.soundVolume);
   const [entries, setEntries] = useState<string[]>();
@@ -41,6 +41,8 @@ function SoundPicker({ modId }: { modId: string }) {
   const [error, setError] = useState(false);
   const [file, setFile] = useState<File>();
   const [local, setLocal] = useState<string | null>();
+  const [importing, setImporting] = useState(false);
+  const [importFailed, setImportFailed] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     let active = true;
@@ -85,6 +87,7 @@ function SoundPicker({ modId }: { modId: string }) {
         const next = event.target.files?.[0];
         event.target.value = '';
         if (!next) return;
+        setImportFailed(false);
         const valid = next.size <= 32 * 1024 * 1024 && next.type.startsWith('audio/');
         setFile(valid ? next : undefined);
         setLocal(valid ? undefined : null);
@@ -92,6 +95,18 @@ function SoundPicker({ modId }: { modId: string }) {
       <Button variant="secondary" onClick={() => input.current?.click()}>{t('installed.audio.open')}</Button>
       {file && <p className="break-all text-xs text-text-secondary">{file.name}</p>}
       {local && <AudioPreviewPlayer key={local.slice(-64)} src={local} volume={volume} />}
+      {local && file && entry && /\.mp3$/i.test(file.name) && <Button variant="secondary" isLoading={importing}
+        disabled={importing} onClick={async () => {
+          setImportFailed(false);
+          setImporting(true);
+          try {
+            const opened = await window.electronAPI.repairReview.importSound(modId, entry, new Uint8Array(await file.arrayBuffer()));
+            if (opened) onReview();
+            else setImportFailed(true);
+          } catch { setImportFailed(true); }
+          finally { setImporting(false); }
+        }}>{t('installed.audio.import')}</Button>}
+      {importFailed && <p role="alert" className="text-state-warning">{t('installed.audio.importFailed')}</p>}
       {local === null && <p role="alert" className="text-state-warning">{t('installed.audio.invalid')}</p>}
     </div>
   </>;

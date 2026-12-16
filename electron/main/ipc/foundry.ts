@@ -31,7 +31,7 @@ import {
     foundryBuildDiff,
 } from '../services/foundryCatalog';
 import { getCitadelPath } from '../services/deadlock';
-import { parseVpkEntryStats, readVpkEntryBytes } from '../services/vpk';
+import { parseVpkEntryIndex, readVpkEntryBytes } from '../services/vpk';
 import { scanModsReadOnly } from '../services/mods';
 import { buildHeroEffectVpkForExport } from '../services/heroColors';
 import { discoverRecolorEntries } from '../services/foundryRecolor';
@@ -367,7 +367,7 @@ async function installedSounds(modId: string) {
     const mods = await scanModsReadOnly(requireDeadlockPath());
     const owner = mods.find(mod => mod.id === modId) ?? mods.find(mod => mod.metaKey === modId);
     if (!owner) throw new Error('That mod is no longer installed.');
-    const entries = parseVpkEntryStats(owner.path);
+    const entries = parseVpkEntryIndex(owner.path);
     if (!entries) throw new Error('Cannot read sound index.');
     return { owner, sounds: entries.filter(entry => /\.vsnd_c$/i.test(entry.path)) };
 }
@@ -380,6 +380,10 @@ async function localClip(modId: string, path: string) {
     const { owner, sounds } = await installedSounds(modId);
     const entry = sounds.find(sound => sound.path === path);
     if (!entry || entry.size > 32 * 1024 * 1024) return null;
+    if (entry.archiveIndex !== 0x7fff) {
+        const chunk = owner.path.replace(/_dir\.vpk$/i, '_' + String(entry.archiveIndex).padStart(3, '0') + '.vpk');
+        if (!await stat(chunk).then(file => file.isFile(), () => false)) return null;
+    }
     void pruneModClips();
     return ensureModClip(owner.path, entry.path);
 }
