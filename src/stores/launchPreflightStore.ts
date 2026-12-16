@@ -41,3 +41,16 @@ export async function confirmModdedLaunch(): Promise<boolean> {
   useLaunchPreflightStore.getState().settle?.(false);
   return new Promise<boolean>(settle => useLaunchPreflightStore.setState({ review, settle }));
 }
+
+/**
+ * Review, shuffle, then review what the shuffle picked. The first review runs
+ * before the shuffle so cancelling leaves the mods alone. The second covers
+ * skins the first never saw: without it the main-process gate rejects them,
+ * and every retry shuffles again. Pass null when no shuffle will run.
+ */
+export async function prepareModdedLaunch(shuffle: (() => Promise<void>) | null): Promise<boolean> {
+  if (!(await confirmModdedLaunch())) return false;
+  if (!shuffle) return true;
+  await shuffle();
+  return confirmModdedLaunch();
+}

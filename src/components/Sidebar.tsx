@@ -52,7 +52,7 @@ import { DEFAULT_SIDEBAR_HERO, getSidebarHeroImageStyle, getHeroRenderPath, reso
 import { useAppStore } from '../stores/appStore';
 import UpdateModal from './UpdateModal';
 import { CrashLaunchIndicator } from './CrashAdvisories';
-import { confirmModdedLaunch } from '../stores/launchPreflightStore';
+import { prepareModdedLaunch } from '../stores/launchPreflightStore';
 import { useCrashLaunchSuspect } from '../stores/crashAdvisoryStore';
 import Tx from './translation/Tx';
 import { knockOnLogo } from '../lib/loaderToy';
@@ -655,14 +655,12 @@ export default function Sidebar() {
     setLaunchPending('modded');
     setToast(null);
     try {
-      // Review flagged mods before the shuffle touches anything.
-      if (!(await confirmModdedLaunch())) return;
       // Re-roll the shuffled skins (no-op unless "Shuffle on launch" is armed)
       // before the game mounts addons. Skipped when a vanilla stash is pending:
       // launchModded restores that stash first, so a shuffle here would operate
       // on the stashed-out files and get overwritten by the restore. Guarded so
       // a failed shuffle never blocks the launch.
-      if (!stashStatus.active) {
+      const shuffle = async () => {
         try {
           const { failures } = await runLaunchShuffle();
           if (failures > 0) {
@@ -674,7 +672,10 @@ export default function Sidebar() {
         } catch (err) {
           console.warn('[launch] shuffle skipped:', err);
         }
-      }
+      };
+      // Flagged mods are reviewed before the shuffle touches anything, and the
+      // set it picked is reviewed again before the launch.
+      if (!(await prepareModdedLaunch(stashStatus.active ? null : shuffle))) return;
       await launchModded();
       if (stashStatus.active) {
         // Modded path did an auto-restore as part of the launch.
