@@ -10,10 +10,8 @@ name: Nix
 # The full `nix build .#grimoire` (electron-vite + electron-builder + a
 # better-sqlite3 rebuild) is too slow for every PR. It runs on release tags,
 # once a day against main, and by hand, and the result has to pass the same
-# packaged smoke test as the release builds. A release that passes is pushed
-# to grimoire.cachix.org and moves the `stable` branch, which is what the
-# README tells Nix users to follow, so a broken Nix package stays on main
-# instead of reaching them, and the one that does reach them is prebuilt.
+# packaged smoke test as the release builds. Publishing a fork-owned cache
+# and moving a separate stable branch require explicit fork configuration.
 
 on:
   pull_request:
@@ -105,10 +103,11 @@ jobs:
       # always points at a commit this job built. The daily main builds would
       # just burn the cache's storage quota.
       - name: Push to Cachix
-        if: github.ref_type == 'tag' && !contains(github.ref_name, '-nightly.')
+        if: github.ref_type == 'tag' && !contains(github.ref_name, '-nightly.') && vars.NIX_CACHIX_CACHE != ''
         env:
+          CACHE: ${{ vars.NIX_CACHIX_CACHE }}
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-        run: nix run nixpkgs#cachix -- push grimoire ./result
+        run: nix run nixpkgs#cachix -- push "$CACHE" ./result
 
   # GITHUB_TOKEN can't move a branch across commits that touch
   # .github/workflows, which most releases do, so this pushes with a deploy
@@ -118,7 +117,7 @@ jobs:
   # dispatch against a tag.
   promote:
     needs: package
-    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && !contains(github.ref_name, '-nightly.')
+    if: vars.NIX_STABLE_ENABLED == 'true' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && !contains(github.ref_name, '-nightly.')
     runs-on: ubuntu-latest
     steps:
       # Full history: git refuses a non-forced push when the branch's current
