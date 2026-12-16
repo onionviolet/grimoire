@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { realpathSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -45,7 +45,7 @@ let root: string;
 let deadlockPath: string;
 
 beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), 'grimoire-profile-locker-'));
+    root = mkdtempSync(join(realpathSync(tmpdir()), 'grimoire-profile-locker-'));
     state.userData = join(root, 'userdata');
     state.bakes = 0;
     state.failBakes = false;

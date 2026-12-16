@@ -1127,16 +1127,19 @@ export async function scanModsReadOnly(deadlockPath: string): Promise<Mod[]> {
         ...folders.map(folder => scanFolder(join(root, folder), true, true)),
         scanFolder(join(root, 'addons/.disabled'), false, true),
     ]);
+    return inventoryWithoutNewIds(deadlockPath, scanned.flat());
+}
+
+function inventoryWithoutNewIds(deadlockPath: string, found: ScannedVpk[]): Promise<Mod[]> {
     // Read-only: never mint a uid. An unseen file falls back to its metaKey.
-    return withMounts(deadlockPath, scanned.flat().map((m): Mod => ({ ...m, id: getModMetadata(m.metaKey)?.modUid ?? m.metaKey })).sort((a, b) => addonFolderIndex(a.path) * 100 + a.priority - (addonFolderIndex(b.path) * 100 + b.priority)));
+    return withMounts(deadlockPath, found.map((m): Mod => ({ ...m, id: getModMetadata(m.metaKey)?.modUid ?? m.metaKey })).sort((a, b) => addonFolderIndex(a.path) * 100 + a.priority - (addonFolderIndex(b.path) * 100 + b.priority)));
 }
 
 /**
  * Scan for all mods in both enabled and disabled folders (async).
  *
- * A pure read: it never renames, deletes, creates or writes metadata. The
- * repairs a scan used to make as a side effect live in healModFolders, which
- * runs inside the mutation lock.
+ * A normal scan seeds stable ids for unseen files. Folder repairs live in
+ * healModFolders, which runs inside the mutation lock.
  */
 export async function scanMods(deadlockPath: string): Promise<Mod[]> {
     // Scan every enabled addon folder (base citadel/addons plus any overflow
@@ -1162,6 +1165,9 @@ export async function scanMods(deadlockPath: string): Promise<Mod[]> {
     // below only touches disk for a file we have neither hashed nor identified
     // before, and only once in that file's life.
     const found = scanned.flat();
+    // An unreadable sidecar looks empty to ordinary readers. Minting ids now
+    // would overwrite the identities that deferred recovery still needs.
+    if (hasPendingMetadataRecovery(deadlockPath)) return inventoryWithoutNewIds(deadlockPath, found);
     const seeds = new Map<string, string>();
     for (const m of found) {
         const meta = getModMetadata(m.metaKey);

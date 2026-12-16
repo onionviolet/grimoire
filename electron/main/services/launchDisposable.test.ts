@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'fs';
+import { realpathSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { createHash } from 'crypto';
 import { join, resolve, sep } from 'path';
@@ -72,14 +72,18 @@ vi.mock('./modMerger', () => ({
         return '';
     }),
 }));
-// tasklist and taskkill: report that Deadlock is not running.
+// Report no game using each platform's process listing convention.
 vi.mock('child_process', async () => {
     const { EventEmitter } = await import('node:events');
     const { PassThrough } = await import('node:stream');
     return {
-        spawn: () => {
+        spawn: (command: string) => {
             const proc = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough() });
-            queueMicrotask(() => { proc.stdout.write('INFO: No tasks are running which match the specified criteria.'); proc.emit('close', 0); });
+            queueMicrotask(() => {
+                if (command === 'pgrep') return proc.emit('close', 1);
+                proc.stdout.write('INFO: No tasks are running which match the specified criteria.');
+                proc.emit('close', 0);
+            });
             return proc;
         },
     };
@@ -111,6 +115,8 @@ import { findSearchPathsBlock, gameSearchPaths } from './gameinfoSearchPaths';
 import { invalidateVpkParseCache } from './vpk';
 
 const stockGameinfo = readFileSync(new URL('./__fixtures__/stock-gameinfo.gi', import.meta.url), 'utf8');
+// macOS aliases /var to /private/var. Use real paths for recovery fixtures.
+const tempRoot = realpathSync(tmpdir());
 const roots: string[] = [];
 
 // ---------- disposable VPK writer: version 1, every payload held in preload bytes ----------
@@ -159,7 +165,7 @@ function vpkBytes(entries: Entries, padTo = 0): Buffer {
 
 interface Game { root: string; citadel: string; addons: string; grimoire: string; disabled: string; gameinfo: string }
 function newGame(gameinfo = stockGameinfo): Game {
-    const root = mkdtempSync(join(tmpdir(), 'grimoire-disposable-'));
+    const root = mkdtempSync(join(tempRoot, 'grimoire-disposable-'));
     roots.push(root);
     const citadel = join(root, 'game', 'citadel');
     const addons = join(citadel, 'addons');
@@ -241,7 +247,7 @@ function fileState(game: Game): Record<string, string> {
 }
 
 beforeEach(() => {
-    h.userData = mkdtempSync(join(tmpdir(), 'grimoire-disposable-ud-'));
+    h.userData = mkdtempSync(join(tempRoot, 'grimoire-disposable-ud-'));
     roots.push(h.userData);
     h.starts = 0;
     h.settings = {};
@@ -257,7 +263,7 @@ beforeEach(() => {
 });
 afterEach(() => {
     // The harness must never have pointed at anything outside its temp root.
-    expect(resolve(h.game).startsWith(resolve(tmpdir()) + sep)).toBe(true);
+    expect(resolve(h.game).startsWith(tempRoot + sep)).toBe(true);
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -626,7 +632,7 @@ describe('Fix Configuration on a disposable gameinfo.gi', () => {
 // first, which resets gameinfo.gi, or runs mods against files Steam is about to replace.
 describe("Steam's own install state", () => {
     function gameInLibrary(): { game: Game; manifest: string } {
-        const library = mkdtempSync(join(tmpdir(), 'grimoire-library-'));
+        const library = mkdtempSync(join(tempRoot, 'grimoire-library-'));
         roots.push(library);
         const root = join(library, 'steamapps', 'common', 'Deadlock');
         const citadel = join(root, 'game', 'citadel');
