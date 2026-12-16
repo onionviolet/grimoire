@@ -3,11 +3,14 @@ import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { LaunchPreflight } from '../../../src/types/launchPreflight';
 import { getMcpStatus, mcpClientConfig, syncMcpWithSettings } from './mcpBridge';
 
 let userData: string;
 let optedIn: boolean;
 const inspectMods = vi.fn(async () => []);
+const launchReview = vi.fn<() => Promise<LaunchPreflight>>();
+const noFindings: LaunchPreflight = { crashSuspects: [], patchRisks: [], brokenDependencies: [], unverified: [] };
 vi.mock('electron', () => ({ app: { getPath: () => userData, getVersion: () => '1.2.3' } }));
 vi.mock('./settings', () => ({
     getActiveDeadlockPath: () => userData,
@@ -21,6 +24,7 @@ vi.mock('./repairReview', () => ({
     disconnectReviews: vi.fn(), inspectEntries: vi.fn(), reviewStatus: () => 'pending',
     stageReview: async () => ({ id: 'request', status: 'pending', changes: [] }),
 }));
+vi.mock('./launchPreflight', () => ({ getLaunchPreflight: () => launchReview() }));
 vi.mock('./conflicts', () => ({ detectConflicts: vi.fn() }));
 vi.mock('./crashHistoryService', () => ({ crashHistory: vi.fn() }));
 vi.mock('./deadlock', () => ({ isReservedPriorityVpkPath: () => false }));
@@ -106,7 +110,7 @@ describe('Grimoire MCP', () => {
         const { url, headers } = await connect();
         const catalog = await responseBody(await post(url, headers, 'tools/list'));
         expect(catalog.tools.map((tool: { name: string }) => tool.name)).toEqual([
-            'get_grimoire_status', 'list_installed_mods', 'list_mod_conflicts', 'list_recent_crashes', 'get_recent_app_errors',
+            'get_grimoire_status', 'check_launch_readiness', 'list_installed_mods', 'list_mod_conflicts', 'list_recent_crashes', 'get_recent_app_errors',
             'inspect_mod_files', 'prepare_mod_repair', 'get_repair_status',
         ]);
         expect(catalog.tools.filter((tool: { annotations: { readOnlyHint: boolean } }) => !tool.annotations.readOnlyHint))
@@ -129,5 +133,47 @@ describe('Grimoire MCP', () => {
         const valid = await responseBody(await post(url, headers, 'tools/call', { name: 'list_installed_mods' }));
         expect(valid.structuredContent).toEqual({ items: [], total: 0, offset: 0, nextOffset: null });
         expect(inspectMods).toHaveBeenCalledOnce();
+    });
+
+    it('reports launch readiness with the rule the launch dialog uses', async () => {
+        const { url, headers } = await connect();
+        const check = async (review: Partial<LaunchPreflight>) => {
+            launchReview.mockResolvedValueOnce({ ...noFindings, ...review });
+            return (await responseBody(await post(url, headers, 'tools/call', { name: 'check_launch_readiness' }))).structuredContent;
+        };
+        const suspect = { id: 'crash-id', modId: 'hud', modName: 'HUD', entry: 'panorama/layout/hud.vxml_c', crashedAt: 1,
+            gameBuild: '42', attribution: 'recorded' as const, confirmed: false };
+        const risk = { key: 'ack-key', modId: 'hud', modName: 'HUD', panoramaPaths: ['a.vxml_c'], vdataPaths: [], missingPaths: [] };
+
+        expect(await check({})).toMatchObject({ verdict: 'clear', searchPathsConfigured: true });
+        const review = await check({ crashSuspects: [suspect], patchRisks: [risk] });
+        expect(review).toMatchObject({ verdict: 'review', counts: { crashSuspects: 1, patchRisks: 1 }, patchRisks: [{ modId: 'hud', changedByUpdate: ['a.vxml_c'] }] });
+        // Acknowledging is the player's call, so the handles for it never leave the app.
+        expect(JSON.stringify(review)).not.toMatch(/crash-id|ack-key/);
+
+        expect(await check({ crashSuspects: [{ ...suspect, confirmed: true }] })).toMatchObject({ verdict: 'blocked' });
+        expect(await check({ unverified: [{ reason: 'dependencies-unreadable', modId: 'hud', modName: 'HUD' }] }))
+            .toMatchObject({ verdict: 'blocked', unverified: [{ reason: 'dependencies-unreadable', modName: 'HUD' }] });
+        expect(await check({ brokenDependencies: [{ modId: 'hud', modName: 'HUD', entry: 'hud.vxml_c', missing: 'CitadelChatWheel', unknownPanelType: { line: 3 } }] }))
+            .toMatchObject({ verdict: 'blocked', brokenDependencies: [{ problem: 'unknown-panel-type', needs: 'CitadelChatWheel' }] });
+    });
+
+    it('shares one launch review between simultaneous requests and recovers from a failed one', async () => {
+        const { url, headers } = await connect();
+        const call = async () => responseBody(await post(url, headers, 'tools/call', { name: 'check_launch_readiness' }));
+        launchReview.mockClear();
+        let finish!: (value: LaunchPreflight) => void;
+        launchReview.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+        const both = [call(), call()];
+        await vi.waitFor(() => expect(launchReview).toHaveBeenCalled());
+        await new Promise(done => setTimeout(done, 100));
+        finish(noFindings);
+        expect((await Promise.all(both)).map(item => item.structuredContent.verdict)).toEqual(['clear', 'clear']);
+        expect(launchReview).toHaveBeenCalledOnce();
+
+        launchReview.mockRejectedValueOnce(new Error('unreadable'));
+        expect((await call()).isError).toBe(true);
+        launchReview.mockResolvedValueOnce(noFindings);
+        expect((await call()).structuredContent.verdict).toBe('clear');
     });
 });

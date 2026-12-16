@@ -11,11 +11,12 @@ Turn on **Settings > Experimental Features > AI integration (MCP)**. Grimoire op
 
 1. In Grimoire, choose **Copy Codex config** or **Copy MCP JSON**. The copied config contains the access key. Treat it like a password.
 2. For Codex, paste the TOML into your user-level `~/.codex/config.toml`. For a client that accepts an `mcpServers` JSON object, add the `grimoire` entry to its user-level MCP settings. The connection requires a client that supports local Streamable HTTP with custom headers.
-3. Reload your client or start a new session. Keep Grimoire running. Try asking “Why aren't my enabled mods loading?” or “Look at the latest Deadlock crash and tell me whether it mentions any installed mods.”
+3. Reload your client or start a new session. Keep Grimoire running. Try asking “Is my setup ready to play?”, “Why aren't my enabled mods loading?” or “Look at the latest Deadlock crash and tell me whether it mentions any installed mods.”
 
 | Tool | What it can inspect |
 |---|---|
 | `get_grimoire_status` | App version, game configuration, search path status and pending metadata recovery |
+| `check_launch_readiness` | The launch review for your enabled mods: whether a modded launch is blocked, needs your review or has no known problem, and which files caused it. It never launches the game or accepts a warning for you |
 | `list_installed_mods` | Searchable local inventory with activation, mount order and recorded compatibility checks |
 | `list_mod_conflicts` | Load-slot and file overlaps, with your existing conflict ignores applied |
 | `list_recent_crashes` | Deadlock crash summaries and Grimoire's available mod attribution |

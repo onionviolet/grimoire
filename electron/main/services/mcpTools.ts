@@ -5,6 +5,7 @@ import { detectConflicts } from './conflicts';
 import { crashHistory } from './crashHistoryService';
 import { isReservedPriorityVpkPath } from './deadlock';
 import { readRecentDiagnosticWarnings, sanitize } from './diagnostics';
+import { getLaunchPreflight } from './launchPreflight';
 import { hasPendingMetadataRecovery, scanModsReadOnly, type Mod } from './mods';
 import { inspectEntries, reviewStatus, stageReview } from './repairReview';
 import { getActiveDeadlockPath, loadSettings } from './settings';
@@ -76,7 +77,62 @@ function withGame<T extends Record<string, unknown>>(read: (path: string) => Pro
     return read(path).then(result, () => problem('Grimoire could not read the selected Deadlock installation.'));
 }
 
+const MAX_FINDINGS = 50;
+const MAX_FILES = 10;
+
+/**
+ * The launch review the player sees, with the same rule for what Launch anyway
+ * can pass: confirmed breaks, confirmed crash culprits and anything unverified
+ * block; unconfirmed suspects and patch risks only ask for a review. Omits the
+ * acknowledgement ids, since only the player can accept a finding.
+ */
+async function launchReadiness(path: string) {
+    const review = await getLaunchPreflight(path);
+    const files = (list: string[] | undefined) => (list ?? []).slice(0, MAX_FILES).map(file => clean(file, 1024));
+    const mod = (item: { modId?: string; modName?: string }) => ({ modId: clean(item.modId), modName: clean(item.modName) });
+    const blocked = review.brokenDependencies.length > 0 || review.unverified.length > 0 || review.crashSuspects.some(item => item.confirmed);
+    const gameinfo = getGameinfoStatus(path);
+    return {
+        verdict: blocked ? 'blocked' : review.crashSuspects.length || review.patchRisks.length ? 'review' : 'clear',
+        searchPathsConfigured: gameinfo.configured,
+        counts: {
+            brokenDependencies: review.brokenDependencies.length,
+            unverified: review.unverified.length,
+            crashSuspects: review.crashSuspects.length,
+            patchRisks: review.patchRisks.length,
+        },
+        brokenDependencies: review.brokenDependencies.slice(0, MAX_FINDINGS).map(item => ({
+            ...mod(item),
+            problem: item.unknownPanelType ? 'unknown-panel-type' : item.doubleLoadLayout ? 'style-loaded-twice' : 'missing-file',
+            file: clean(item.entry, 1024),
+            needs: clean(item.missing, 1024),
+            disabledSupplier: clean(item.disabledSupplier),
+        })),
+        unverified: review.unverified.slice(0, MAX_FINDINGS).map(item => ({ ...mod(item), reason: item.reason, detail: clean(item.detail) })),
+        crashSuspects: review.crashSuspects.slice(0, MAX_FINDINGS).map(item => ({
+            ...mod(item), confirmed: item.confirmed, attribution: item.attribution, file: clean(item.entry, 1024), crashedAt: item.crashedAt,
+        })),
+        patchRisks: review.patchRisks.slice(0, MAX_FINDINGS).map(item => ({
+            ...mod(item),
+            changedByUpdate: files(item.panoramaPaths),
+            outdatedGameData: files(item.vdataPaths),
+            missingOrLoadedTwice: files(item.missingPaths),
+            staleHeroModels: files(item.modelPaths),
+        })),
+    };
+}
+
 export function createMcpRequestHandler(version: string) {
+    let launchScan: { path: string; value: ReturnType<typeof launchReadiness> } | undefined;
+    function scanLaunch(path: string) {
+        if (launchScan?.path === path) return launchScan.value;
+        const value = launchReadiness(path).finally(() => {
+            if (launchScan?.value === value) launchScan = undefined;
+        });
+        launchScan = { path, value };
+        return value;
+    }
+
     let conflictScan: { path: string; value: ReturnType<typeof detectConflicts> } | undefined;
     function scanConflicts(path: string) {
         if (conflictScan?.path === path) return conflictScan.value;
@@ -111,6 +167,11 @@ export function createMcpRequestHandler(version: string) {
                 metadataRecoveryPending: path ? hasPendingMetadataRecovery(path) : null,
             });
         });
+
+        server.registerTool('check_launch_readiness', {
+            description: 'Run the launch review for the enabled mods without launching, and explain what would stop it. blocked: the app refuses a modded launch until this is fixed. review: weaker evidence the player can accept with Launch anyway. clear: no known problem. This checks files, so clear does not prove the game will not crash. Each file list shows up to 10 paths. Can take up to a minute.',
+            annotations: readOnly,
+        }, () => withGame(scanLaunch));
 
         server.registerTool('list_installed_mods', {
             description: 'Search installed mods by name, variant, local filename or GameBanana ID and inspect activation, load order, and existing compatibility results. An unchecked compatibility result is unknown.',
