@@ -1,19 +1,28 @@
 ---
 status: release-candidate-preparation
-current_focus: Fork v1.35.2 upgrade acceptance and release verification
-last_updated: "2026-11-26"
+current_focus: Fork v1.36.1 packaging and release verification
+last_updated: "2026-12-16"
 previous_release: v1.28.2
-candidate_version: v1.35.2
+candidate_version: v1.36.1
 upstream_source: 6fec44a1
+upstream_reviewed: e3d60e9a
 ---
 
 # Project State
+
+The current fork candidate is v1.36.1, one patch above upstream stable v1.36.0.
+See the [release intake](../docs/RECONCILE_2026-12-16.md) for the selected upstream fixes
+and the [changelog](../CHANGELOG.md) for the approved release text.
+Verify the three packaged builds and public assets in the fork's Release workflow.
+The Windows shutdown crash remains unresolved.
+
+## Previous v1.35.2 candidate history
 
 December 13 proposal. [Check the effective mod set before launch](../docs/launch-preflight-plan-2026-12-13.md) covers ordinary launch, trial and recovery on Windows. The release snapshot below predates the launch review in 2fee9576.
 
 December 13 disposable-file run: the launch review acknowledgement now binds file content, findings and load order, and a failed build lookup stops the launch as unverified. Evidence, start counts and the remaining weaknesses are in the [plan](../docs/launch-preflight-plan-2026-12-13.md#december-13-disposable-file-run-w-grim-a11). Installed-app and GUI checks are still owed.
 
-The fork candidate is v1.35.2, one patch above upstream stable v1.35.1.
+The previous fork candidate was v1.35.2, one patch above upstream stable v1.35.1.
 As of November 25, `origin/main` is `619a03ba` and contains upstream main
 at `6fec44a1`. Local `main` has the versioned candidate at `5160f671`.
 The feature branch adds the Sound Forge commit `2d873ce9` and has local

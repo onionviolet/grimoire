@@ -2,7 +2,28 @@
 
 All notable changes to this project are documented here. Format is loosely based on [Keep a Changelog](https://keepachangelog.com/), and the project adheres to semantic versioning.
 
-## [1.35.2]
+## [1.36.1] - 2026-12-16
+
+This fork release brings together the changes since v1.28.2. Start in **Installed → Check file winners** to see which packages supply the files Deadlock is expected to load.
+
+### Launch and recovery
+- Moving a mod to Global preserves a Global-only setup. Fix Configuration previews the folders and packages it would activate.
+- Launch review catches missing HUD dependencies and stale game paths. One-launch trials check the selected file, restore the previous setup on exit and let you keep the tested version.
+- Launch Vanilla temporarily parks managed mods and Locker packages. Game settings and launch options still apply.
+- Compare your setup with the last one you marked working. Record crashes separately at startup, during play or while quitting.
+
+### Profiles, Saved and Foundry
+- Review profile changes, map missing files and return to a previous version after updating a profile.
+- Organize installed mods in lists. Saved keeps named shortlists, opens the bookmarked file and supports keyboard navigation on smaller screens.
+- Save a Foundry build, visit Overlap and return with the output name, staged edits and selection intact. Preview sound replacements and review packages before installing.
+
+### Upgrading
+Close Grimoire and Deadlock before updating. On Windows, use Setup for an existing installation or Portable for a portable copy. On Linux, use your existing package format. On Apple Silicon, replace the app manually. Check your game path and active profile on first launch.
+
+### Known issue
+Deadlock has crashed while quitting on Windows after reaching the menu. The cause is still under investigation.
+
+## [1.35.2] - Unpublished candidate
 
 This fork release incorporates Grimoire upstream v1.35.1 and subsequent fixes
 on its main branch. It also brings the fork's work since v1.28.2 into one release.
