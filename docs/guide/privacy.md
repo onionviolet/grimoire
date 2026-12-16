@@ -37,6 +37,10 @@ These are plain requests for public files. No account, no identifier.
 
 The features that talk to anything beyond the above are all off by default. Most are behind **Settings > Experimental Features**; the last three below live elsewhere and each says where. None of them turns on by itself.
 
+### AI integration (MCP)
+
+**Settings > Experimental Features.** Off by default. When enabled, Grimoire answers authenticated requests from an AI client on this computer. It can share installed mod names, activation and load order, mod conflicts, game setup status, crash summaries and redacted main-log warnings and errors. Grimoire makes no outbound requests for this feature. The AI client may forward results to its own model provider. Turn the integration off to close the local listener. See [AI integration](./ai-integration.md).
+
 ### Stats
 
 Sends the **numeric Steam account ID** of any player you choose to track to `deadlock-api.com`, a community-run service, to look up their rank and match history. Also asks Steam for that account's public display name and avatar.

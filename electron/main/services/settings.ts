@@ -44,6 +44,7 @@ const DEFAULT_SETTINGS: AppSettings = {
     experimentalAbilityPreview: false,
     experimentalSocial: false,
     experimentalChatWheel: false,
+    experimentalMcp: false,
     experimentalUnknownModMatching: false,
     experimentalVpkImprinting: false,
     experimentalModSafety: false,

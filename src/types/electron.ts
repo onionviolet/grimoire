@@ -1114,6 +1114,10 @@ export interface ElectronAPI {
     onCopyModsToDevProgress: (callback: (percent: number) => void) => () => void;
     getSettings: () => Promise<AppSettings>;
     setSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;
+    mcp: {
+        getStatus: () => Promise<import('./mcp').McpStatus>;
+        copyConfig: (format: import('./mcp').McpConfigFormat) => Promise<boolean>;
+    };
     disabledCompression: {
         inspect: () => Promise<DisabledCompressionStatus>;
         apply: (mode: 'compress' | 'expand') => Promise<DisabledCompressionResult>;

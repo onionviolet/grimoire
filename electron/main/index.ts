@@ -38,6 +38,7 @@ protocol.registerSchemesAsPrivileged([
 nativeTheme.themeSource = 'dark';
 
 import { initLogger } from './services/diagnostics';
+import { shutdownMcp, syncMcpWithSettings } from './services/mcpBridge';
 import { initEventLoopMonitor } from './services/eventLoopMonitor';
 
 import {
@@ -141,6 +142,7 @@ import './ipc/launch';
 import './ipc/social';
 import './ipc/locales';
 import './ipc/diagnostics';
+import './ipc/mcp';
 import './ipc/recovery';
 import './ipc/portraits';
 import './ipc/abilitySounds';
@@ -747,6 +749,7 @@ if (!gotTheLock) {
         // exist for anyone who never uses DeadlockForge.
         configureForgeBridge(handleForgeInstall, getMainWindow);
         void startForgeBridge();
+        void syncMcpWithSettings();
 
         // If we were launched via a `grimoire:` URL, dispatch it once the
         // renderer is ready so the UI can navigate + show a toast before the
@@ -836,6 +839,7 @@ if (!gotTheLock) {
         // so must not leave its temp VPKs behind.
         void releaseAllPreviewVpks();
         void stopForgeBridge();
+        shutdownMcp();
     });
 }
 

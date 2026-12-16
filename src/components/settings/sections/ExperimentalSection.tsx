@@ -9,6 +9,7 @@ import { Button, Card, ProgressBar, Toggle } from '../../common/ui';
 import { ConfirmModal } from '../../common/PageComponents';
 import BrowserFilterControls from '../BrowserFilterControls';
 import ForkBuildCard from '../ForkBuildCard';
+import McpSettings from '../McpSettings';
 import Tx from '../../translation/Tx';
 import type { AppSettings } from '../../../types/mod';
 
@@ -18,6 +19,7 @@ export default function ExperimentalSection() {
   const { t } = useTranslation();
   const settings = useAppStore((s) => s.settings);
   const saveSettings = useAppStore((s) => s.saveSettings);
+  const settingsLoading = useAppStore((s) => s.settingsLoading);
   const copyPercent = useDevModsStore((s) => s.percent);
   const copyMods = useDevModsStore((s) => s.copy);
   const [isCreatingDevPath, setIsCreatingDevPath] = useState(false);
@@ -64,6 +66,14 @@ export default function ExperimentalSection() {
               fallback="These features are still in development and may be incomplete or buggy."
             />
           </p>
+
+          <McpSettings
+            enabled={settings?.experimentalMcp === true}
+            disabled={!settings || settingsLoading}
+            onChange={(checked) => void update({ experimentalMcp: checked })}
+          />
+
+          <FilterDivider className="h-px bg-hl/5" />
 
           <Toggle id="settings-experimental-settings-experimental-statsDashboard-toggle"
             checked={settings?.experimentalStats ?? false}

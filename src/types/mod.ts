@@ -1506,6 +1506,8 @@ export interface AppSettings {
   experimentalFoundry?: boolean;
   /** Chat Wheel: edit and install ChatLane chat wheels as managed add-ons. */
   experimentalChatWheel?: boolean;
+  /** Local, read-only Model Context Protocol server for the user's AI client. */
+  experimentalMcp?: boolean;
 
   // --- Local fork additions (branch feat/local-switchers-and-browser) --------
   /** In-app web browser page: browse mod sites (GameBanana, Deadlock Forge,

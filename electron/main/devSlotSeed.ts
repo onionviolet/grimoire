@@ -38,6 +38,7 @@ const CHROMIUM_STATE = new Set(
         'logs',
         // The updater identity should be per-profile, not cloned.
         '.updaterId',
+        'mcp-connection.json',
     ].map((name) => name.toLowerCase())
 );
 

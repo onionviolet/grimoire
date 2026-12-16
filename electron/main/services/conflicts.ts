@@ -1,4 +1,5 @@
-import { scanMods, type Mod } from './mods';
+import { scanMods, scanModsReadOnly, type Mod } from './mods';
+import { isReservedPriorityVpkPath } from './deadlock';
 import { parseVpkDirectoriesAsync, type VpkParseStats } from './vpk';
 import { loadSettings } from './settings';
 import { getModMetadata } from './metadata';
@@ -225,7 +226,10 @@ function createConflict(
  * Detect conflicts between installed mods
  * Two mods conflict if they have overlapping file paths.
  */
-export async function detectConflicts(deadlockPath: string): Promise<ModConflict[]> {
+export async function detectConflicts(
+    deadlockPath: string,
+    options: { readOnly?: boolean } = {},
+): Promise<ModConflict[]> {
     // Track scan duration + cache hit rate so user-supplied diagnostic
     // reports tell us whether the conflict scan is actually the thing
     // freezing the main process on their machine. Without this we can
@@ -233,7 +237,10 @@ export async function detectConflicts(deadlockPath: string): Promise<ModConflict
     const scanStart = Date.now();
     const vpkStats: VpkParseStats = { hits: 0, misses: 0 };
 
-    const mods = await scanMods(deadlockPath);
+    // The inspection route must use the same rules without creating metadata IDs.
+    const mods = options.readOnly
+        ? (await scanModsReadOnly(deadlockPath)).filter(mod => !isReservedPriorityVpkPath(mod.path))
+        : await scanMods(deadlockPath);
     // The Locker cosmetics VPK and the Locker sound VPK deliberately override
     // the paths of the mods they pulled from (that's how a chosen card / sound
     // wins), so they would otherwise report a file conflict against every

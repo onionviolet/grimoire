@@ -9,6 +9,7 @@ import { configureFilter, filterStats, reloadBrowserFilter, checkBrowserFilterUp
 import type { BrowserFilterStats } from '../../../src/types/foundry';
 import { copyModsToDev } from '../services/devMods';
 import { syncForgeBridgeWithSettings } from '../services/forgeBridge';
+import { syncMcpWithSettings } from '../services/mcpBridge';
 import { hydrateOnBoot as hydrateSocialSession } from '../services/socialAuth';
 import { runExclusiveModMutation } from '../services/mods';
 import { prebuildHideoutScene } from '../services/hideoutScene';
@@ -74,6 +75,9 @@ ipcMain.handle('set-settings', async (_, patch: Partial<AppSettings>): Promise<A
     // Bring the DeadlockForge bridge up or down to match. Toggling it off must
     // actually close the socket, not just start refusing requests on it.
     void syncForgeBridgeWithSettings();
+    if (previous.experimentalMcp !== saved.experimentalMcp) {
+        await syncMcpWithSettings();
+    }
     // Startup skips the installed-mod check while the review is off, so turning
     // it on checks the library now instead of at the next launch.
     const deadlockPath = getActiveDeadlockPath();

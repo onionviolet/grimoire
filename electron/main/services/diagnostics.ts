@@ -141,7 +141,29 @@ async function readFullLog(path: string): Promise<string> {
     }
 }
 
-async function readLogTail(path: string, maxBytes: number): Promise<string> {
+/** First lines of recent warning/error records from the current rolling log. */
+export async function readRecentDiagnosticWarnings(limit: number) {
+    const raw = await readLogTail(getLogFilePath(), REPORT_TAIL_BYTES, null);
+    if (raw === null) return null;
+    const records = raw.split(/\r?\n/)
+        .map(line => /^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3})\] \[(warn|error)\] (.*)$/.exec(line))
+        .filter(record => record !== null)
+        .slice(-limit)
+        .reverse();
+    return records.map(([, timestamp, level, message]) => ({
+        timestamp,
+        level,
+        message: sanitize(message)
+            .replace(/(https?:\/\/)[^\s/]+:[^\s/]+@/gi, '$1<credentials>@')
+            .replace(/(https?:\/\/[^\s?#]+)[?#][^\s"'<>]*/gi, '$1<redacted>')
+            .replace(/(["']?(?:authorization|cookie|password|(?:api|session|access|refresh)[_ -]?(?:key|token)|secret)["']?\s*[:=]\s*).*/gi, '$1<redacted>')
+            .slice(0, 800),
+    }));
+}
+
+async function readLogTail(path: string, maxBytes: number): Promise<string>;
+async function readLogTail(path: string, maxBytes: number, unavailable: null): Promise<string | null>;
+async function readLogTail(path: string, maxBytes: number, unavailable?: null): Promise<string | null> {
     try {
         const stat = await fs.stat(path);
         const start = Math.max(0, stat.size - maxBytes);
@@ -150,12 +172,12 @@ async function readLogTail(path: string, maxBytes: number): Promise<string> {
         const fh = await fs.open(path, 'r');
         try {
             const buf = Buffer.alloc(length);
-            await fh.read(buf, 0, length, start);
-            return buf.toString('utf8');
+            const { bytesRead } = await fh.read(buf, 0, length, start);
+            return buf.toString('utf8', 0, bytesRead);
         } finally {
             await fh.close();
         }
     } catch (err) {
-        return `<could not read log file: ${err instanceof Error ? err.message : String(err)}>`;
+        return unavailable === null ? null : `<could not read log file: ${err instanceof Error ? err.message : String(err)}>`;
     }
 }

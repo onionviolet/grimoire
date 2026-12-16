@@ -132,6 +132,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
         return () => ipcRenderer.removeListener('copy-mods-to-dev-progress', listener);
     },
     getSettings: () => ipcRenderer.invoke('get-settings'),
+    mcp: {
+        getStatus: () => ipcRenderer.invoke('mcp:status'),
+        copyConfig: (format: import('../../src/types/mcp').McpConfigFormat) => ipcRenderer.invoke('mcp:copy-config', format),
+    },
     setSettings: (patch: Partial<AppSettings>) => ipcRenderer.invoke('set-settings', patch),
     disabledCompression: {
         inspect: () => ipcRenderer.invoke('disabled-compression:inspect'),

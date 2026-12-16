@@ -345,6 +345,33 @@ lift from rather than rebuild; the end state folds that logic into this Grimoire
   (sidecar binary invoked over IPC vs. a thin native addon). The CLI already exposes nearly
   every primitive, so a sidecar invoking `vpkmerge` subcommands is the low-friction path.
 
+## MCP-assisted repair proposals (2026-12-16)
+
+Weibao proposed manual playback for installed sound mods that have been trashed
+on GameBanana. The current Installed player depends on the stored preview URL.
+The rest of this section is Codex's proposed extension to that workflow.
+
+1. **Play the installed sound.** Add a manual audition action in Installed
+   details. List the selected VPK's sound entries, let the player choose one,
+   and decode that entry locally with the same vpkmerge voice-clip decoder used
+   by Foundry. If the player kept the preview as a loose audio file, let them
+   pick and play that locally as well. Show which variant and file the player is
+   hearing. Test an offline
+   mod with several different clips and one whose external chunk is missing.
+   Distinguish the mod's sound from whichever override currently wins in game.
+2. **Preview a repair in Foundry.** Resolve a reported resource or overlapping
+   entry to its mounted VPK, then open a proposed edit in Door Stuck. Reuse the
+   existing build review and temporary VPK previews for before/after auditions
+   and write-set comparison. Check the source identity, game build, and overlap
+   winners again before the player approves an install. Keep the original
+   available for rollback and use an in-game comparison to confirm the result.
+3. **Round-trip through an editor.** For a repair that needs a DAW, Blender,
+   or an image editor, export the selected asset with its original entry path,
+   format, dependencies and build fingerprint. Import the edited copy into
+   Foundry and re-run the same review. Start with one sound exported and returned
+   at its original event path. Add model/material round-trips only after each
+   importer can show which resources survive conversion.
+
 ## References
 
 - Engine surface: `vpkmerge/CLAUDE.md` (soundevents, texture, recolor, prism, vmat, model,

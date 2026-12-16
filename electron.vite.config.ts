@@ -68,6 +68,8 @@ export default defineConfig(({ mode }) => {
                     'electron-updater',
                     'electron-log',
                     '@grimoire/social-types',
+                    '@modelcontextprotocol/server',
+                    '@modelcontextprotocol/node',
                     'zod',
                     'yaml',
                     'meshoptimizer',
