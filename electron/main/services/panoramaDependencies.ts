@@ -1,7 +1,9 @@
 import { promises as fs } from 'fs';
 import { tmpdir } from 'os';
 import { join, relative, sep } from 'path';
+import { crc32 } from 'zlib';
 import { runVpkmergeStdout } from './modMerger';
+import { parseVpkDirectoryCached, readVpkEntryBytes } from './vpk';
 
 /**
  * Reads the Panorama files a mod ships and lists what each one loads.
@@ -200,6 +202,47 @@ export function doubleStyleLoads(refs: PanoramaReference[]): PanoramaDoubleLoad[
     return found;
 }
 
+const CODE_ENTRY = /^panorama\/(?:layout|scripts|styles)\/.+\.(?:vxml_c|vjs_c|vts_c|vcss_c)$/i;
+
+/** The DATA block of a compiled resource, or null when the header or block table is not intact. */
+function dataBlock(resource: Buffer): Buffer | null {
+    if (resource.length < 16) return null;
+    const table = 8 + resource.readUInt32LE(8);
+    const count = resource.readUInt32LE(12);
+    for (let i = 0; i < count; i++) {
+        const at = table + i * 12;
+        if (at + 12 > resource.length) return null;
+        if (resource.toString('latin1', at, at + 4) !== 'DATA') continue;
+        const start = at + 4 + resource.readUInt32LE(at + 4);
+        const end = start + resource.readUInt32LE(at + 8);
+        return end <= resource.length ? resource.subarray(start, end) : null;
+    }
+    return null;
+}
+
+/**
+ * Source text of an entry that stores it uncompressed, which vpkmerge 0.30.1
+ * leaves as raw-only: layouts whose DATA block is a CRC32, a zero name count
+ * and the XML (the Deadlock Utils pack, 2026-12-16), and every `.vts_c` script,
+ * whose DATA block is the script itself. A layout must match its checksum.
+ * A script has none, so it must at least be non-empty UTF-8 without NULs. Null
+ * means still unreadable, so a damaged file keeps its launch finding.
+ */
+export function plainPanoramaSource(entry: string, resource: Buffer): string | null {
+    const data = dataBlock(resource);
+    if (!data) return null;
+    let text: Buffer;
+    if (/\.vts_c$/i.test(entry)) {
+        text = data;
+    } else {
+        if (data.length < 6 || data.readUInt16LE(4) !== 0) return null;
+        text = data.subarray(6);
+        if (crc32(text) !== data.readUInt32LE(0)) return null;
+    }
+    if (!text.length || text.includes(0)) return null;
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(text); } catch { return null; }
+}
+
 async function panoramaDump(vpkPath: string): Promise<PanoramaDump | null> {
     let signature: string;
     try {
@@ -212,12 +255,20 @@ async function panoramaDump(vpkPath: string): Promise<PanoramaDump | null> {
     try {
         await runVpkmergeStdout(['panorama', 'dump', '--vpk', vpkPath, '--out-dir', dir, '--panorama-only', '--no-raw'], DUMP_TIMEOUT_MS);
         const dump: PanoramaDump = { decoded: new Set(), refs: [], panels: [] };
-        for (const file of await files(dir)) {
-            const from = `${relative(dir, file).split(sep).join('/').toLowerCase()}_c`;
-            const text = await fs.readFile(file, 'utf8');
+        const add = (from: string, text: string) => {
             dump.decoded.add(from);
             dump.refs.push(...referencesInSource(from, text));
             dump.panels.push(...panelTypesInLayout(from, text));
+        };
+        for (const file of await files(dir)) {
+            add(`${relative(dir, file).split(sep).join('/').toLowerCase()}_c`, await fs.readFile(file, 'utf8'));
+        }
+        for (const path of parseVpkDirectoryCached(vpkPath) ?? []) {
+            const from = path.toLowerCase();
+            if (!CODE_ENTRY.test(from) || dump.decoded.has(from)) continue;
+            const bytes = readVpkEntryBytes(vpkPath, path);
+            const text = bytes && plainPanoramaSource(from, bytes);
+            if (text) add(from, text);
         }
         cache.set(signature, dump);
         if (cache.size > 200) cache.delete(cache.keys().next().value as string);
