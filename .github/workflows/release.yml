@@ -12,8 +12,13 @@ on:
         default: true
         type: boolean
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -78,6 +83,12 @@ jobs:
       - name: Install dependencies
         working-directory: grimoire
         run: pnpm install --frozen-lockfile
+
+      # pnpm 10 skips dependency install scripts. Foundry needs the binary
+      # from the locked package even when no system FFmpeg is available.
+      - name: Install bundled FFmpeg
+        working-directory: grimoire
+        run: node node_modules/ffmpeg-static/install.js
 
       # Every platform needs the same fork catalog and YCoCg capabilities.
       # Carry the pinned upstream reader repair without changing either repo.
@@ -257,6 +268,7 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     if: startsWith(github.ref, 'refs/tags/')
 
     permissions:
@@ -297,12 +309,14 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           draft: ${{ inputs.draft || false }}
+          name: ${{ github.ref_name }}
           body_path: release-notes.md
           files: artifacts/*
 
   aur-publish:
     needs: release
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     # Disabled on the fork: the AUR package and its signing key belong to the
     # upstream release pipeline, and fork builds must not publish there. Linux
     # artifacts now build (the flatpak job repackages them), so this could be
@@ -384,8 +398,8 @@ jobs:
         shell: bash
         run: |
           cd aur-repo
-          git config user.name "esocidae"
-          git config user.email "slusheliott@gmail.com"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add PKGBUILD .SRCINFO
           if git diff --cached --quiet; then
             echo "No changes to push; AUR already matches."
@@ -397,6 +411,7 @@ jobs:
   apt-publish:
     needs: release
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     # Dormant until the R2 bucket + secrets exist and you set the repo variable
     # APT_PUBLISH_ENABLED to "true". Until then this is skipped, so releases
     # stay green while the apt repo isn't wired up. See docs/apt-repo.md.
@@ -487,6 +502,7 @@ jobs:
   flatpak-publish:
     needs: release
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     if: startsWith(github.ref, 'refs/tags/') && inputs.draft != true
 
     permissions:
@@ -576,8 +592,8 @@ jobs:
         run: |
           set -euo pipefail
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git config user.name "esocidae"
-          git config user.email "slusheliott@gmail.com"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add flatpak/com.grimoiremods.Grimoire.yml flatpak/com.grimoiremods.Grimoire.metainfo.xml
           if git diff --cached --quiet; then
             echo "No changes to push; manifest already matches."

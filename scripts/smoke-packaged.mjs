@@ -33,6 +33,13 @@ let watchdog;
 try {
     const packaged = nix ? await realpath(source) : join(root, process.platform === 'darwin' ? 'Grimoire.app' : 'app');
     if (!nix) await cp(source, packaged, { recursive: true, verbatimSymlinks: true });
+    if (!nix) {
+        const converter = join(packaged, resources, 'app.asar.unpacked', 'node_modules', 'ffmpeg-static',
+            process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
+        const { stdout } = await promisify(execFile)(converter, ['-version'], { windowsHide: true, timeout: 15000 });
+        assert.match(stdout, /^ffmpeg version /);
+        console.log('PASS packaged Foundry audio converter');
+    }
     const deadlockPath = join(root, 'deadlock-fixture');
     const citadel = join(deadlockPath, 'game', 'citadel');
     const gameinfo = join(citadel, 'gameinfo.gi');
