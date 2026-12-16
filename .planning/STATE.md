@@ -1,16 +1,18 @@
 ---
 status: release-candidate-preparation
-current_focus: Fork v1.36.1 packaging and release verification
+current_focus: Fork v1.36.2 packaging and release verification
 last_updated: "2026-12-16"
-previous_release: v1.28.2
-candidate_version: v1.36.1
+previous_release: v1.36.1
+candidate_version: v1.36.2
 upstream_source: 6fec44a1
 upstream_reviewed: e3d60e9a
 ---
 
 # Project State
 
-The current fork candidate is v1.36.1, one patch above upstream stable v1.36.0.
+The current fork candidate is v1.36.2, based on the published v1.36.1 fork.
+The [AI integration guide](../docs/guide/ai-integration.md) covers opt-in access, repair review and backup recovery.
+An isolated Electron test confirmed offline playback, editor import, discard, stale review refusal, a 6 dB gain reduction, exact backup, and restoration of a missing localization token without replacing authored text.
 See the [release intake](../docs/RECONCILE_2026-12-16.md) for the selected upstream fixes
 and the [changelog](../CHANGELOG.md) for the approved release text.
 Verify the three packaged builds and public assets in the fork's Release workflow.

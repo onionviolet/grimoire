@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here. Format is loosely based on [Keep a Changelog](https://keepachangelog.com/), and the project adheres to semantic versioning.
 
+## [1.36.2] - 2026-12-16
+
+- Refresh Installed after adding or changing mods with another tool.
+- Play sounds from installed mods or local audio files, even when a GameBanana preview is gone.
+- Enable AI integration (MCP) in Experimental Features to inspect mods, conflicts, crashes and recent errors. Review proposed repairs in Grimoire before applying them. Grimoire keeps a backup of the original mod.
+
+Close Deadlock and Grimoire before running the Windows installer.
+
 ## [1.36.1] - 2026-12-16
 
 This fork release brings together the changes since v1.28.2. Start in **Installed → Check file winners** to see which packages supply the files Deadlock is expected to load.
