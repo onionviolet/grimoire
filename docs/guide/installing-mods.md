@@ -42,6 +42,8 @@ Drag in any number of files, or browse to them. Names come from the filenames an
 
 One catch: drag the `.zip` itself, not a file you dragged out of an opened zip window.
 
+If you copied a VPK directly to your addons folder or installed it with another tool, choose **Refresh** on the **Installed** tab. Grimoire rescans your local mods, including when the list is empty.
+
 ## If Grimoire warns about suspicious files
 
 Some archives contain files that are not typical for a Deadlock mod. Grimoire flags these and lists what it found.

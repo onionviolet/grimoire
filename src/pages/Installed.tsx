@@ -156,6 +156,7 @@ import { sortInstalledEntries, type InstalledSortMode } from '../lib/installedSo
 import { EMPTY_CUSTOM_TAGS, EMPTY_TAG_ORDER, customTagsForMods, useInstalledTagsStore } from '../stores/installedTagsStore';
 import { InstalledOptionsMenu } from '../components/installed/InstalledOptionsMenu';
 import { InstalledIssuesButton, InstalledIssuesModal } from '../components/installed/InstalledIssuesModal';
+import RefreshInstalledModsButton from '../components/installed/RefreshInstalledModsButton';
 import { useInstalledIssuesStore } from '../stores/installedIssuesStore';
 import { ModCard } from '../components/installed/ModCard';
 import { EMPTY_LIST_IDS } from '../components/installed/emptyIds';
@@ -3553,7 +3554,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
           title={t('installed.empty.noModsTitle')}
           description={t('installed.empty.noMods')}
           action={
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center justify-center gap-3">
               <Button onClick={() => navigate('/browse')} icon={Search}>
                 {t('installed.actions.browseMods')}
               </Button>
@@ -3561,6 +3562,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
                 {t('installed.actions.importCustomMod')}
               </Button>
               <ImportSourceMenu onImported={() => void loadMods()} />
+              <RefreshInstalledModsButton />
             </div>
           }
         />
@@ -3617,6 +3619,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
               <Loader2 className="h-4 w-4 animate-spin text-accent" aria-hidden />
               {t('installed.actions.bulkUndoing')}
             </span>}
+            <RefreshInstalledModsButton toolbar />
             <button type="button" onClick={() => void openModsFolder().catch(() => {})} className={installedToolbarIconClass}
               aria-label={t('installed.actions.openModsFolder')} title={t('installed.actions.openModsFolder')}>
               <FolderOpen className="h-4 w-4" aria-hidden />

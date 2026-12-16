@@ -2669,6 +2669,7 @@
       "addCustomMod": "Add local mods",
       "addCustomModHint": "Add local mods: import VPKs or archives from disk, with names and thumbnails",
       "openModsFolder": "Open mods folder",
+      "refreshInstalled": "Refresh installed mods",
       "exitSelectionMode": "Exit selection mode",
       "selectMultiple": "Select multiple mods",
       "selectMultipleHint": "Select multiple mods for bulk delete, enable, or disable",
