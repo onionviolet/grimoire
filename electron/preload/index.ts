@@ -1036,6 +1036,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
             ipcRenderer.invoke('foundry:inspectSoundConflicts', writeSet),
         inspectAssetSources: (paths: string[]): Promise<FoundryAssetSourcesInspection> =>
             ipcRenderer.invoke('foundry:inspectAssetSources', paths),
+        installedSounds: (modId: string) => ipcRenderer.invoke('foundry:installedSounds', modId),
+        exportInstalledSound: (modId: string, entry: string) => ipcRenderer.invoke('foundry:exportInstalledSound', modId, entry),
         auditionSourceClip: (modId: string, entryPath: string): Promise<string | null> =>
             ipcRenderer.invoke('foundry:auditionSourceClip', modId, entryPath),
         checkAudioPaths: (paths: string[]): Promise<string[]> =>

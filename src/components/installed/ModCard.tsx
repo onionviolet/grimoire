@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMou
 import { useTranslation } from 'react-i18next';
 import { gameBananaCategoryLabel } from '../../lib/gameBananaCategories';
 import { RequirementWarning } from '../requirements/RequirementWarning';
-import { Loader2, Trash2, AlertTriangle, FolderOpen, FilePlus, Files, ImagePlus, Download, Info, Wrench, Hammer, Layers, Scissors, Share2, Beaker, PowerOff, Tag as TagIcon, MoreHorizontal, Link2, Banana, Fingerprint, ExternalLink, Star, ImageDown, Link, ArrowLeftRight, Rotate3d, ArrowUpToLine } from 'lucide-react';
+import { Volume2, Loader2, Trash2, AlertTriangle, FolderOpen, FilePlus, Files, ImagePlus, Download, Info, Wrench, Hammer, Layers, Scissors, Share2, Beaker, PowerOff, Tag as TagIcon, MoreHorizontal, Link2, Banana, Fingerprint, ExternalLink, Star, ImageDown, Link, ArrowLeftRight, Rotate3d, ArrowUpToLine } from 'lucide-react';
 import type { EntrySwapTarget } from '../../lib/modEntries';
 import { MenuContent, MenuItem, MenuLabel, MenuRoot, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from '../common/menu';
 import { showToast } from '../../stores/toastStore';
@@ -24,6 +24,7 @@ import type { GameBananaRemoval } from '../../types/gamebanana';
 import { isCardSelectClick } from './selection';
 import ModThumbnail from '../ModThumbnail';
 import { RevealImage } from '../common/RevealImage';
+import { InstalledAudio } from './InstalledAudio';
 import AudioPreviewPlayer from '../AudioPreviewPlayer';
 import PriorityEditor from '../PriorityEditor';
 import { getHeroRenderPath, getHeroFacePosition } from '../../lib/lockerUtils';
@@ -468,6 +469,7 @@ export function ModCard({
   const backups = useModBackupsStore((state) => state.backups);
   const backupIdentity = getModBackupIdentity(mod, mod.fileName, mod.name);
   const modBackups = backups.filter((backup) => backup.identityKey === backupIdentity);
+  const [audioOpen, setAudioOpen] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
   const setBackupToDelete = useModBackupsStore((state) => state.setDeleteTarget);
   const heroByCategoryId = useCategoryStore((state) => state.heroByCategoryId);
@@ -788,6 +790,7 @@ export function ModCard({
         </MenuItem>
       )}
       {onPinPreview && <MenuItem icon={Rotate3d} onSelect={onPinPreview}>{t('installed.card.pinPreview')}</MenuItem>}
+      <MenuItem icon={Volume2} onSelect={() => setAudioOpen(true)}>{t('installed.audio.title')}</MenuItem>
       {onOpenDoorStuck && <MenuItem icon={Hammer} onSelect={onOpenDoorStuck}>{t('installed.card.openDoorStuck')}</MenuItem>}
       {hasSecondaryActions && <MenuSeparator />}
       {onSoloLaunch && (
@@ -935,6 +938,8 @@ export function ModCard({
   );
   // Isolate the negative-z backdrop without forcing a GPU surface per card.
   return (
+    <>
+    {audioOpen && <InstalledAudio name={mod.name} variants={group?.variants ?? [mod]} onClose={() => setAudioOpen(false)} />}
     <MenuRoot onOpenChange={(open) => { if (!open) setPointerImageSrc(null); }}>
       {/* Disabled in select mode so right-click doesn't fight the full-card
           select overlay. The thumbnail's own image menu is switched off on
@@ -1150,5 +1155,6 @@ export function ModCard({
         <DeferredMenuItems>{renderCardMenuItems}</DeferredMenuItems>
       </MenuContent>
     </MenuRoot>
+    </>
   );
 }

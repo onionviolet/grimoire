@@ -2646,6 +2646,18 @@
     }
   },
   "installed": {
+    "audio": {
+      "title": "Play local audio",
+      "variant": "Installed file",
+      "source": "Hear the selected file, even when another mod takes priority in game.",
+      "clip": "Sound entry",
+      "loading": "Reading local audio…",
+      "empty": "This file has no compiled sounds.",
+      "export": "Export MP3",
+      "open": "Open audio file…",
+      "unavailable": "Couldn’t read this sound. Check for missing VPK parts or an unsupported codec.",
+      "invalid": "Choose an audio file up to 32 MB."
+    },
     "backups": {
       "menuTrigger": "Backups",
       "deleteNamed": "Delete backup {{name}}",

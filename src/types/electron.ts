@@ -1948,6 +1948,8 @@ export interface ElectronAPI {
         /** Audition the clip an installed VPK actually writes, extracted from
          *  that VPK rather than from the game paks. Null when the entry is
          *  missing or the codec cannot be decoded. */
+        installedSounds: (modId: string) => Promise<string[]>;
+        exportInstalledSound: (modId: string, entry: string) => Promise<import('./foundry').FoundryAssetExportResult>;
         auditionSourceClip: (modId: string, entryPath: string) => Promise<string | null>;
         /** Filter a list of absolute audio paths down to those still on disk. */
         checkAudioPaths: (paths: string[]) => Promise<string[]>;

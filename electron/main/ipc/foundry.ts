@@ -31,8 +31,8 @@ import {
     foundryBuildDiff,
 } from '../services/foundryCatalog';
 import { getCitadelPath } from '../services/deadlock';
-import { readVpkEntryBytes } from '../services/vpk';
-import { scanMods } from '../services/mods';
+import { parseVpkEntryStats, readVpkEntryBytes } from '../services/vpk';
+import { scanModsReadOnly } from '../services/mods';
 import { buildHeroEffectVpkForExport } from '../services/heroColors';
 import { discoverRecolorEntries } from '../services/foundryRecolor';
 import { exportVpkViaDialog } from '../services/foundryExport';
@@ -362,6 +362,34 @@ ipcMain.handle(
     }
 );
 
+async function installedSounds(modId: string) {
+    if (typeof modId !== 'string' || !modId.trim()) throw new Error('Missing mod ID');
+    const mods = await scanModsReadOnly(requireDeadlockPath());
+    const owner = mods.find(mod => mod.id === modId) ?? mods.find(mod => mod.metaKey === modId);
+    if (!owner) throw new Error('That mod is no longer installed.');
+    const entries = parseVpkEntryStats(owner.path);
+    if (!entries) throw new Error('Cannot read sound index.');
+    return { owner, sounds: entries.filter(entry => /\.vsnd_c$/i.test(entry.path)) };
+}
+
+ipcMain.handle('foundry:installedSounds', async (_event, modId: string) =>
+    (await installedSounds(modId)).sounds.map(entry => entry.path).sort()
+);
+
+async function localClip(modId: string, path: string) {
+    const { owner, sounds } = await installedSounds(modId);
+    const entry = sounds.find(sound => sound.path === path);
+    if (!entry || entry.size > 32 * 1024 * 1024) return null;
+    void pruneModClips();
+    return ensureModClip(owner.path, entry.path);
+}
+
+ipcMain.handle('foundry:exportInstalledSound', async (_event, modId: string, path: string) => {
+    const audio = await localClip(modId, path);
+    if (!audio) throw new Error('Cannot decode this sound.');
+    return saveFoundryAsset(Buffer.from(audio.split(',')[1], 'base64'), basename(path).replace(/\.vsnd_c$/i, ''), '.mp3', 'MP3 audio');
+});
+
 // Audition the clip an installed addon actually writes at an exact entry path.
 // Read-only in every sense: it extracts to a cache, and never touches the
 // inspected VPK, its enabled state, or its priority. The mod is resolved by id
@@ -376,11 +404,7 @@ ipcMain.handle(
         if (typeof entryPath !== 'string' || !entryPath.trim()) {
             throw new Error('An audition needs an exact VPK entry path');
         }
-        const mods = await scanMods(requireDeadlockPath());
-        const owner = mods.find((mod) => mod.id === modId || mod.metaKey === modId);
-        if (!owner) throw new Error('That mod is no longer installed.');
-        void pruneModClips();
-        return ensureModClip(owner.path, entryPath);
+        return localClip(modId, entryPath);
     }
 );
 
