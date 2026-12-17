@@ -1158,6 +1158,7 @@
     },
     "draft": {
       "audioRestored": "Audio selection and edits restored. Pick the same file again to audition it.",
+      "audioMissing": "The audio file from your saved draft is gone. Pick a file again to continue.",
       "failed": "Could not keep your draft on this device. Save your work before leaving Door Stuck.",
       "unknownParts": "Some edited parts are no longer in this model. Your draft is kept.",
       "keepAvailable": "Keep available parts"
