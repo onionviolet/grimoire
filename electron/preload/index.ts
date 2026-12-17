@@ -613,6 +613,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     reviewMountRepair: () => ipcRenderer.invoke('review-mount-repair'),
     fixGameinfo: (token) => ipcRenderer.invoke('fix-gameinfo', token),
     getPerformanceConfigStatus: () => ipcRenderer.invoke('get-performance-config-status'),
+    getGameConvarAvailability: () => ipcRenderer.invoke('get-game-convar-availability'),
     getConfigKeyIndex: () => ipcRenderer.invoke('get-config-key-index'),
     getConfigWorkspace: () => ipcRenderer.invoke('config-workspace:read'),
     applyConfigWorkspace: (update) => ipcRenderer.invoke('config-workspace:apply', update),

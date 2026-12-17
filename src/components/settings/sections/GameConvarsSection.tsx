@@ -8,11 +8,13 @@ import { Select } from '../../common/forms';
 import OutOfRangeDialog from '../../performance/OutOfRangeDialog';
 import {
   clearPerformanceConvars,
+  getGameConvarAvailability,
   getPerformanceConfigStatus,
   setPerformanceAdvancedConvars,
   setPerformanceHudConvars,
 } from '../../../lib/api';
 import type {
+  GameConvarAvailability,
   PerformanceConfigStatus,
   PerformanceConvarOrigin,
   PerformanceConvarState,
@@ -212,6 +214,9 @@ export default function GameConvarsSection() {
   // Result of the last reset, which is the one action that can legitimately do
   // nothing (no Grimoire line to remove). Reported verbatim.
   const [actionNote, setActionNote] = useState<string | null>(null);
+  // Which settings this Deadlock build still has. Null until known, and when the
+  // game files cannot be read: then every control shows as before.
+  const [availability, setAvailability] = useState<Record<string, GameConvarAvailability> | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -219,6 +224,8 @@ export default function GameConvarsSection() {
     } catch {
       setStatus(null);
     }
+    // Cached per game build in the main process, so a focus refresh is cheap.
+    getGameConvarAvailability().then(setAvailability, () => setAvailability(null));
   }, []);
 
   useEffect(() => {
@@ -403,6 +410,14 @@ export default function GameConvarsSection() {
     );
   };
 
+  /** The game no longer has this setting, so a value for it does nothing. */
+  const isGone = (key: string) => availability?.[key] === 'missing';
+  const ServerOnly = ({ convarKey }: { convarKey: string }) =>
+    availability?.[convarKey] === 'server' ? (
+      <ControlNotice tone="muted">{t('settings.gameConvars.serverOnly')}</ControlNotice>
+    ) : null;
+  const gone = [...HUD_CONTROLS, ...LEVEL_CONTROLS, ...ADVANCED_CONTROLS].filter((control) => isGone(control.key));
+
   /** True when `requires` is off, so the control is inert and reads disabled. */
   const isInert = (requires?: string) => {
     if (!requires) return false;
@@ -454,7 +469,7 @@ export default function GameConvarsSection() {
       )}
 
       <div className="grid gap-3 lg:grid-cols-2">
-        {HUD_CONTROLS.map((control) => {
+        {HUD_CONTROLS.filter((control) => !isGone(control.key)).map((control) => {
           const state = status?.convarStates?.[control.key];
           const edit = pending[control.key];
           const effective = effectiveValueOf(control.key);
@@ -501,6 +516,7 @@ export default function GameConvarsSection() {
                 </ControlNotice>
               )}
               {requires && <Dependency requires={requires} />}
+              <ServerOnly convarKey={control.key} />
               <AutoexecConflict convarKey={control.key} />
             </ControlCell>
           );
@@ -508,7 +524,7 @@ export default function GameConvarsSection() {
       </div>
 
       <div className="grid gap-3 lg:grid-cols-2">
-        {LEVEL_CONTROLS.map((control) => {
+        {LEVEL_CONTROLS.filter((control) => !isGone(control.key)).map((control) => {
           const state = status?.convarStates?.[control.key];
           const edit = pending[control.key];
           const effective = effectiveValueOf(control.key);
@@ -560,6 +576,7 @@ export default function GameConvarsSection() {
               <p className="mt-1.5 text-xs text-text-secondary">
                 {t(`settings.gameConvars.levelDescription.${control.key}`)}
               </p>
+              <ServerOnly convarKey={control.key} />
               <AutoexecConflict convarKey={control.key} />
             </ControlCell>
           );
@@ -567,7 +584,7 @@ export default function GameConvarsSection() {
       </div>
 
       <div className="grid gap-3 lg:grid-cols-2">
-        {ADVANCED_CONTROLS.map((control) => {
+        {ADVANCED_CONTROLS.filter((control) => !isGone(control.key)).map((control) => {
           const state = status?.convarStates?.[control.key];
           const edit = pending[control.key];
           const fileValue = fileValueOf(control.key);
@@ -666,11 +683,49 @@ export default function GameConvarsSection() {
                 </ControlNotice>
               )}
               {requires && <Dependency requires={requires} />}
+              <ServerOnly convarKey={control.key} />
               <AutoexecConflict convarKey={control.key} />
             </ControlCell>
           );
         })}
       </div>
+
+      {gone.length > 0 && (
+        <details className="group rounded-sm border border-hl/[0.07]">
+          <summary className="cursor-pointer select-none px-3 py-2 text-xs text-text-secondary hover:text-text-primary">
+            {t('settings.gameConvars.gone.title', { count: gone.length })}
+          </summary>
+          <div className="space-y-3 px-3 pb-3">
+            <p className="text-xs text-text-secondary max-w-2xl">{t('settings.gameConvars.gone.description')}</p>
+            <div className="grid gap-3 lg:grid-cols-2">
+              {gone.map((control) => {
+                const state = status?.convarStates?.[control.key];
+                const edit = pending[control.key];
+                const written = fileValueOf(control.key) !== null;
+                return (
+                  <ControlCell
+                    key={control.key}
+                    label={controlLabel(control.key, t)}
+                    badge={state && <ValueStateBadge state={state} />}
+                    reset={
+                      state && (
+                        <ResetControlButton
+                          onClick={() => stageEdit(control.key, { kind: 'clear' })}
+                          disabled={busy || !canInspect || edit?.kind === 'clear' || !written}
+                        />
+                      )
+                    }
+                  >
+                    <ControlNotice tone="muted">
+                      {written ? t('settings.gameConvars.gone.written', { value: fileValueOf(control.key) }) : t('settings.gameConvars.gone.unset')}
+                    </ControlNotice>
+                  </ControlCell>
+                );
+              })}
+            </div>
+          </div>
+        </details>
+      )}
 
       {outOfRangePrompt && promptControl && (
         <OutOfRangeDialog

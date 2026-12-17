@@ -1130,6 +1130,10 @@ export async function fixGameinfo(): Promise<GameinfoStatus> {
   return window.electronAPI.fixGameinfo();
 }
 
+export async function getGameConvarAvailability(): Promise<Record<string, GameConvarAvailability> | null> {
+  return window.electronAPI.getGameConvarAvailability();
+}
+
 export async function getPerformanceConfigStatus(): Promise<PerformanceConfigStatus> {
   return window.electronAPI.getPerformanceConfigStatus();
 }
@@ -1390,7 +1394,7 @@ export function conflictPairKey(a: string, b: string): string {
 // Profile wire types are single-sourced in types/electron.ts; re-exported
 // here to preserve this module's existing import surface.
 export type { Profile, ProfileMod, ProfileCrosshairSettings, ApplyProfileResult } from '../types/electron';
-import type { GameinfoStatus, Profile, ProfileCrosshairSettings, ApplyProfileResult, ProfileApplyPreview, PerformanceConfigStatus, PerformancePresetSummary, PerformanceLatestInfo, EditorCandidate, LockerImageVariant, LockerImageEdit, CropRect } from '../types/electron';
+import type { GameinfoStatus, Profile, ProfileCrosshairSettings, ApplyProfileResult, ProfileApplyPreview, PerformanceConfigStatus, GameConvarAvailability, PerformancePresetSummary, PerformanceLatestInfo, EditorCandidate, LockerImageVariant, LockerImageEdit, CropRect } from '../types/electron';
 
 export async function getProfiles(): Promise<Profile[]> {
   return window.electronAPI.getProfiles();

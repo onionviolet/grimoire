@@ -324,6 +324,9 @@ export interface PerformancePresetSummary {
 
 /** State of the applied performance preset in gameinfo.gi.
  *  'wiped' means it was applied before but a game update reset the file. */
+/** Whether the installed game still has a gameinfo.gi setting. See gameConvarAvailability.ts. */
+export type GameConvarAvailability = 'client' | 'server' | 'missing';
+
 export interface PerformanceConfigStatus {
     state: 'not-applied' | 'applied' | 'wiped' | 'error';
     /** Which preset the file's marker names; null when nothing is applied. */
@@ -1565,6 +1568,8 @@ export interface ElectronAPI {
     reviewMountRepair: () => Promise<MountImpact>;
     fixGameinfo: (token?: string) => Promise<GameinfoStatus>;
     getPerformanceConfigStatus: () => Promise<PerformanceConfigStatus>;
+    /** Null when the game's libraries cannot be read. */
+    getGameConvarAvailability: () => Promise<Record<string, GameConvarAvailability> | null>;
     getConfigKeyIndex: () => Promise<readonly ConfigKeyDefinition[]>;
     getConfigWorkspace: () => Promise<import('./configWorkspace').ConfigWorkspaceSnapshot>;
     applyConfigWorkspace: (update: import('./configWorkspace').ConfigWorkspaceUpdate) => Promise<import('./configWorkspace').ConfigWorkspaceSnapshot>;
