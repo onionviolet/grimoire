@@ -11,7 +11,8 @@ import { writeNativeVpk } from './nativeVpk';
 import { parseVpkDirectory, readVpkEntryBytes } from './vpk';
 const h = vi.hoisted(() => ({ root: '', mods: [] as Mod[], metadata: {} as Record<string, ModMetadata> }));
 vi.mock('electron', () => ({ app: { getPath: () => h.root, getAppPath: () => process.cwd(), getVersion: () => '1.30.1', isPackaged: false } }));
-vi.mock('../utils/paths', () => ({ getUserDataPath: () => h.root }));
+// Keep the real resource path: without a local vpkmerge build (as on CI) the merge needs the bundled binary.
+vi.mock('../utils/paths', async importOriginal => ({ ...await importOriginal<typeof import('../utils/paths')>(), getUserDataPath: () => h.root }));
 vi.mock('./settings', () => ({ loadSettings: () => ({}) }));
 vi.mock('./mods', () => ({ scanMods: async () => {
   const path = join(h.root, 'merged_dir.vpk');
