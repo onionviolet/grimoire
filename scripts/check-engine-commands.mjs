@@ -9,7 +9,7 @@
 // tiny VPKs written here for the JSON checks.
 //
 // CONTRACTS is the list of what electron/main passes to the engine. It is built
-// from every runVpkmerge* call site; electron/main/services/engineContracts.test.ts
+// from every runVpkmerge* call site; scripts/check-engine-commands.test.ts
 // fails when the app calls a command or flag that is not listed here.
 //
 // Usage: pnpm engine:check [--binary <path>] [--strict] [--fork]
