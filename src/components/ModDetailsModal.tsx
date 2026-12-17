@@ -65,6 +65,7 @@ import { heroNameForLabel } from '../lib/heroNames';
 import { useCategoryStore } from '../stores/categoryStore';
 import { HeroTagLabel } from './installed/chips';
 import { RemovedNotice } from './installed/RemovedTag';
+import { ModLicenseSection } from './modDetails/ModLicenseSection';
 
 type ModDetailsNavigationDirection = 'previous' | 'next';
 
@@ -1771,6 +1772,8 @@ function ModDetailsModal({
                   </div>
                 </section>
               )}
+
+              {mod.license && <ModLicenseSection key={mod.id} license={mod.license} onLinkClick={handleRichHtmlClick} />}
 
               <section>
                 <button

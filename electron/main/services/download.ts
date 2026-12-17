@@ -6,6 +6,7 @@ import { BrowserWindow } from 'electron';
 import { assertVpkSafety } from './modSafety';
 import { getDisabledPath } from './deadlock';
 import { extractArchive, isArchive, checkOneClickOptOut, scanSuspiciousFiles, resolveInstallableVpk, type ExtractedVpk, type RejectedVpk } from './extract';
+import { installConfigDownload, type ConfigModSource } from './configMods';
 import { getCursorPacks, installCursorArchive, setActiveCursorPack, type CursorPackSource } from './cursorPacks';
 import { buildVpkIndexBySize } from './vpkVariantIndex';
 import { randomUUID } from 'crypto';
@@ -727,6 +728,23 @@ async function installAsCursorMod(
     return true;
 }
 
+/**
+ * Some config mods ship loose .cfg files. They are kept turned off, whatever
+ * the auto-enable setting says: a cfg runs console commands, so the user reads
+ * it on the Config page first. True when the download held any.
+ */
+async function installAsConfigMod(
+    path: string,
+    workDir: string,
+    source: ConfigModSource,
+    mainWindow: BrowserWindow | null,
+): Promise<boolean> {
+    const mods = await installConfigDownload(path, workDir, source);
+    if (mods.length === 0) return false;
+    mainWindow?.webContents.send('config-mod-installed', { name: source.name });
+    return true;
+}
+
 /** Title-case a variant folder for display: `Tailed_mod_Beard` -> `Tailed Mod Beard`. */
 function prettifyVariant(folder: string): string {
     return folder
@@ -1076,6 +1094,14 @@ async function executeDownload(
             if (!managed) mainWindow?.webContents.send('download-complete', { modId, fileId });
             return { installedVpks: [] };
         }
+        if (extractedVpks.length === 0 && rejected.length === 0 && await installAsConfigMod(downloadPath, workDir, {
+            name: details.name,
+            gameBananaId: modId,
+            gameBananaFileId: fileId,
+        }, mainWindow)) {
+            if (!managed) mainWindow?.webContents.send('download-complete', { jobId: job.jobId, modId, fileId });
+            return { installedVpks: [] };
+        }
         // Nothing survived the identity gate. Finishing quietly here is what
         // made a mod look like it had simply vanished: the queue reported
         // success and no row ever appeared. Say what was actually in the
@@ -1182,6 +1208,9 @@ async function executeDownload(
             abort
         );
         installedVpks = renamed.map((r) => r.fileName);
+    } else if (await installAsConfigMod(downloadPath, workDir, { name: details.name, gameBananaId: modId, gameBananaFileId: fileId }, mainWindow)) {
+        if (!managed) mainWindow?.webContents.send('download-complete', { jobId: job.jobId, modId, fileId });
+        return { installedVpks: [] };
     }
 
     // Save metadata for each installed VPK
@@ -1580,6 +1609,14 @@ async function executeOneClickDownload(
             gameBananaFileId: resolvedFileId,
         })) {
             mainWindow?.webContents.send('download-complete', { modId, fileId });
+            return { installedVpks: [] };
+        }
+        if (extractedVpks.length === 0 && rejected.length === 0 && await installAsConfigMod(downloadPath, workDir, {
+            name: oneClickModName,
+            gameBananaId: realModId,
+            gameBananaFileId: resolvedFileId,
+        }, mainWindow)) {
+            mainWindow?.webContents.send('download-complete', { jobId: job.jobId, modId, fileId });
             return { installedVpks: [] };
         }
         // Same as the queue path: an install that gates everything away must

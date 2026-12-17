@@ -6,12 +6,27 @@ export const CROSSHAIR_START = '// === CROSSHAIR SETTINGS (Mod Manager) ===';
 export const CROSSHAIR_END = '// === END CROSSHAIR ===';
 export const COMMANDS_START = '// === AUTOEXEC COMMANDS (Mod Manager) ===';
 export const COMMANDS_END = '// === END COMMANDS ===';
+// One section per config mod that is turned on: `<start><id>: <name> ===`.
+const CONFIG_MOD_START = '// === CONFIG MOD ';
+const CONFIG_MOD_END = '// === END CONFIG MOD ===';
+const CONFIG_MOD_HEADER = /^\/\/ === CONFIG MOD ([\w-]+): (.*) ===$/;
+
+export interface AutoexecConfigMod { id: string; name: string; body: string }
+
+/** A line that would open or close a managed section if a mod's file contained it. */
+export function isAutoexecMarker(line: string): boolean {
+    const trimmed = line.trim();
+    return [CROSSHAIR_START, CROSSHAIR_END, COMMANDS_START, COMMANDS_END, CONFIG_MOD_END].includes(trimmed)
+        || trimmed.startsWith(CONFIG_MOD_START);
+}
 
 export interface AutoexecData {
     header: string;
     crosshair: string | null;
     commands: string[];
     other: string;
+    /** Config mods merged into the file. Absent when there are none. */
+    configMods?: AutoexecConfigMod[];
 }
 
 function getExecutableAutoexecLine(line: string): string {
@@ -39,10 +54,24 @@ export function parseAutoexec(content: string): AutoexecData {
     const commands: string[] = [];
     const other: string[] = [];
 
+    const configMods: AutoexecConfigMod[] = [];
+    let configMod: { id: string; name: string; lines: string[] } | null = null;
+
     let section: 'header' | 'crosshair' | 'commands' | 'other' = 'header';
 
     for (const line of lines) {
         const trimmed = line.trim();
+
+        const configHeader = CONFIG_MOD_HEADER.exec(trimmed);
+        if (configHeader || (configMod && trimmed === CONFIG_MOD_END)) {
+            if (configMod) configMods.push({ id: configMod.id, name: configMod.name, body: configMod.lines.join('\n').trim() });
+            configMod = configHeader ? { id: configHeader[1], name: configHeader[2], lines: [] } : null;
+            continue;
+        }
+        if (configMod) {
+            configMod.lines.push(line.replace(/\r$/, ''));
+            continue;
+        }
 
         if (trimmed === CROSSHAIR_START) {
             section = 'crosshair';
@@ -82,17 +111,28 @@ export function parseAutoexec(content: string): AutoexecData {
         }
     }
 
+    // The closing line was deleted by hand, so where the mod ends is unknown.
+    // Keep the text as the user's own rather than let a later removal take it.
+    if (configMod) other.push(...configMod.lines);
+
     return {
         header: header.join('\n').trim(),
         crosshair: crosshair.join('\n').trim() || null,
         commands,
         other: other.join('\n').trim(),
+        ...(configMods.length ? { configMods } : {}),
     };
 }
 
 // Helper to build autoexec content from sections
 export function buildAutoexec(data: AutoexecData): string {
     const parts: string[] = [];
+
+    // Config mods go first: the last assignment wins in a cfg, so the user's
+    // own lines and Grimoire's managed sections override a downloaded one.
+    for (const mod of data.configMods ?? []) {
+        parts.push(`${CONFIG_MOD_START}${mod.id}: ${mod.name} ===`, mod.body, CONFIG_MOD_END, '');
+    }
 
     // Header (user's manual content)
     if (data.header) {

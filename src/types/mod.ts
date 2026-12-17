@@ -1365,6 +1365,8 @@ export interface AppSettings {
   /** Ask GitHub for a newer release on launch. Off by default: a fresh install
    *  sends nothing until the user opts in or checks by hand. */
   checkUpdatesOnStartup: boolean;
+  /** Which graphics card Chromium uses on a PC with two. Read once at startup. */
+  graphicsCard: 'auto' | 'high' | 'low';
   /** Show a play badge on the Windows taskbar while Deadlock is running. */
   taskbarGameIndicatorEnabled: boolean;
   /** Set once the user saves the Launch Options card. Until then (or while the

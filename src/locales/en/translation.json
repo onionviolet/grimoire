@@ -161,6 +161,10 @@
       "vpkAddon": "VPK addon",
       "vpkOrArchive": "VPK or archive",
       "applications": "Applications"
+    },
+    "layout": {
+      "cards": "Cards",
+      "table": "Table"
     }
   },
   "sync": {
@@ -2539,6 +2543,15 @@
       "results_other": "{{count}} matches",
       "empty": "Try another word, such as language, downloads, or cache.",
       "emptyTitle": "No matching settings"
+    },
+    "graphicsCard": {
+      "title": "Graphics card for 3D previews",
+      "description": "For PCs with two graphics cards. Pick High performance if previews are slow or stay blank. Takes effect the next time Grimoire starts.",
+      "auto": "Automatic",
+      "high": "High performance",
+      "low": "Power saving",
+      "inUse": "In use now: {{name}}",
+      "unavailable": "3D graphics are unavailable in this session."
     }
   },
   "crosshair": {
@@ -3437,6 +3450,18 @@
       "unreadable_other": "Could not inspect {{count}} VPKs, so they are not covered by anything above. Re-download or reinstall them if a model looks wrong:",
       "chooseWinner": "Choose model winner",
       "applyFix": "Apply load-order fix"
+    },
+    "table": {
+      "label": "Installed mods",
+      "on": "On",
+      "orderHint": "Load order",
+      "name": "Name",
+      "category": "Category",
+      "files": "Files",
+      "size": "Size",
+      "installed": "Installed",
+      "update": "Update",
+      "summary": "{{enabled}} on, {{total}} in total"
     }
   },
   "locker": {
@@ -4186,7 +4211,10 @@
       "hero3dModel": "{{hero}} 3D model",
       "hero3dModelSkin": "{{hero}} 3D model: {{skin}}",
       "editInFoundry": "Edit in Foundry",
-      "manageInstalled": "Manage installed"
+      "manageInstalled": "Manage installed",
+      "allHeroes": "All heroes",
+      "showStrip": "Show all heroes",
+      "hideStrip": "Hide all heroes"
     },
     "overlap": {
       "title": "Overlapping files",
@@ -5018,7 +5046,8 @@
       "show": "Show",
       "blur": "Blur",
       "hide": "Hide",
-      "only": "Only"
+      "only": "Only",
+      "layout": "Layout"
     },
     "cardStyle": {
       "default": "Default",
@@ -5125,6 +5154,16 @@
       "unavailable": "GameBanana couldn't return the mod list. Try again later.",
       "unexpected": "Grimoire couldn't load the mod list. Try again. If this keeps happening, share the technical details with support.",
       "technicalDetails": "Technical details"
+    },
+    "table": {
+      "label": "Mods",
+      "name": "Name",
+      "author": "Author",
+      "category": "Category",
+      "likes": "Likes",
+      "views": "Views",
+      "updated": "Updated",
+      "action": "Status"
     }
   },
   "modDetails": {
@@ -5228,6 +5267,12 @@
       "altFullSize": "{{name}} - Image {{index}} (full size)",
       "goTo": "Go to image {{index}}",
       "fullSizeAria": "{{name}} - full size image"
+    },
+    "license": {
+      "title": "Permissions",
+      "allowed": "Allowed",
+      "ask": "Ask the author first",
+      "denied": "Not allowed"
     }
   },
   "updateModal": {
@@ -6630,5 +6675,23 @@
     "fullyMasked": "Fully overridden ({{count}})",
     "winning": "Wins {{winning}} of {{files}} files",
     "earlier": "Earlier copies come from {{names}}."
+  },
+  "configMods": {
+    "title": "Config mods",
+    "description": "Downloaded mods made of .cfg files. They stay off until you read them and turn them on.",
+    "on": "On",
+    "off": "Off",
+    "turnOn": "Turn on",
+    "turnOff": "Turn off",
+    "review": "Review",
+    "delete": "Delete config mod",
+    "deleteMessage": "Delete {{name}}? If it is on, Grimoire turns it off and puts your files back first.",
+    "reviewHelp": "These are console commands the game runs. Read them before turning the mod on.",
+    "merges": "Added to the top of your autoexec.cfg. Your own lines still win.",
+    "replaces": "Replaces the file in your game folder. Grimoire keeps the original and puts it back when you turn this off.",
+    "adds": "Added to your game folder.",
+    "skipped": "Not installed: {{files}}. Use the performance presets for these.",
+    "kept": "Left in place because you changed it: {{files}}",
+    "installedToast": "{{name}} is a config mod. Review it to turn it on."
   }
 }

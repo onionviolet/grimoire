@@ -9,6 +9,7 @@ import type { ConfigWorkspaceSnapshot } from '../types/configWorkspace';
 const api = vi.hoisted(() => ({ getConfigWorkspace: vi.fn(), applyConfigWorkspace: vi.fn(), parseConfigBundle: vi.fn(), exportConfigBundle: vi.fn(), loadSettings: vi.fn() }));
 vi.mock('../lib/api', () => api);
 vi.mock('../stores/appStore', () => ({ useAppStore: { getState: () => ({ loadSettings: api.loadSettings }) } }));
+vi.mock('../components/config/ConfigModsCard', () => ({ default: () => null }));
 import Config from './Config';
 import { useConfigDraftStore } from '../stores/configDraftStore';
 const snapshot: ConfigWorkspaceSnapshot = {

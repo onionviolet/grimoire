@@ -52,6 +52,7 @@ import { captureBulkSnapshot } from '../lib/bulkUndo';
 import { useBulkUndoOffer } from '../lib/useBulkUndoOffer';
 import { isChatWheelAddon } from '../lib/chatWheelAddon';
 import { readPref, writePref } from '../lib/uiPrefs';
+import { InstalledTable } from '../components/installed/InstalledTable';
 import { showToast } from '../stores/toastStore';
 import { confirmModdedLaunch } from '../stores/launchPreflightStore';
 import { useAppStore, type BrowseArtistRef } from '../stores/appStore';
@@ -801,6 +802,11 @@ function InstalledPage({ viewportRef, toolbarRef }: {
     () => getCardSizeGridStyle(cardSizeMultiplier),
     [cardSizeMultiplier]
   );
+  const [layout, setLayoutState] = useState(() => readPref('installedLayout'));
+  const setLayout = useCallback((next: 'grid' | 'list') => {
+    setLayoutState(next);
+    writePref('installedLayout', next);
+  }, []);
   const viewMode: ViewMode = cardSizeMultiplier < CARD_SIZE_COMPACT_MULTIPLIER ? 'compact' : 'grid';
   // Locker overrides (hero cards + ability sounds) live off the mod list in
   // citadel/grimoire. The toolbar icon opens the manage popup; the badge shows
@@ -3096,9 +3102,11 @@ function InstalledPage({ viewportRef, toolbarRef }: {
   const listGroups = useMemo(() => buildInstalledListGroups([...visibleEnabled, ...visibleDisabled], modLists, listPreferences.unlistedOrder), [visibleEnabled, visibleDisabled, modLists, listPreferences.unlistedOrder]);
   const activeCollapsedLists = searchNeedle
     ? new Set(searchListState.query === searchNeedle ? searchListState.collapsed : []) : collapsedLists;
+  // Lists keep their own card view. The table shows both sections, so neither counts as collapsed.
+  const tableView = layout === 'list' && !listsView;
   const visibleSelection = listsView
     ? listSelectionEntries(listGroups, activeCollapsedLists)
-    : visibleSelectionEntries(visibleEnabled, visibleDisabled, enabledCollapsed, disabledCollapsed);
+    : visibleSelectionEntries(visibleEnabled, visibleDisabled, !tableView && enabledCollapsed, !tableView && disabledCollapsed);
   const selectedListKeys = [...new Set(selectedMods.map(modPreferenceKey))];
   const fileSelection = (id: string, add: boolean) => {
     const selectedKeys = new Set(selectedListKeys);
@@ -3649,6 +3657,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
                 setHeroFilter([]); setTagFilter([]); setExcludedTagFilter([]); setListFilter([]); setMountFilter('all');
               }} />
             <InstalledOptionsMenu
+              layout={layout} onLayoutChange={setLayout}
               cardSizeMultiplier={cardSizeMultiplier} onCardSizeChange={setCardSizeMultiplier}
               cardSizeRange={{ min: CARD_SIZE_MULTIPLIER_MIN, max: CARD_SIZE_MULTIPLIER_MAX, step: CARD_SIZE_MULTIPLIER_STEP }}
               lockerOverrideCount={lockerOverrideCount} onLockerOverrides={() => setLockerOverridesOpen(true)}
@@ -3765,7 +3774,35 @@ function InstalledPage({ viewportRef, toolbarRef }: {
         revealEntryKey={revealEntryKey}
         renderEntry={(entry, occurrence) => <StaticEntryCard {...cardPropsFor(entry, occurrence)} />}
       />}
-      {!listsView && (visibleEnabled.length > 0 || (!searchNeedle && !filtersActive)) && (
+      {tableView && (totalMatches > 0 || (!searchNeedle && !filtersActive)) && (
+        <>
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <span className="text-sm text-text-secondary">{t('installed.table.summary', { enabled: visibleEnabled.length, total: totalMatches })}</span>
+            <InstalledProfilesMenu
+              onApplied={() => {
+                handleProfileApplied();
+                void refreshLockerOverrideCount();
+              }}
+            />
+          </div>
+          <InstalledTable
+            entries={navigationEntries}
+            hideNsfwPreviews={installedHideNsfwPreviews}
+            selectMode={selectMode}
+            isSelected={isEntrySelected}
+            loadPosition={(entry) => (isEntryPriority(entry) ? priorityPositionById : loadPositionById).get(entryRepresentativeId(entry))}
+            hasUpdate={(entry) => entry.kind === 'single' ? updatesAvailable.has(entry.mod.id) : entry.variants.some((v) => updatesAvailable.has(v.id))}
+            onOpen={(entry) => {
+              if (entry.kind === 'single') openEntryDetails(entry.mod);
+              else if (groupClickOpensDetails && !entryIsLocal(entry) && entry.gameBananaId) openEntryGroupDetails(entry);
+              else openEntryPicker(entry.groupKey);
+            }}
+            onToggle={toggleEntry}
+            onSelectToggle={(entry, shiftKey) => selectToggleEntry(entry, shiftKey, undefined)}
+          />
+        </>
+      )}
+      {!listsView && !tableView && (visibleEnabled.length > 0 || (!searchNeedle && !filtersActive)) && (
         <div className="mb-6">
           <InstalledSection
             title={t('installed.sections.enabled', { count: visibleEnabled.length })}
@@ -3787,7 +3824,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
         </div>
       )}
 
-      {!listsView && visibleDisabled.length > 0 && (
+      {!listsView && !tableView && visibleDisabled.length > 0 && (
         <InstalledSection
           title={t('installed.sections.disabled', { count: visibleDisabled.length })}
           count={visibleDisabled.length}

@@ -16,6 +16,7 @@ import {
   X,
   RefreshCw,
   LayoutGrid,
+  Rows3,
   Grid3x3,
   Grid2x2,
   AlertTriangle,
@@ -90,6 +91,7 @@ import { BrowseArtistBanner } from '../components/browse/BrowseArtistBanner';
 import { BrowseErrorDescription } from '../components/browse/BrowseErrorDescription';
 import { ModCardSkeleton } from '../components/browse/BrowseModCard';
 import { BrowseLoadMore, BrowseVirtualGrid } from '../components/browse/BrowseVirtualGrid';
+import { BrowseTable } from '../components/browse/BrowseTable';
 import { BrowseSectionPicker } from '../components/browse/BrowseSectionPicker';
 import { BROWSE_REQUEST_SIZE, browseCacheIsFresh, browsePageHasMore, completeBrowseRowCount, mergeBrowseMods, browseModKey, browseModSection } from '../lib/browseSections';
 import {
@@ -554,6 +556,11 @@ export default function Browse() {
   const setBrowseCardDesign = useCallback((design: BrowseCardDesign) => {
     setBrowseCardDesignState(design);
     writePref('browseCardDesign', design);
+  }, []);
+  const [browseLayout, setBrowseLayoutState] = useState(() => readPref('browseLayout'));
+  const setBrowseLayout = useCallback((layout: 'grid' | 'list') => {
+    setBrowseLayoutState(layout);
+    writePref('browseLayout', layout);
   }, []);
   const [browseDetailsView, setBrowseDetailsViewState] = useState<BrowseDetailsView>(() => {
     if (typeof window === 'undefined') return 'modal';
@@ -2628,7 +2635,19 @@ export default function Browse() {
                 className="p-3"
               >
                 <div className={BROWSE_MENU_SECTIONS_CLASS}>
-                  <div className="space-y-3">
+                  <div>
+                    <div className="mb-1.5 text-xs font-medium text-text-secondary">{t('browse.viewOptions.layout')}</div>
+                    <ViewOptionControl<'grid' | 'list'>
+                      label={t('browse.viewOptions.layout')}
+                      value={browseLayout}
+                      onChange={setBrowseLayout}
+                      options={[
+                        { value: 'grid', label: t('common.layout.cards'), icon: LayoutGrid },
+                        { value: 'list', label: t('common.layout.table'), icon: Rows3 },
+                      ]}
+                    />
+                  </div>
+                  {browseLayout === 'grid' && <div className="space-y-3">
                     <div>
                       <div className="mb-1.5 text-xs font-medium text-text-secondary">{t('browse.viewOptions.cardSize')}</div>
                       <div className="flex items-center gap-2">
@@ -2662,7 +2681,7 @@ export default function Browse() {
                         ]}
                       />
                     </div>
-                  </div>
+                  </div>}
 
                   <div>
                     <div className="mb-1.5 text-xs font-medium text-text-secondary">{t('browse.viewOptions.detailsView')}</div>
@@ -3033,6 +3052,27 @@ export default function Browse() {
                     </Button>
                   ) : undefined
                 }
+              />
+            );
+          }
+          if (browseLayout === 'list') {
+            return (
+              <BrowseTable
+                mods={displayMods}
+                scrollRef={scrollContainerRef}
+                gridRef={gridWrapRef}
+                initialScrollOffset={initialCache?.scrollTop ?? 0}
+                installedIds={installedItemKeys}
+                installedByGbId={installedByGbId}
+                queuedByModId={queuedByModId}
+                downloadingModId={downloading?.modId}
+                hideNsfwPreviews={browseBlurNsfwPreviews}
+                onModClick={handleModClick}
+                onQuickDownload={handleQuickDownload}
+                onEnable={toggleMod}
+                sort={sort}
+                nameSortAvailable={hasLocalCache}
+                onSort={setSort}
               />
             );
           }

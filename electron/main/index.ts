@@ -111,6 +111,17 @@ if (process.env.GRIMOIRE_DEV_NO_BACKGROUNDING === '1') {
 // about untrusted web pages; our renderer only runs app shaders on local models.
 app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 
+// A laptop can hand an unknown app the integrated chip, where 3D previews run
+// badly or not at all. Chromium picks its card before any window exists, so
+// this is read once and a change waits for the next start.
+try {
+    const card = loadSettings().graphicsCard;
+    if (card === 'high') app.commandLine.appendSwitch('force_high_performance_gpu');
+    else if (card === 'low') app.commandLine.appendSwitch('force_low_power_gpu');
+} catch (error) {
+    console.warn('[gpu] Could not read the graphics card setting:', error);
+}
+
 // Node cancels every connect attempt except the one on the last address after
 // this long (a few hundred ms by default), which is under the round trip from
 // Australia to GameBanana's file servers. With a dead IPv6 or IPv4 address last
@@ -159,6 +170,7 @@ import './ipc/browser';
 import './ipc/foundry';
 import './ipc/performanceConfig';
 import './ipc/configWorkspace';
+import './ipc/configMods';
 import { registerAssetInspectionHandlers } from './ipc/assetInspection';
 registerAssetInspectionHandlers();
 import './ipc/forge';

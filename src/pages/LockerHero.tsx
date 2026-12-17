@@ -10,6 +10,7 @@ import {
   Sparkles,
   ImageIcon,
   PictureInPicture2,
+  GalleryHorizontalEnd,
   AlertTriangle,
   RotateCw,
 } from 'lucide-react';
@@ -54,6 +55,8 @@ interface LockerHeroViewProps {
   soundList?: Mod[];
   skinCount: number;
   isFavorite: boolean;
+  heroStripShown: boolean;
+  onToggleHeroStrip: () => void;
   onBack: () => void;
   /** Open this hero's Foundry workshop. Optional: hosts that have no route to
    *  Foundry simply do not show the entry point. */
@@ -101,6 +104,8 @@ export function LockerHeroView({
   soundList = [],
   skinCount,
   isFavorite,
+  heroStripShown,
+  onToggleHeroStrip,
   onBack,
   onEditInFoundry,
   onToggleFavorite,
@@ -338,8 +343,8 @@ export function LockerHeroView({
       }
       railTop={
         <>
-          /* The other half of the Foundry link: the Locker is where you manage
-             what you have, Foundry is where you make more of it. */
+          {/* The other half of the Foundry link: the Locker is where you manage
+              what you have, Foundry is where you make more of it. */}
           <div className="space-y-2">
             <p className="text-2xs font-semibold uppercase tracking-wide text-text-secondary">
               {t('locker.hero.manageInstalled', 'Manage installed')}
@@ -412,6 +417,12 @@ export function LockerHeroView({
             onChange={setStageMode}
             tabs={tabs}
             label={t('locker.hero.stageModeLabel')}
+          />
+          <IconButton
+            icon={GalleryHorizontalEnd}
+            label={t(heroStripShown ? 'locker.hero.hideStrip' : 'locker.hero.showStrip')}
+            aria-pressed={heroStripShown}
+            onClick={onToggleHeroStrip}
           />
           <IconButton
             icon={PictureInPicture2}

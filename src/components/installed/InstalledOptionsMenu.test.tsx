@@ -26,7 +26,7 @@ describe('Installed options menu', () => {
       location: '/dmm', sections: ['mods'], searched: [] }]);
     vi.mocked(showOpenDialog).mockResolvedValue(null);
     props = {
-      cardSizeMultiplier: 1, cardSizeRange: { min: 0.8, max: 2, step: 0.1 },
+      layout: 'grid' as const, onLayoutChange: vi.fn(), cardSizeMultiplier: 1, cardSizeRange: { min: 0.8, max: 2, step: 0.1 },
       onCardSizeChange: vi.fn(), lockerOverrideCount: 2, onLockerOverrides: vi.fn(), showImprint: true, onImprint: vi.fn(),
       canFixOrder: true, onFixOrder: vi.fn(), canCopyEnabled: true, onCopyEnabled: vi.fn(), onFindBrokenMod: vi.fn(), onImported: vi.fn(), onExport: vi.fn(),
     };

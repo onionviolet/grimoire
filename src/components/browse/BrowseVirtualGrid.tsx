@@ -47,7 +47,7 @@ export function BrowseLoadMore({ scrollRef, hasMore, loading, paused, needsMore,
   </div>;
 }
 
-type BrowseVirtualGridProps = {
+export type BrowseVirtualGridProps = {
   mods: GameBananaMod[];
   scrollRef: RefObject<HTMLDivElement | null>;
   gridRef: RefObject<HTMLDivElement | null>;

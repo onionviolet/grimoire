@@ -703,6 +703,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
         ipcRenderer.on('mods-auto-disabled', handler);
         return () => ipcRenderer.removeListener('mods-auto-disabled', handler);
     },
+    onConfigModInstalled: (callback: (data: { name: string }) => void) => {
+        const handler = (_event: Electron.IpcRendererEvent, data: { name: string }) => callback(data);
+        ipcRenderer.on('config-mod-installed', handler);
+        return () => ipcRenderer.removeListener('config-mod-installed', handler);
+    },
 
     // Download Queue
     getDownloadQueue: () => ipcRenderer.invoke('get-download-queue'),
@@ -916,6 +921,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     pasteCrosshairShareCode: (current: CrosshairSettings) => ipcRenderer.invoke('crosshair:pasteShareCode', current),
     getAutoexecCommands: (gamePath: string) => ipcRenderer.invoke('autoexec:getCommands', gamePath),
     saveAutoexecCommands: (gamePath: string, commands: string[]) => ipcRenderer.invoke('autoexec:saveCommands', gamePath, commands),
+
+    // Config mods
+    listConfigMods: () => ipcRenderer.invoke('config-mods:list'),
+    readConfigMod: (id: string) => ipcRenderer.invoke('config-mods:read', id),
+    setConfigModActive: (id: string, active: boolean) => ipcRenderer.invoke('config-mods:set-active', id, active),
+    deleteConfigMod: (id: string) => ipcRenderer.invoke('config-mods:delete', id),
 
     // Cursor packs
     getCursorPacks: () => ipcRenderer.invoke('cursors:get'),

@@ -487,6 +487,12 @@ export default function Sidebar() {
     return unsub;
   }, [loadMods, navigate, t]);
 
+  useEffect(() => window.electronAPI.onConfigModInstalled(({ name }) => setToast({
+    kind: 'info',
+    text: t('configMods.installedToast', { name }),
+    action: { label: t('configMods.review'), onClick: () => navigate('/config') },
+  })), [navigate, t]);
+
   const navItems = useMemo(() => {
     type BadgeTone = 'muted' | 'warning' | 'info';
     type NavItem = {

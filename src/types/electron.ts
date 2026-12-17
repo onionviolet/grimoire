@@ -1605,6 +1605,8 @@ export interface ElectronAPI {
     onDownloadComplete: (callback: (data: DownloadEventData) => void) => () => void;
     onDownloadError: (callback: (data: DownloadErrorData) => void) => () => void;
     onModsAutoDisabled: (callback: (data: ModsAutoDisabledData) => void) => () => void;
+    /** A download held loose .cfg files. They are stored turned off. */
+    onConfigModInstalled: (callback: (data: { name: string }) => void) => () => void;
 
     // Download Queue
     getDownloadQueue: () => Promise<DownloadQueueItem[]>;
@@ -1786,6 +1788,13 @@ export interface ElectronAPI {
     pasteCrosshairShareCode: (current: CrosshairSettings) => Promise<CrosshairSettings | null>;
     getAutoexecCommands: (gamePath: string) => Promise<{ commands: string[]; manualCommands: string[]; exists: boolean }>;
     saveAutoexecCommands: (gamePath: string, commands: string[]) => Promise<{ success: boolean; path: string }>;
+
+    // Config mods (loose .cfg files, not VPKs)
+    listConfigMods: () => Promise<import('./configMods').ConfigMod[]>;
+    /** Full file contents, for review before turning a mod on. */
+    readConfigMod: (id: string) => Promise<import('./configMods').ConfigModFile[]>;
+    setConfigModActive: (id: string, active: boolean) => Promise<import('./configMods').ConfigModsResult>;
+    deleteConfigMod: (id: string) => Promise<import('./configMods').ConfigModsResult>;
 
     // Cursor packs (loose BMPs over game/citadel/resource/cursors, not VPKs)
     getCursorPacks: () => Promise<CursorPacksState>;

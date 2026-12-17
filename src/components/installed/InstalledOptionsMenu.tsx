@@ -1,11 +1,13 @@
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, ClipboardList, Fingerprint, Grid2x2, Grid3x3, Search, SlidersHorizontal, SquareDashedX, Wand2, type LucideIcon } from 'lucide-react';
+import { ChevronDown, ClipboardList, Fingerprint, Grid2x2, Grid3x3, LayoutGrid, Rows3, Search, SlidersHorizontal, SquareDashedX, Wand2, type LucideIcon } from 'lucide-react';
 import { AnchoredPopover } from '../common/AnchoredPopover';
-import { Button } from '../common/ui';
+import { Button, ViewOptionControl } from '../common/ui';
 import { InterchangeImportHost, InterchangeTransferActions } from '../interchange/ImportSourceMenu';
 
 export interface InstalledOptionsMenuProps {
+  layout: 'grid' | 'list';
+  onLayoutChange: (layout: 'grid' | 'list') => void;
   cardSizeMultiplier: number;
   cardSizeRange: { min: number; max: number; step: number };
   onCardSizeChange: (value: number) => void;
@@ -38,6 +40,7 @@ function OptionsAction({ icon, label, hint, disabled, count, onClick }: {
 }
 
 export function InstalledOptionsMenu({
+  layout, onLayoutChange,
   cardSizeMultiplier, cardSizeRange, onCardSizeChange,
   lockerOverrideCount, onLockerOverrides, showImprint, onImprint, canFixOrder,
   onFixOrder, canCopyEnabled, onCopyEnabled, onFindBrokenMod, onImported, onExport,
@@ -61,6 +64,11 @@ export function InstalledOptionsMenu({
       <div className="space-y-3 [&>div:not(:last-child)]:border-b [&>div:not(:last-child)]:border-border [&>div:not(:last-child)]:pb-3">
         <div className="space-y-3">
           <div>
+            <div className="mb-1.5 text-xs font-medium text-text-secondary">{t('browse.viewOptions.layout')}</div>
+            <ViewOptionControl label={t('browse.viewOptions.layout')} value={layout} onChange={onLayoutChange}
+              options={[{ value: 'grid', label: t('common.layout.cards'), icon: LayoutGrid }, { value: 'list', label: t('common.layout.table'), icon: Rows3 }]} />
+          </div>
+          {layout === 'grid' && <div>
             <div className="mb-1.5 text-xs font-medium text-text-secondary">{t('installed.view.cardSize')}</div>
             <div className="flex items-center gap-2" title={t('installed.view.cardSizeHint')}>
               <Grid3x3 className="h-5 w-5 shrink-0 text-text-secondary" aria-hidden />
@@ -70,7 +78,7 @@ export function InstalledOptionsMenu({
                 className="h-1.5 min-w-0 flex-1 cursor-pointer accent-accent disabled:cursor-default" />
               <Grid2x2 className="h-5 w-5 shrink-0 text-text-secondary" aria-hidden />
             </div>
-          </div>
+          </div>}
         </div>
         <div>
           <div className="mb-1.5 text-xs font-medium text-text-secondary">{t('installed.options.library')}</div>

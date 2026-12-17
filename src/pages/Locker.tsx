@@ -48,6 +48,7 @@ const URN_MODEL_ENTRY = 'models/props_gameplay/idol_urn/idol_urn.vmdl_c';
 import AudioPreviewPlayer from '../components/AudioPreviewPlayer';
 import type { GameBananaCategoryNode } from '../types/gamebanana';
 import type { GlobalModType, LockerOverview, Mod } from '../types/mod';
+import { HeroStrip } from '../components/locker/HeroStrip';
 import { ViewModeToggle, EmptyState, SectionHeader, ConfirmModal } from '../components/common/PageComponents';
 import { Tag, ToggleIndicator } from '../components/common/ui';
 import { Skeleton } from '../components/common/Skeleton';
@@ -1162,6 +1163,16 @@ export default function Locker() {
     (hero: HeroCategory) => navigate(`/locker/hero/${hero.id}`, { replace: true }),
     [navigate],
   );
+  const [heroStripShown, setHeroStripShown] = useState(() => readPref('lockerHeroStrip'));
+  const toggleHeroStrip = useCallback(() => setHeroStripShown((shown) => {
+    writePref('lockerHeroStrip', !shown);
+    return !shown;
+  }), []);
+  const heroStripItems = useMemo(() => displayedHeroList.map((hero) => ({
+    hero,
+    skins: countLockerSkins(heroMods.map.get(hero.id) ?? []),
+    active: heroHasActive(hero.id, hero.name),
+  })), [displayedHeroList, heroMods, heroHasActive]);
   const missingOverlay = useOverlayExit(selectedHeroMissing ? true : null);
   const globalOverlay = useOverlayExit(globalSelected ? true : null);
 
@@ -1681,6 +1692,8 @@ export default function Locker() {
           }`}
           style={{ left: 'var(--grimoire-sidebar-width, 14rem)' }}
         >
+          <div className="flex h-full flex-col">
+          <div className="min-h-0 flex-1">
           <LockerHeroView
             key={overlayHero.id}
             hero={overlayHero}
@@ -1697,6 +1710,8 @@ export default function Locker() {
             // a tab that cannot be returned to.
             initialSection={route.drillIn === 'hero' ? route.section : undefined}
             isFavorite={favoriteHeroes.has(overlayHero.id)}
+            heroStripShown={heroStripShown}
+            onToggleHeroStrip={toggleHeroStrip}
             onBack={() => navigate('/locker')}
             onEditInFoundry={() => navigate(`/foundry?hero=${encodeURIComponent(overlayHero.name)}`)}
             onToggleFavorite={() => toggleFavorite(overlayHero.name)}
@@ -1711,6 +1726,9 @@ export default function Locker() {
             onSetShuffleVariant={setShuffleVariant}
             shuffleArmed={shuffleOnLaunch}
           />
+          </div>
+          {heroStripShown && <HeroStrip items={heroStripItems} currentId={overlayHero.id} onSelect={navigateAdjacentHero} />}
+          </div>
         </div>
       )}
 

@@ -33,6 +33,7 @@ const DEFAULT_SETTINGS: AppSettings = {
     updateReleaseChannel: 'stable',
     checkUpdatesOnStartup: false,
     taskbarGameIndicatorEnabled: false,
+    graphicsCard: 'auto',
     steamLaunchOptionsManaged: false,
     activeProfileId: null,
     lockerUnappliedProfileId: null,

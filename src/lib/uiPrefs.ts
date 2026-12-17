@@ -189,6 +189,12 @@ export const UI_PREFS = {
     fallback: 'gallery' as 'gallery' | 'list',
     codec: oneOf('gallery', 'list'),
   }),
+  /** The row of every hero along the bottom of a hero's page. */
+  lockerHeroStrip: def({
+    key: 'lockerHeroStrip',
+    fallback: true,
+    codec: boolean,
+  }),
   lockerHideEmpty: def({
     key: 'lockerHideEmpty',
     fallback: false,

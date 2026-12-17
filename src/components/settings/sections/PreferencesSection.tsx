@@ -1,4 +1,4 @@
-import { FilterDivider } from '../../common/FilteredContent';
+import { FilterDivider, FilterItem } from '../../common/FilteredContent';
 import { useEffect, useState } from 'react';
 import { Download, ExternalLink, SlidersHorizontal, Wrench } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -10,6 +10,7 @@ import type { ForgeBridgeStatus } from '../../../types/electron';
 import { IGNORE_OVERLAP_SETTING_ID } from '../settingsHighlight';
 import { getActiveDeadlockPath } from '../../../lib/appSettings';
 import DisabledVpkCompression from '../DisabledVpkCompression';
+import GraphicsCardPicker from '../GraphicsCardPicker';
 
 // General preferences, mod installation and updates, and external integrations.
 export default function PreferencesSection() {
@@ -56,6 +57,10 @@ export default function PreferencesSection() {
             label={t('settings.preferences.taskbarGameIndicator')}
             description={t('settings.toggles.taskbarGameIndicator')}
           />
+
+          <FilterDivider className="h-px bg-hl/5" />
+
+          <FilterItem id="settings-graphics-card"><GraphicsCardPicker /></FilterItem>
 
           <FilterDivider className="h-px bg-hl/5" />
 

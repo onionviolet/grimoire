@@ -6,6 +6,7 @@ import { PageHeader, PageLayout, LoadingState } from '../components/common/PageC
 import { Input, Select, Textarea } from '../components/common/forms';
 import { useConfirm } from '../components/common/confirmContext';
 import ConfigValueEditor from '../components/config/ConfigValueEditor';
+import ConfigModsCard from '../components/config/ConfigModsCard';
 import ConfigBundleDialog from '../components/config/ConfigBundleDialog';
 import { applyConfigWorkspace, getConfigWorkspace } from '../lib/api';
 import { useAppStore } from '../stores/appStore';
@@ -94,6 +95,7 @@ export default function Config() {
     <Card className="p-4 border-accent/25 bg-accent/5"><div className="flex gap-3 items-start">
       <SlidersHorizontal className="w-5 h-5 mt-0.5 text-accent shrink-0" /><p className="text-sm text-text-secondary">{t('config.precedence')}</p>
     </div></Card>
+    <ConfigModsCard onChanged={() => void refresh(false)} />
     {!loading && !snapshot?.available && <p role="status" className="text-sm text-state-warning">{t('config.unavailable')}</p>}
     {error && <p role="alert" className="text-sm text-state-danger">{t('config.saveError', { error })}</p>}
     {saved && <p role="status" className="text-sm text-text-secondary">{t('config.saved')}</p>}

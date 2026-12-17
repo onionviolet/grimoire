@@ -30,6 +30,7 @@ import type {
     GameBananaModUpdate,
     GameBananaModUpdatesResponse,
     GameBananaModDetails,
+    GameBananaLicense,
     GameBananaCollection,
     GameBananaCollectionItem,
     GameBananaCollectionItemsResponse,
@@ -236,6 +237,8 @@ interface ModDetailsRaw {
     _idRow: number;
     _sName: string;
     _sText?: string;
+    _sLicense?: string;
+    _aLicenseChecklist?: unknown;
     _bIsNsfw?: boolean;
     _aFiles?: FileRaw[];
     _aPreviewMedia?: ModRaw['_aPreviewMedia'];
@@ -830,6 +833,18 @@ async function normalizeRequirements(raw: unknown, modId: number, section: strin
     } : snapshot;
 }
 
+/** Permissions as the author set them. Shown for information only: nothing in Grimoire is gated on them. */
+export function parseLicense(html: unknown, checklist: unknown): GameBananaLicense | undefined {
+    const groups = (checklist && typeof checklist === 'object' ? checklist : {}) as Record<string, unknown>;
+    const list = (key: string) => Array.isArray(groups[key])
+        ? (groups[key] as unknown[]).filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0)
+        : [];
+    const license: GameBananaLicense = { allowed: list('yes'), ask: list('ask'), denied: list('no') };
+    const text = typeof html === 'string' ? html.trim() : '';
+    if (text) license.html = text;
+    return text || license.allowed.length || license.ask.length || license.denied.length ? license : undefined;
+}
+
 export async function fetchModDetails(
     modId: number,
     section = 'Mod',
@@ -845,6 +860,8 @@ export async function fetchModDetails(
         '_aCategory',
         '_aFiles',
         '_aPreviewMedia',
+        '_sLicense',
+        '_aLicenseChecklist',
     ];
     if (options.includeSubmitter) {
         fields.push('_aSubmitter');
@@ -879,6 +896,7 @@ export async function fetchModDetails(
         })),
         previewMedia: mapPreviewMedia(raw._aPreviewMedia),
         submitter: mapSubmitter(raw._aSubmitter),
+        license: parseLicense(raw._sLicense, raw._aLicenseChecklist),
     };
 }
 

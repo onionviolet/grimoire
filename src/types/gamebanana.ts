@@ -99,7 +99,18 @@ export interface GameBananaFile {
   dateAdded?: number;
 }
 
+/** The author's permissions checklist. The entries are GameBanana's own English sentences. */
+export interface GameBananaLicense {
+  allowed: string[];
+  ask: string[];
+  denied: string[];
+  /** License text as GameBanana HTML. Sanitize before rendering. */
+  html?: string;
+}
+
 export interface GameBananaModDetails {
+  /** Absent when the author set no license, or the details came from the offline catalog. */
+  license?: GameBananaLicense;
   requirements?: ModRequirementSnapshot;
   id: number;
   name: string;

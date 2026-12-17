@@ -59,7 +59,8 @@ Primitives live in `src/components/common/` (`ui.tsx`, `forms.tsx`, `PageCompone
 - **Buttons:** `Button` (primary, secondary, toolbar, ghost, danger, success, warning, update; sm/md; `icon`, `isLoading`) or `IconButton` (icon-only, `label` required, doubles as tooltip; `shape="round"` for Locker card controls). One primary per view. Toolbar controls use toolbar for their neutral surface and primary when selected; text-only toolbar actions use ghost. Danger belongs in confirmations, not on every row.
 - **Pick-one toggles:** `SegmentedControl`. One toggle style; no pills.
   Browse view-option menus use `ViewOptionControl` for their joined tabs.
-  Browse and Installed mod layouts use grids, with card-size sliders.
+  Browse and Installed offer two layouts: a card grid with a card-size slider (default) and a dense
+  sortable table (`BrowseTable`, `InstalledTable`). Load order is edited in the grid only.
 - **Tab strips:** Single-choice Locker tabs and Effects options use `SegmentedControl` with `variant="joined"` for one sliding highlight, disabled-option skipping and arrow/Home/End navigation. Keep applied dots, icons and counts inside option labels. `MultiSelectSegments` provides the shared Browse section and
   Installed filter presentation. Callers own selection rules, including whether
   an empty selection or right-click solo selection is allowed. Installed
