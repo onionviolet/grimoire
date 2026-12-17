@@ -393,15 +393,34 @@ function locateAppBlock(text: string, sourcePath: string, appId: string): AppBlo
     return { text, sourcePath, appBlock, appsBlock: apps };
 }
 
+export type LaunchOptionsSync =
+    /** Steam already holds the saved value, or there is nothing to put there. */
+    | { kind: 'in-sync' }
+    /** Steam still holds what Grimoire last saw, so the saved value may replace it. */
+    | { kind: 'write'; value: string }
+    /** The player changed Steam's options since Grimoire last saw them. Leave them. */
+    | { kind: 'steam-changed' };
+
 /**
- * What to write into Steam, or null to leave it alone. An empty desired value
- * only clears Steam's options when the user explicitly saved it (`managed`);
- * otherwise it is the unset default and Steam's own value wins.
+ * What to do with Steam's launch options before a launch.
+ *
+ * An empty desired value only clears Steam's options when the user explicitly
+ * saved it (`managed`); otherwise it is the unset default and Steam's own value
+ * wins. A different non-empty Steam value is replaced only when it equals the
+ * `baseline`: the value Grimoire last wrote there or last showed the player.
+ * No baseline (null) counts as changed in Steam.
  */
-export function resolveLaunchOptionsWrite(desired: string, managed: boolean, onDisk: string | null): string | null {
-    if (desired === '' && !managed) return null;
-    if ((onDisk ?? '') === desired) return null;
-    return desired;
+export function decideLaunchOptionsSync(
+    desired: string,
+    managed: boolean,
+    onDisk: string | null,
+    baseline: string | null,
+): LaunchOptionsSync {
+    const disk = onDisk ?? '';
+    if (desired === '' && !managed) return { kind: 'in-sync' };
+    if (disk === desired) return { kind: 'in-sync' };
+    if (disk === '' || baseline === disk) return { kind: 'write', value: desired };
+    return { kind: 'steam-changed' };
 }
 
 /**

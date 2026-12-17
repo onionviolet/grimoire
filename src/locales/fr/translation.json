@@ -244,7 +244,6 @@
       "description": "Arguments de lancement pour Deadlock. Grimoire les configure dans Steam juste avant le démarrage du jeu.",
       "inSteamNow": "Dans Steam actuellement",
       "saved": "Enregistré. Appliqué au prochain lancement de Deadlock via grimoire.",
-      "savedWillOverwrite": "Votre valeur enregistrée remplacera celle-ci au prochain lancement de Grimoire.",
       "steamConfigMissing": "Configuration Steam introuvable. Lancez Deadlock via Steam une fois, puis revenez.",
       "steamRunning": "Steam est ouvert. Fermez-le avant de lancer le jeu pour ne pas remplacer vos modifications.",
       "title": "Options de lancement"

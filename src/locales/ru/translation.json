@@ -596,7 +596,6 @@
       "description": "Аргументы, которые Deadlock получает при запуске через Steam. Записываются в конфиг Steam прямо перед тем, как Grimoire запускает игру.",
       "inSteamNow": "Сейчас в Steam",
       "saved": "Сохранено. Изменения применятся при следующем запуске Deadlock через Grimoire.",
-      "savedWillOverwrite": "При следующем запуске через Grimoire это значение заменится сохранённым.",
       "steamConfigMissing": "Конфиг Steam не найден. Запустите Deadlock через Steam, затем вернитесь сюда.",
       "steamRunning": "Steam запущен. Закройте его, прежде чем запускать Deadlock через Grimoire, иначе Steam затрёт изменения.",
       "title": "Параметры запуска"

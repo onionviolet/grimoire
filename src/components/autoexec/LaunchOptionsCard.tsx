@@ -1,6 +1,6 @@
 import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Check, Rocket, Save } from 'lucide-react';
+import { AlertTriangle, Check, Download, Rocket, Save } from 'lucide-react';
 import { getSettings, setSettings } from '../../lib/api';
 import { Card, Button } from '../common/ui';
 import { Input } from '../common/forms';
@@ -18,7 +18,6 @@ import type { SteamLaunchOptionsStatus } from '../../types/electron';
 export default memo(function LaunchOptionsCard() {
   const { t } = useTranslation();
   const [saved, setSaved] = useState<string | null>(null);
-  const [managed, setManaged] = useState(false);
   const [draft, setDraft] = useState('');
   const [status, setStatus] = useState<SteamLaunchOptionsStatus | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -30,7 +29,6 @@ export default memo(function LaunchOptionsCard() {
       const settings = await getSettings();
       setSaved(settings.steamLaunchOptions ?? '');
       setDraft(settings.steamLaunchOptions ?? '');
-      setManaged(settings.steamLaunchOptionsManaged);
       try {
         setStatus(await window.electronAPI.getSteamLaunchOptionsStatus());
       } catch (err) {
@@ -47,9 +45,10 @@ export default memo(function LaunchOptionsCard() {
     setMessage(null);
     setMessageTone(null);
     try {
-      await setSettings({ steamLaunchOptions: draft, steamLaunchOptionsManaged: true });
+      // The baseline is the Steam value shown here, so a Steam edit made after this save is kept.
+      const shown = status?.available ? status.currentValue ?? '' : null;
+      await setSettings({ steamLaunchOptions: draft, steamLaunchOptionsManaged: true, steamLaunchOptionsBaseline: shown });
       setSaved(draft);
-      setManaged(true);
       setMessage(t('autoexec.launchOptions.saved'));
       setMessageTone('success');
       try {
@@ -68,6 +67,30 @@ export default memo(function LaunchOptionsCard() {
 
   const onDisk = status?.currentValue ?? '';
   const inSync = (saved ?? '') === onDisk;
+
+  const handleAdopt = async () => {
+    setIsSaving(true);
+    setMessage(null);
+    setMessageTone(null);
+    try {
+      await setSettings({ steamLaunchOptions: onDisk, steamLaunchOptionsManaged: true, steamLaunchOptionsBaseline: onDisk });
+      setSaved(onDisk);
+      setDraft(onDisk);
+      setMessage(t('autoexec.launchOptions.adopted'));
+      setMessageTone('success');
+      try {
+        setStatus(await window.electronAPI.getSteamLaunchOptionsStatus());
+      } catch {
+        // best-effort: the adopted value is what matters
+      }
+      setTimeout(() => setMessage(null), 4000);
+    } catch (err) {
+      setMessage(t('autoexec.status.error', { error: String(err) }));
+      setMessageTone('error');
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   return (
     <Card
@@ -145,11 +168,23 @@ export default memo(function LaunchOptionsCard() {
                     {onDisk || t('common.emptyValue')}
                   </code>
                 </div>
-                {!isSaving && (managed || saved) && (
+                {status.sync === 'steam-changed' ? (
+                  <div className="space-y-1.5">
+                    <p className="text-2xs text-text-secondary/70">
+                      <Tx
+                        k="autoexec.launchOptions.steamChanged"
+                        fallback="Steam has different options than the ones saved here. Grimoire will leave Steam's as they are."
+                      />
+                    </p>
+                    <Button size="sm" variant="secondary" onClick={handleAdopt} disabled={isSaving} icon={Download}>
+                      <Tx k="autoexec.launchOptions.useSteams" fallback="Use Steam's options" />
+                    </Button>
+                  </div>
+                ) : status.sync === 'will-apply' && (
                   <p className="text-2xs text-text-secondary/70">
                     <Tx
-                      k="autoexec.launchOptions.savedWillOverwrite"
-                      fallback="Your saved value will overwrite this on next grimoire launch."
+                      k="autoexec.launchOptions.willApply"
+                      fallback="Your saved options go into Steam the next time you launch through grimoire."
                     />
                   </p>
                 )}

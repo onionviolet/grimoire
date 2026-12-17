@@ -1237,13 +1237,16 @@
       "description": "Console commands Deadlock runs every time it starts"
     },
     "launchOptions": {
+      "adopted": "Saved. Grimoire now uses the options from Steam.",
       "description": "Args passed to Deadlock when launched via Steam. Written into Steam's config right before grimoire launches the game.",
       "inSteamNow": "In Steam now",
       "saved": "Saved. Applied next time you launch Deadlock via grimoire.",
-      "savedWillOverwrite": "Your saved value will overwrite this on next grimoire launch.",
+      "steamChanged": "Steam has different options than the ones saved here. Grimoire will leave Steam's as they are.",
       "steamConfigMissing": "Steam config not found. Launch Deadlock via Steam once, then come back.",
       "steamRunning": "Steam is running. Close it before launching Deadlock via grimoire so the write isn't clobbered.",
-      "title": "Launch Options"
+      "title": "Launch Options",
+      "useSteams": "Use Steam's options",
+      "willApply": "Your saved options go into Steam the next time you launch through grimoire."
     },
     "presets": {
       "title": "Premade Commands",

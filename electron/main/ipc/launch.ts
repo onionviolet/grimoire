@@ -12,7 +12,7 @@ import {
     type RestoreResult,
     type StopDeadlockResult,
 } from '../services/launch';
-import { readLaunchOptions, isSteamRunning } from '../services/launchOptions';
+import { readLaunchOptions, isSteamRunning, decideLaunchOptionsSync } from '../services/launchOptions';
 import { healLockerVpks } from '../services/lockerVpk';
 import { reconcileCursorPack } from '../services/cursorPacks';
 import { ensureReplayFolderLink } from '../services/replayFolder';
@@ -182,24 +182,37 @@ ipcMain.handle('get-vanilla-stash-status', async (): Promise<{
     };
 });
 
+function launchOptionsSyncState(onDisk: string | null): 'in-sync' | 'will-apply' | 'steam-changed' {
+    const settings = loadSettings();
+    const decision = decideLaunchOptionsSync(
+        settings.steamLaunchOptions ?? '',
+        settings.steamLaunchOptionsManaged,
+        onDisk,
+        settings.steamLaunchOptionsBaseline ?? null,
+    );
+    return decision.kind === 'write' ? 'will-apply' : decision.kind;
+}
+
 ipcMain.handle('get-steam-launch-options-status', async (): Promise<{
     available: boolean;
     configPath: string | null;
     currentValue: string | null;
     steamRunning: boolean;
+    sync: 'in-sync' | 'will-apply' | 'steam-changed';
 }> => {
     const [lookup, running] = await Promise.all([
         readLaunchOptions(),
         isSteamRunning(),
     ]);
     if (!lookup) {
-        return { available: false, configPath: null, currentValue: null, steamRunning: running };
+        return { available: false, configPath: null, currentValue: null, steamRunning: running, sync: 'in-sync' };
     }
     return {
         available: true,
         configPath: lookup.configPath,
         currentValue: lookup.currentValue,
         steamRunning: running,
+        sync: launchOptionsSyncState(lookup.currentValue),
     };
 });
 

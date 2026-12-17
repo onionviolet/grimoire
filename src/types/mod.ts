@@ -1373,6 +1373,10 @@ export interface AppSettings {
    *  string is non-empty) an empty `steamLaunchOptions` is just the default and
    *  must never overwrite what the user set in Steam themselves. */
   steamLaunchOptionsManaged: boolean;
+  /** The launch options Steam held the last time Grimoire wrote them or showed them to
+   *  the player. Grimoire only replaces Steam's value while it still equals this. Null
+   *  means unknown, which counts as changed in Steam. */
+  steamLaunchOptionsBaseline: string | null;
   /** Currently active profile. */
   activeProfileId: string | null;
   /** The profile whose Locker effects last failed to apply. The Locker then holds a mix of two

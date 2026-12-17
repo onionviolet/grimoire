@@ -35,6 +35,7 @@ const DEFAULT_SETTINGS: AppSettings = {
     taskbarGameIndicatorEnabled: false,
     graphicsCard: 'auto',
     steamLaunchOptionsManaged: false,
+    steamLaunchOptionsBaseline: null,
     activeProfileId: null,
     lockerUnappliedProfileId: null,
     confirmProfileUpdate: true,
