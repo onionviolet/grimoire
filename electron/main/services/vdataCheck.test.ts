@@ -176,6 +176,16 @@ describe('checkOutdatedVdata', () => {
         await vdata.checkOutdatedVdata(dir, [broken, stale]);
         expect(vdata.outdatedVdataSnapshot(stale)?.[0].missing).toBe(1);
         expect(vdata.outdatedVdataSnapshot(broken)).toBeUndefined();
+        // The launch review reads `done` as clear, and this one was never checked.
+        expect(vdata.vdataCheckState(stale)).toBe('done');
+        expect(vdata.vdataCheckState(broken)).toBe('failed');
+    });
+
+    it('leaves a mod unverified when the engine cannot decode one of its files', async () => {
+        const mod = await vpk('pak01_dir.vpk', [HEROES, WEREWOLF]);
+        respond({ [mod]: [{ ...report([]), status: 'undecodable' }] }, { [mod]: [modelReport('not-in-game')] });
+        await vdata.checkOutdatedVdata(dir, [mod]);
+        expect(vdata.vdataCheckState(mod)).toBe('failed');
     });
 
     it('does not respawn after a failed run until the file changes', async () => {

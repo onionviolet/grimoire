@@ -27,8 +27,8 @@ interface FileStat { size: number; mtimeMs: number }
 /** `pending` until both checks answered for this file version, `failed` when a
  *  check it needed did not answer (spawn error, older binary, crash). */
 interface Snapshot extends FileStat { outdated: OutdatedVdata[]; staleModels: StaleModel[]; state: 'pending' | 'done' | 'failed' }
-interface CliResult<R> { mod: string; reports?: R[] }
-interface VdataReport { entry: string; missing: string[] }
+interface CliResult<R> { mod: string; reports?: R[]; error?: string }
+interface VdataReport { entry: string; status: string; missing: string[] }
 interface ModelReport { entry: string; status: string; stale: string[] }
 
 const snapshots = new Map<string, Snapshot>();
@@ -142,6 +142,7 @@ async function check(deadlockPath: string, modPaths: string[], retryFailed: bool
             for (const [path, reports] of results) {
                 const snapshot = fresh.get(path);
                 if (!snapshot) continue;
+                if (reports.some((r) => r.status === 'undecodable')) unanswered.add(path);
                 snapshot.outdated = reports
                     .map((r) => ({ entry: r.entry, missing: r.missing.filter((field) => !isEditorOnly(field)) }))
                     .filter((r) => r.missing.length > 0)
@@ -154,6 +155,7 @@ async function check(deadlockPath: string, modPaths: string[], retryFailed: bool
             for (const [path, reports] of results) {
                 const snapshot = fresh.get(path);
                 if (!snapshot) continue;
+                if (reports.some((r) => r.status === 'undecodable')) unanswered.add(path);
                 snapshot.staleModels = reports
                     .filter((r) => r.status === 'stale')
                     .map((r) => ({ entry: r.entry, attachments: r.stale }));
@@ -171,11 +173,12 @@ async function check(deadlockPath: string, modPaths: string[], retryFailed: bool
 }
 
 /** Reports per mod path from one `--json` check spawn. A mod that failed to
- *  open comes back with an `error` and no reports. */
+ *  open comes back with an `error` and no reports: it is left out, so it counts
+ *  as unanswered instead of clear. */
 async function runCheck<R>(args: string[], paths: string[]): Promise<Map<string, R[]>> {
     try {
         const results = JSON.parse(await runVpkmergeStdout([...args, ...paths], 60000)) as CliResult<R>[];
-        return new Map(results.map((result) => [result.mod, result.reports ?? []]));
+        return new Map(results.flatMap((result) => result.reports ? [[result.mod, result.reports] as const] : []));
     } catch (err) {
         // Includes bundled binaries that predate the subcommand.
         console.warn(`[vdata-check] vpkmerge ${args[0]} failed:`, err);
