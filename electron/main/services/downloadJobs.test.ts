@@ -19,6 +19,22 @@ describe('durable download jobs', () => {
     restored.updateDownloadJob(b, 'failed', 'offline');
     expect(restored.getDownloadJobs().find(job => job.id === a)?.state).toBe('completed');
   });
+  it('forgets only stopped jobs of the selected installation, and they stay forgotten after a restart', async () => {
+    vi.resetModules();
+    const jobs = await import('./downloadJobs');
+    const add = (fileId: number, state: 'paused' | 'failed' | 'cancelled' | 'downloading' | 'completed', gamePath = '/game') => {
+      const id = jobs.saveDownloadJob(gamePath, { modId: 1, fileId, fileName: 'mod.zip' });
+      jobs.updateDownloadJob(id, state);
+      return id;
+    };
+    const stopped = [add(1, 'paused'), add(2, 'failed'), add(3, 'cancelled')];
+    const kept = [add(4, 'downloading'), add(5, 'completed'), add(6, 'paused', '/other'), add(7, 'paused')];
+    jobs.removeDownloadJobs([...stopped, ...kept.slice(0, 3)], '/game');
+    expect(jobs.getDownloadJobs().map(job => job.id).sort()).toEqual([...kept].sort());
+    vi.resetModules();
+    const restored = await import('./downloadJobs');
+    expect(restored.getDownloadJobs().map(job => job.id).sort()).toEqual([...kept].sort());
+  });
   it('uses one stable job identity for repeated direct URL requests', async () => {
     const jobs = await import('./downloadJobs');
     const url = 'https://gamebanana.com/dl/42';

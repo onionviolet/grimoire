@@ -714,6 +714,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getDownloadQueue: () => ipcRenderer.invoke('get-download-queue'),
     getDownloadJobs: () => ipcRenderer.invoke('get-download-jobs'),
     retryDownloadJob: (id: string, successors?: string[]) => ipcRenderer.invoke('retry-download-job', id, successors),
+    removeDownloadJobs: (ids: string[]) => ipcRenderer.invoke('remove-download-jobs', ids),
     removeWaitingDownload: target => ipcRenderer.invoke('remove-waiting-download', target),
     moveQueuedDownload: (jobId: string, beforeJobId: string | null) =>
         ipcRenderer.invoke('move-queued-download', jobId, beforeJobId),

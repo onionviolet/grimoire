@@ -27,7 +27,7 @@ import { getActiveDeadlockPath, loadSettings } from './settings';
 import { isCopyingModsToDev } from './devMods';
 import { getGameBananaDownloadProxyAgent } from './gamebananaDownloadProxy';
 import { downloadCachedArchive } from './downloadCache';
-import { getDownloadJobs, saveDownloadJob, updateDownloadJob } from './downloadJobs';
+import { getDownloadJobs, removeDownloadJobs, saveDownloadJob, updateDownloadJob } from './downloadJobs';
 import type { DownloadJobState } from '../../../src/types/downloadJobs';
 export { getDownloadJobs } from './downloadJobs';
 import { getVpkLabels } from './vpk';
@@ -1881,6 +1881,12 @@ export async function installForgeVpk(
     } finally {
         await cleanupDownloadWorkDir(workDir);
     }
+}
+
+/** Every open saved-downloads list reloads on the queue event. */
+export function forgetDownloadJobs(ids: readonly string[], activeGamePath: string): void {
+    removeDownloadJobs(ids, activeGamePath);
+    emitQueueUpdate();
 }
 
 /** Saved jobs never execute on startup. Resuming is an explicit user action. */

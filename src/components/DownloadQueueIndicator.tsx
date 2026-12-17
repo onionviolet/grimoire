@@ -260,7 +260,9 @@ export default function DownloadQueueIndicator({ className = '' }: DownloadQueue
         return () => observer?.disconnect();
     }, [view, visible]);
 
-    if (!visible) return <DownloadHistory compact />;
+    // Same slot in both returns, so resuming a download never closes the open list.
+    const history = <DownloadHistory compact triggerHidden={visible} />;
+    if (!visible) return <>{null}{history}</>;
 
     const currentFileName =
         queueState.currentDownload?.fileName ?? (preparingUpdates || queueState.queue.length > 0
@@ -293,7 +295,7 @@ export default function DownloadQueueIndicator({ className = '' }: DownloadQueue
     const layerClasses = 'absolute bottom-0 left-0 transition-opacity duration-200 ease-in-out motion-reduce:transition-none';
     const contentLimit = 'max-w-[min(20rem,calc(100vw-2rem))]';
 
-    return (
+    const panel = (
         <div className={`pointer-events-auto ${className}`}
             onPointerEnter={event => { if (event.pointerType !== 'touch' && !collapsing) setHovered(true); }}
             onPointerLeave={() => setHovered(false)}
@@ -441,4 +443,5 @@ export default function DownloadQueueIndicator({ className = '' }: DownloadQueue
             </div>
         </div>
     );
+    return <>{panel}{history}</>;
 }

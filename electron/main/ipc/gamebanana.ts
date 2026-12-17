@@ -35,7 +35,7 @@ import {
     type DownloadModArgs,
 } from '../services/download';
 import { getMainWindow } from '../index';
-import { getDownloadJobs, removeWaitingDownload, retryDownloadJob } from '../services/download';
+import { forgetDownloadJobs, getDownloadJobs, removeWaitingDownload, retryDownloadJob } from '../services/download';
 import { getGameBananaDownloadProxyConfig, saveGameBananaDownloadProxyConfig } from '../services/gamebananaDownloadProxy';
 import { gameBananaFileServerSelector } from '../services/gamebananaFileServers';
 import type {
@@ -169,6 +169,12 @@ ipcMain.handle('retry-download-job', async (_event, id: string, successors?: str
     const path = getActiveDeadlockPath();
     if (!path) throw new Error('No Deadlock path configured');
     await retryDownloadJob(id, path, getMainWindow(), successors);
+});
+ipcMain.handle('remove-download-jobs', (_event, ids: string[]) => {
+    if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id))) throw new Error('Invalid download job');
+    const path = getActiveDeadlockPath();
+    if (!path) throw new Error('No Deadlock path configured');
+    forgetDownloadJobs(ids, path);
 });
 ipcMain.handle('remove-waiting-download', (_event, target: string | Pick<DownloadQueueItem, 'modId' | 'fileId'>) => {
     const path = getActiveDeadlockPath();

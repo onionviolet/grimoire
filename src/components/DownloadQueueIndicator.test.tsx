@@ -123,6 +123,20 @@ describe('cancel all queued downloads', () => {
         expect(host.querySelector<HTMLElement>('[data-download-view]')!.dataset.downloadView).toBe('collapsed');
     });
 
+    it('keeps the saved downloads list open when a resumed download starts', async () => {
+        const activity = mocks.activity;
+        const job = { id: 'a', state: 'paused', gamePath: '/game', updatedAt: '', args: { modId: 1, fileId: 1, fileName: 'a.zip' } };
+        window.electronAPI.getDownloadJobs = async () => [job] as Awaited<ReturnType<ElectronAPI['getDownloadJobs']>>;
+        mocks.activity = { ...activity, current: null, queue: [] };
+        await act(async () => root.render(<DownloadQueueIndicator />));
+        await act(async () => [...host.querySelectorAll('button')].find(button => button.textContent === 'downloadHistory.unfinished')!.click());
+        expect(document.querySelector('[role=dialog]')).not.toBeNull();
+        mocks.activity = activity;
+        await act(async () => root.render(<DownloadQueueIndicator />));
+        expect(host.querySelector('[data-download-view]')).not.toBeNull();
+        expect(document.querySelector('[role=dialog]')).not.toBeNull();
+    });
+
     it('ignores hover until collapsing has finished and keeps the trigger tooltip-free', async () => {
         vi.useFakeTimers();
         try {

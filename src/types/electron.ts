@@ -1630,6 +1630,8 @@ export interface ElectronAPI {
     getDownloadQueue: () => Promise<DownloadQueueItem[]>;
     getDownloadJobs: () => Promise<import('./downloadJobs').DownloadJob[]>;
     retryDownloadJob: (id: string, successors?: string[]) => Promise<void>;
+    /** Forget paused, failed or cancelled saved downloads. Installed mods are untouched. */
+    removeDownloadJobs: (ids: string[]) => Promise<void>;
     removeWaitingDownload: (target: string | Pick<DownloadQueueItem, 'modId' | 'fileId'>) =>
         Promise<{ removed: boolean; jobId?: string; successors?: string[] }>;
     moveQueuedDownload: (jobId: string, beforeJobId: string | null) => Promise<boolean>;

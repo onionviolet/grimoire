@@ -37,6 +37,10 @@ export function saveDownloadJob(gamePath: string, args: DownloadModArgs, directU
   persist([...next.filter(job => ['completed', 'cancelled'].includes(job.state)).slice(-100), ...active]);
   return id;
 }
+/** Forget jobs the player no longer wants. Queued, running and completed ones stay. */
+export function removeDownloadJobs(ids: readonly string[], gamePath: string): void {
+  persist(getDownloadJobs().filter(job => !(ids.includes(job.id) && job.gamePath === gamePath && ['paused', 'failed', 'cancelled'].includes(job.state))));
+}
 export function updateDownloadJob(id: string, state: DownloadJobState, error?: string): void {
   persist(getDownloadJobs().map(job => job.id === id ? { ...job, state, error, updatedAt: new Date().toISOString() } : job));
 }

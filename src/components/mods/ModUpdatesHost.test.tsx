@@ -70,6 +70,7 @@ describe('update queue and replacement notices', () => {
         return vi.fn();
       },
       onDownloadComplete: () => vi.fn(), onDownloadServerStatus: () => vi.fn(),
+      getDownloadJobs: async () => [], onDownloadQueueUpdated: () => vi.fn(),
     } });
     host = document.createElement('div');
     document.body.append(host);
