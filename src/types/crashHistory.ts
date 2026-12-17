@@ -1,7 +1,9 @@
 export interface CrashReportSummary {
   id: string;
   crashedAt: number;
-  kind: 'resource-error' | 'fatal-error' | 'access-violation' | 'exception' | 'unknown' | 'unreadable';
+  kind: 'resource-error' | 'fatal-error' | 'access-violation' | 'exception' | 'script-error' | 'unknown' | 'unreadable';
+  /** Set for a script error when Steam's log shows the game ran on afterwards. */
+  gameContinued?: boolean;
   error?: string;
   exceptionCode?: string;
   resource?: string;

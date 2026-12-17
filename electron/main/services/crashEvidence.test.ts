@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeCrashDump, fatalResourceError, sessionForCrash, steamGameSessions } from './crashEvidence';
+import { decodeCrashDump, fatalResourceError, gameContinued, scriptError, sessionForCrash, steamGameSessions } from './crashEvidence';
 
 export function dumpFixture(comments: string, time: number, pid = 123): Buffer {
     const comment = Buffer.from(comments);
@@ -111,10 +111,30 @@ describe('Steam crash correlation', () => {
             '[2026-12-12 16:47:38] AppID 1422450 no longer tracking PID 95388, exit code 1',
         ].join('\r\n');
         const sessions = steamGameSessions(log);
-        expect(sessions).toEqual([{ pid: 95388, startedAt: new Date('2026-12-12T16:46:59').getTime(), endedAt: new Date('2026-12-12T16:47:38').getTime() }]);
+        expect(sessions).toEqual([{ pid: 95388, startedAt: new Date('2026-12-12T16:46:59').getTime(), endedAt: new Date('2026-12-12T16:47:38').getTime(), exitCode: 1 }]);
         const crash = { createdAt: new Date('2026-12-12T16:47:26').getTime(), pid: 95388, entry: 'panorama/layout/hud.vxml_c', error: '' };
         expect(sessionForCrash(crash, sessions)?.pid).toBe(95388);
         // A different executable whose name only ends in deadlock.exe is still not the game.
         expect(steamGameSessions('[2026-12-12 16:46:59] AppID 1422450 adding PID 7 as a tracked process "D:\\x\\notdeadlock.exe -steam"')).toEqual([]);
+    });
+
+    it('reads a script error from its opening line and never turns it into a crash suspect', () => {
+        // Opening lines of the real December 16 dump. The game ran for another 2.5 hours.
+        const comments = ['', 'JS(ql_local_tools.js:240:36)', 'TypeError: Internal error. Icu error.', 'JS Exception! *** Skipping rest of script *** ', '',
+            'file:///vpk:D:/Steam/steamapps/common/Deadlock/game/citadel/grimoire/pak05.vpk:panorama/scripts/ql_local_tools.js', 'line:240, col:36'].join('\n');
+        expect(scriptError(comments)).toBe('TypeError: Internal error. Icu error.\ncitadel/grimoire/pak05.vpk: panorama/scripts/ql_local_tools.js:240');
+        const fatal = "FATAL ERROR: Unable to load layout file 'file://{resources}/layout/hud.xml'.";
+        expect(fatalResourceError(`${comments}\n${fatal}`)).toBeNull();
+        expect(scriptError(`error\n${fatal}\n${comments}`)).toBeNull();
+        expect(scriptError('')).toBeNull();
+    });
+
+    it('says the game continued only when Steam recorded it', () => {
+        const session = { pid: 1, startedAt: 0 };
+        expect(gameContinued(1000, undefined)).toBe(false);
+        expect(gameContinued(1000, session)).toBe(false);
+        expect(gameContinued(1000, { ...session, endedAt: 13_000, exitCode: 1 })).toBe(false);
+        expect(gameContinued(1000, { ...session, endedAt: 13_000, exitCode: 0 })).toBe(true);
+        expect(gameContinued(1000, { ...session, endedAt: 6_146_000, exitCode: 1 })).toBe(true);
     });
 });

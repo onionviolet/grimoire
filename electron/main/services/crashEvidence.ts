@@ -1,4 +1,5 @@
-import { open } from 'fs/promises';
+import { promises as fs } from 'fs';
+import { join } from 'path';
 
 export interface CrashEvidence {
     pid?: number;
@@ -9,6 +10,7 @@ export interface CrashEvidence {
 
 const MAX_COMMENT_BYTES = 1024 * 1024;
 const MAX_STREAMS = 256;
+const MAX_LOG_BYTES = 4 * 1024 * 1024;
 
 export function crashResourcePath(value: string): string | null {
     let path = value.replace(/\\/g, '/').toLowerCase();
@@ -32,8 +34,25 @@ function fatalStart(line: string): number {
     return corrupt !== -1 && line.includes('Failed to load a layout that is required') ? corrupt : -1;
 }
 
+/**
+ * The engine also writes a dump when a Panorama script throws, and the game goes
+ * on running. Those dumps open with "JS(file.js:line:column)"; a crash dump
+ * never does (checked against 126 dumps from 2025-04 to 2026-12).
+ * The rest of the text is a console tail, so only the opening line decides.
+ */
+export function scriptError(comments: string): string | null {
+    const lines = comments.replace(/\0/g, '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    const opening = lines[0]?.match(/^JS\((.+):(\d+):\d+\)$/);
+    if (!opening) return null;
+    const script = lines.slice(0, 20).find(line => line.startsWith('file:///') && line.endsWith(`/${opening[1]}`));
+    const source = script?.match(/[\\/]game[\\/]([^:]+\.vpk):(.+)$/i);
+    const message = lines[1] && !lines[1].startsWith('JS Exception!') ? lines[1].slice(0, 600) : '';
+    return [message, `${source ? `${source[1]}: ${source[2]}` : opening[1]}:${opening[2]}`].filter(Boolean).join('\n');
+}
+
 /** Only explicit fatal messages qualify. Nearby warnings alone never name a mod. */
 export function fatalResourceError(comments: string): Pick<CrashEvidence, 'entry' | 'error'> | null {
+    if (scriptError(comments)) return null;
     const lines = comments.replace(/\0/g, '').split(/\r?\n/);
     for (const line of lines) {
         const fatal = fatalStart(line);
@@ -108,7 +127,7 @@ export async function decodeCrashDump(read: ReadRange, size: number): Promise<Cr
 }
 
 export async function readCrashDiagnostics(path: string): Promise<CrashDumpDiagnostics | null> {
-    const file = await open(path, 'r');
+    const file = await fs.open(path, 'r');
     try {
         const size = (await file.stat()).size;
         return await decodeCrashDiagnostics(async (position, length) => {
@@ -129,6 +148,7 @@ export interface SteamGameSession {
     pid: number;
     startedAt: number;
     endedAt?: number;
+    exitCode?: number;
 }
 
 export function steamGameSessions(log: string): SteamGameSession[] {
@@ -144,13 +164,33 @@ export function steamGameSessions(log: string): SteamGameSession[] {
         const end = line.match(/no longer tracking PID (\d+), exit code (-?\d+)/);
         if (end) {
             const session = sessions.findLast(candidate => candidate.pid === Number(end[1]) && candidate.endedAt === undefined);
-            if (session) session.endedAt = time;
+            if (session) { session.endedAt = time; session.exitCode = Number(end[2]); }
         }
     }
     return sessions;
 }
 
-export function sessionForCrash(evidence: CrashEvidence, sessions: SteamGameSession[]): SteamGameSession | undefined {
+export function sessionForCrash(evidence: Pick<CrashEvidence, 'pid' | 'createdAt'>, sessions: SteamGameSession[]): SteamGameSession | undefined {
     return sessions.findLast(session => session.pid === evidence.pid && session.startedAt <= evidence.createdAt + 2000 &&
         (session.endedAt === undefined || session.endedAt >= evidence.createdAt - 2000));
+}
+
+/** Crashes end the process within seconds, and never with exit code 0. */
+export function gameContinued(createdAt: number, session: SteamGameSession | undefined): boolean {
+    return session?.endedAt !== undefined && (session.exitCode === 0 || session.endedAt - createdAt >= 60_000);
+}
+
+export async function readTail(path: string, limit = MAX_LOG_BYTES): Promise<string> {
+    const file = await fs.open(path, 'r');
+    try {
+        const size = (await file.stat()).size;
+        const bytes = Buffer.alloc(Math.min(size, limit));
+        const { bytesRead } = await file.read(bytes, 0, bytes.length, Math.max(0, size - bytes.length));
+        return bytes.subarray(0, bytesRead).toString('utf8');
+    } finally { await file.close(); }
+}
+
+export async function readSteamGameSessions(steamRoots: string[]): Promise<SteamGameSession[]> {
+    const logs = await Promise.all(steamRoots.map(root => readTail(join(root, 'logs/gameprocess_log.txt')).catch(() => '')));
+    return steamGameSessions(logs.join('\n')).sort((a, b) => a.startedAt - b.startedAt);
 }

@@ -13,13 +13,12 @@ import { parseVpkDirectoriesAsync, parseVpkEntryStats, readVpkEntryBytes } from 
 import { gameSearchPaths } from './gameinfoSearchPaths';
 import { observeModChanges } from './modChangeObservation';
 import { crashResourceOwners, configurationForCrash, steamBuildAt, type CrashProvider, type CrashResourceOwner } from './crashConfiguration';
-import { readCrashDump, sessionForCrash, steamGameSessions } from './crashEvidence';
+import { readCrashDump, readSteamGameSessions, readTail, sessionForCrash } from './crashEvidence';
 import type { CrashAdvisory } from '../../../src/types/crashAdvisory';
 
 const RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
 const MAX_STATE_BYTES = 8 * 1024 * 1024;
 const MAX_ENTRY_BYTES = 8 * 1024 * 1024;
-const MAX_LOG_BYTES = 4 * 1024 * 1024;
 const ownerSchema = z.object({ fingerprint: z.string().max(64), entryHash: z.string().max(64), name: z.string().max(300) });
 const configurationSchema = z.object({ observedAt: z.number(), gameBuild: z.string().max(40),
     source: z.enum(['observed', 'launch']), owners: z.record(ownerSchema) });
@@ -49,16 +48,6 @@ const fileCache = new Map<string, { signature: string; files: Record<string, str
 
 const digest = (value: string | Buffer): string => createHash('sha256').update(value).digest('hex');
 const statePath = (): string => join(getUserDataPath(), 'crash-advisories.json');
-
-async function readTail(path: string, limit = MAX_LOG_BYTES): Promise<string> {
-    const file = await fs.open(path, 'r');
-    try {
-        const size = (await file.stat()).size;
-        const bytes = Buffer.alloc(Math.min(size, limit));
-        const { bytesRead } = await file.read(bytes, 0, bytes.length, Math.max(0, size - bytes.length));
-        return bytes.subarray(0, bytesRead).toString('utf8');
-    } finally { await file.close(); }
-}
 
 async function loadState(gamePath: string): Promise<State> {
     if (state?.gamePath === gamePath) return state;
@@ -212,9 +201,8 @@ async function inspectReports(gamePath: string, value: State): Promise<void> {
     const reports = await discoverReports(gamePath);
     if (reports.length === 0) return;
     const roots = steamRoots ??= getSteamRoots();
-    const processLogs = await Promise.all(roots.map(root => readTail(join(root, 'logs/gameprocess_log.txt')).catch(() => '')));
     const contentLogs = await Promise.all(roots.map(root => readTail(join(root, 'logs/content_log.txt')).catch(() => '')));
-    const sessions = steamGameSessions(processLogs.join('\n')).sort((a, b) => a.startedAt - b.startedAt);
+    const sessions = await readSteamGameSessions(roots);
     const content = contentLogs.join('\n');
     for (const path of reports) {
         try {

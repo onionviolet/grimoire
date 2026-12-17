@@ -6,6 +6,16 @@ The list includes older crashes, generic exceptions and unreadable dumps.
 The advisory detector's quiet baseline and 14-day limit do not filter it.
 Nothing is uploaded, deleted or changed automatically.
 
+A dump file does not prove a crash. Deadlock also writes one when a HUD script
+throws, and keeps running. Those dumps open with `JS(file.js:line:column)`, so
+they are listed as "Script error" with the pack and script they came from. They
+never name a crash suspect. "Game kept running" is added only when Steam's
+`gameprocess_log.txt` shows that process exiting with code 0, or at least 60
+seconds after the error. Checked on 2026-12-17 against 126 dump files with a
+Steam session: after the 4 script errors the game ran on for 287 to 9,009 seconds.
+The 122 crash dumps ended the game within 134 seconds, always with a nonzero
+exit code. Check the exit time before calling any dump a crash.
+
 Matching process IDs, dump timestamps and exception codes group duplicate
 Steam/game copies. Reports without a process ID stay separate. The list loads
 50 rows at a time. File signatures cache bounded diagnostic reads; dump memory

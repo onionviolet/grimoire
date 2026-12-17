@@ -71,8 +71,10 @@ export default function CrashHistoryPanel({ selectedIds, onToggle }: { selectedI
     const labels: Record<CrashReportSummary['kind'], string> = {
       'resource-error': t('crashHistory.resourceError'), 'fatal-error': t('crashHistory.fatalError'),
       'access-violation': t('crashHistory.accessViolation'), exception: t('crashHistory.exception'),
+      'script-error': report.gameContinued ? t('crashHistory.scriptErrorContinued') : t('crashHistory.scriptError'),
       unknown: t('crashHistory.unknown'), unreadable: t('crashHistory.unreadable'),
     };
+    if (report.kind === 'script-error') return labels[report.kind];
     return report.error ?? `${labels[report.kind]}${report.exceptionCode ? ` (${report.exceptionCode})` : ''}`;
   };
 
@@ -97,6 +99,7 @@ export default function CrashHistoryPanel({ selectedIds, onToggle }: { selectedI
           className="min-w-0 flex-1 cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-accent">
           <span className="block text-xs text-text-secondary">{new Date(report.crashedAt).toLocaleString()}</span>
           <span className="mt-1 block break-words text-sm text-text-primary">{kindLabel(report)}</span>
+          {report.kind === 'script-error' && report.error && <span className="mt-1 block whitespace-pre-line break-words text-xs text-text-secondary">{report.error}</span>}
           {report.suspectedMod && <span className="mt-1 block break-words text-xs text-state-warning">{t('crashHistory.suspect', { name: report.suspectedMod })}</span>}
           {report.copies > 1 && <span className="mt-1 block text-xs text-text-secondary">{t('crashHistory.copies', { count: report.copies })}</span>}
         </button>
@@ -114,6 +117,7 @@ export default function CrashHistoryPanel({ selectedIds, onToggle }: { selectedI
         {detailError && <p role="status" className="break-words text-sm text-state-danger">{t('crashHistory.failed', { error: detailError })}</p>}
         {detail && <>
           <p className="break-words text-sm text-text-primary">{kindLabel(detail)}</p>
+          {detail.kind === 'script-error' && detail.error && <p className="whitespace-pre-line break-words text-xs text-text-secondary">{detail.error}</p>}
           <p className="text-xs text-text-secondary">{new Date(detail.crashedAt).toLocaleString()}{detail.gameBuild ? ` · ${t('crashHistory.build', { build: detail.gameBuild })}` : ''}</p>
           {detail.suspectedMod && <p className="break-words text-sm text-state-warning">{t('crashHistory.suspect', { name: detail.suspectedMod })}</p>}
           {detail.attribution === 'last-known' && <p className="text-xs text-text-secondary">{t('crashAdvisory.lastKnown')}</p>}

@@ -117,6 +117,26 @@ describe('on-demand Deadlock crash history', () => {
         expect(await history.reportText([id])).toContain('no longer available');
     });
 
+    it('labels a script error and adds that the game kept running once Steam logs the exit', async () => {
+        const at = new Date('2026-12-16T19:29:08').getTime();
+        const script = 'JS(hud.js:240:36)\nTypeError: Internal error.\nJS Exception! *** Skipping rest of script ***';
+        await put(steamDump(), dump(script, at, 50868, 0x80000003), at);
+        await put(gameDump(), dump('Crash', at + 5000, 50868), at + 5000);
+        const log = join(steam, 'logs/gameprocess_log.txt');
+        const started = '[2026-12-16 19:28:23] AppID 1422450 adding PID 50868 as a tracked process "D:\\game\\deadlock.exe -steam"';
+        await put(log, Buffer.from(started));
+        const history = new CrashHistory(game, [steam]);
+        const running = (await history.list()).reports.find(report => report.kind === 'script-error')!;
+        expect(running.error).toBe('TypeError: Internal error.\nhud.js:240');
+        expect(running.gameContinued).toBeUndefined();
+        await put(log, Buffer.from(`${started}\n[2026-12-16 21:59:17] AppID 1422450 no longer tracking PID 50868, exit code 0`));
+        const { reports } = await history.list();
+        expect(reports.find(report => report.id === running.id)?.gameContinued).toBe(true);
+        expect(reports.find(report => report.kind === 'access-violation')?.gameContinued).toBeUndefined();
+        const text = await history.reportText([running.id]);
+        expect(text).toContain('Script error: '); expect(text).toContain('Game kept running: yes'); expect(text).not.toContain('Crash: ');
+    });
+
     it('does not create missing report folders', async () => {
         const history = new CrashHistory(game, [steam]);
         expect(await history.list()).toEqual({ reports: [], total: 0 });

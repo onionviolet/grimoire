@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import { promises as fs } from 'fs';
 import { basename, join, resolve } from 'path';
-import { fatalResourceError, readCrashDiagnostics } from './crashEvidence';
+import { fatalResourceError, gameContinued, readCrashDiagnostics, readSteamGameSessions, scriptError, sessionForCrash, type SteamGameSession } from './crashEvidence';
 import { sanitize } from './diagnosticSanitize';
 import type { CrashHistoryPage, CrashReportDetail, CrashReportSummary } from '../../../src/types/crashHistory';
 
@@ -14,6 +14,7 @@ interface ReportFile {
 interface ReportGroup {
     summary: CrashReportSummary;
     diagnostics: string;
+    pid?: number;
     files: ReportFile[];
 }
 type RecordedContext = Pick<CrashReportSummary, 'gameBuild' | 'suspectedMod' | 'attribution'>;
@@ -56,33 +57,39 @@ export class CrashHistory {
         return files.sort((a, b) => b.modified - a.modified);
     }
 
-    private async read(file: ReportFile): Promise<ReportGroup> {
+    private async read(file: ReportFile, sessions: SteamGameSession[]): Promise<ReportGroup> {
         const signature = `${file.size}:${file.modified}`;
         let cached = this.cache.get(file.path);
         if (!cached || cached.signature !== signature) {
             let summary: CrashReportSummary = { id: digest(file.path), crashedAt: file.modified, kind: 'unreadable', copies: 1 };
             let diagnostics = '';
+            let pid: number | undefined;
             try {
                 const data = await readCrashDiagnostics(file.path);
                 const after = await fs.lstat(file.path);
                 if (!after.isFile() || after.size !== file.size || after.mtimeMs !== file.modified) throw new Error('Crash report is still changing');
                 if (data) {
+                    pid = data.pid;
+                    const script = scriptError(data.comments);
                     const fatal = fatalResourceError(data.comments);
-                    const error = fatal?.error ?? data.comments.split(/\r?\n/).find(line => line.includes('FATAL ERROR:'))?.slice(0, 1200);
+                    const error = script ?? fatal?.error ?? data.comments.split(/\r?\n/).find(line => line.includes('FATAL ERROR:'))?.slice(0, 1200);
                     summary = { id: data.pid !== undefined && data.createdAt > 0
                         ? digest(JSON.stringify([data.pid, data.createdAt, data.exceptionCode])) : digest(file.path),
                         crashedAt: data.createdAt > 0 ? data.createdAt : file.modified, exceptionCode: data.exceptionCode,
-                        kind: fatal ? 'resource-error' : error ? 'fatal-error' : data.exceptionCode === '0xc0000005' ? 'access-violation'
+                        kind: script ? 'script-error' : fatal ? 'resource-error' : error ? 'fatal-error' : data.exceptionCode === '0xc0000005' ? 'access-violation'
                             : data.exceptionCode ? 'exception' : 'unknown',
                         error: error ? sanitize(error) : undefined, resource: fatal?.entry, copies: 1 };
                     diagnostics = sanitize(data.comments).slice(0, 64 * 1024);
                 }
             } catch { /* Failed and incomplete dumps remain visible without an accusation. */ }
-            cached = { signature, report: { summary, diagnostics, files: [file] } };
+            cached = { signature, report: { summary, diagnostics, pid, files: [file] } };
             if (summary.kind !== 'unreadable') this.cache.set(file.path, cached);
             if (this.cache.size > 512) this.cache.delete(this.cache.keys().next().value!);
         }
         const summary = { ...cached.report.summary };
+        // Read outside the cache: the game may still have been running on the last read.
+        if (summary.kind === 'script-error' && gameContinued(summary.crashedAt,
+            sessionForCrash({ pid: cached.report.pid, createdAt: summary.crashedAt }, sessions))) summary.gameContinued = true;
         if (summary.resource && this.context) {
             const context = await this.context(summary.crashedAt, summary.resource);
             if (context) Object.assign(summary, context, { suspectedMod: context.suspectedMod ? sanitize(context.suspectedMod) : undefined });
@@ -92,10 +99,11 @@ export class CrashHistory {
 
     async list(offset = 0): Promise<CrashHistoryPage> {
         const files = await this.discover();
+        const sessions = files.length ? await readSteamGameSessions(this.steamRoots) : [];
         const groups = new Map<string, ReportGroup>();
         // Four concurrent bounded reads keep large folders off the UI thread.
         for (let start = 0; start < files.length; start += 4) {
-            const reports = await Promise.all(files.slice(start, start + 4).map(file => this.read(file)));
+            const reports = await Promise.all(files.slice(start, start + 4).map(file => this.read(file, sessions)));
             for (const report of reports) {
                 const existing = groups.get(report.summary.id);
                 if (!existing) groups.set(report.summary.id, report);
@@ -147,8 +155,9 @@ export class CrashHistory {
             try {
                 const report = await this.detail(id);
                 sections.push([
-                    `Crash: ${new Date(report.crashedAt).toISOString()}`,
+                    `${report.kind === 'script-error' ? 'Script error' : 'Crash'}: ${new Date(report.crashedAt).toISOString()}`,
                     `Type: ${report.kind}${report.exceptionCode ? ` (${report.exceptionCode})` : ''}`,
+                    ...(report.kind === 'script-error' ? [`Game kept running: ${report.gameContinued ? 'yes' : 'unknown'}`] : []),
                     `Game build: ${report.gameBuild ?? 'unknown'}`,
                     `Possible mod: ${report.suspectedMod ?? 'unknown'}`,
                     ...(report.attribution ? [`Configuration: ${report.attribution}`] : []),

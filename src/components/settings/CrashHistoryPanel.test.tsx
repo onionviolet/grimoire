@@ -53,6 +53,16 @@ describe('crash history in Support', () => {
     expect(document.body.textContent).toContain('crashHistory.saved');
   });
 
+  it('labels a script error by whether the game kept running, with the script underneath', async () => {
+    const script: CrashReportSummary = { ...report, kind: 'script-error', exceptionCode: '0x80000003', error: 'TypeError: failed\nhud.js:240' };
+    api.listCrashes.mockResolvedValue({ reports: [{ ...script, gameContinued: true }, { ...script, id: 'b'.repeat(64) }], total: 2 });
+    await render();
+    const rows = [...host.querySelectorAll('button')].filter(item => item.textContent?.includes('hud.js:240')).map(item => item.textContent);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain('crashHistory.scriptErrorContinued');
+    expect(rows[1]).toContain('crashHistory.scriptErrorTypeError');
+  });
+
   it('passes selected crash ids into the existing bug report flow', async () => {
     await act(async () => root.render(<SupportSection />));
     await act(async () => host.querySelector<HTMLInputElement>('[aria-label="crashHistory.include"]')!.click());

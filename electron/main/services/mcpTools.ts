@@ -222,7 +222,7 @@ export function createMcpRequestHandler(version: string) {
         }));
 
         server.registerTool('list_recent_crashes', {
-            description: 'List Deadlock crash summaries, including reported resource errors and any mod Grimoire could associate with them. The results exclude raw crash dumps.',
+            description: 'List Deadlock crash summaries, including reported resource errors and any mod Grimoire could associate with them. script-error entries are HUD script failures, not crashes; gameContinued means Steam recorded the game running on afterwards. The results exclude raw crash dumps.',
             annotations: readOnly,
             inputSchema: toolInput(z.strictObject({ offset: offsetSchema, limit: limitSchema })),
         }, async ({ offset, limit }) => {
