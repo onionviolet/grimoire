@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
+import { z } from 'zod';
 import { Button } from '../common/ui';
 import { Input, Select } from '../common/forms';
 import { EmptyState } from '../common/PageComponents';
@@ -48,6 +49,7 @@ import {
     foundrySoundAnnotationKey,
     saveFoundrySoundAnnotation,
     foundryExportSound,
+    foundryCheckAudioPaths,
 } from '../../lib/api';
 import { describeSound, primaryClipName } from '../../lib/soundDescribe';
 import { isAnnotated, matchSoundWithAnnotation } from '../../lib/soundAnnotationSearch';
@@ -55,6 +57,7 @@ import { hasPersonalLabel } from '../../lib/soundLabels';
 import { showToast } from '../../stores/toastStore';
 import { SaveAssetButton } from './SaveAssetButton';
 import { useAppStore } from '../../stores/appStore';
+import { useFoundryDraft } from '../../lib/useFoundryDraft';
 import type { HeroInfo, HeroSound, HeroSoundCategory, VoiceLine, SoundAnnotation, FoundrySoundConflictInspection, SoundConflictResolution } from '../../types/foundry';
 import { serializeSoundStagedEdit, type FoundryStagedSoundEdit } from './soundStagedEdit';
 import ResultSummary from '../common/ResultSummary';
@@ -141,11 +144,12 @@ export default function SoundBrowse({ heroes, heroNames, hero: scopedHero, only,
 
     // `hero` is '' until the user picks; the effective hero derives the first
     // option so the tab opens with content (no synchronous default-set effect).
-    const [picked, setPicked] = useState(scopedHero ?? '');
-    const [search, setSearch] = useState('');
+    const draftKey = `sounds:${scopedHero ?? 'catalog'}:${only ?? 'all'}`;
+    const [picked, setPicked] = useFoundryDraft(`${draftKey}:hero`, z.string().max(100), scopedHero ?? '');
+    const [search, setSearch] = useFoundryDraft(`${draftKey}:search`, z.string().max(512), '');
     const [annotationsVisible, setAnnotationsVisible] = useState(false);
     const [annotatedOnly, setAnnotatedOnly] = useState(false);
-    const [selectedRow, setSelectedRow] = useState<string | null>(null);
+    const [selectedRow, setSelectedRow] = useFoundryDraft(`${draftKey}:selected`, z.string().max(1024).nullable(), null);
     const hero = scopedHero ?? (picked || heroOptions[0]?.code || '');
     const heroName = heroOptions.find((h) => h.code === hero)?.name ?? hero;
     const swapContext = useMemo<SwapContext>(() => ({ hero, heroName }), [hero, heroName]);
@@ -793,7 +797,8 @@ interface SoundRowProps {
 
 export function SoundRow({ label, event, clips, duration, state, onToggle, poolIndex = 0, swap, targetClip, clipPaths, sourceClipPaths, eventSourcePath, description, clipName, annotationKey, annotation, onSaveAnnotation, annotationsVisible = false, onStage, selected = false, onSelect }: SoundRowProps) {
     const { t } = useTranslation();
-    const [swapOpen, setSwapOpen] = useState(false);
+    const draftKey = `sound:${swap?.hero ?? ''}:${event}`;
+    const [swapOpen, setSwapOpen] = useFoundryDraft(`${draftKey}:open`, z.boolean(), false);
     // Lifted out of SwapPanel so the sources panel can add or remove a shuffle
     // target while the swap panel is open, and so the selection survives the
     // panel being collapsed and reopened.
@@ -801,15 +806,13 @@ export function SoundRow({ label, event, clips, duration, state, onToggle, poolI
         () => sourceClipPaths ?? clipPaths ?? (targetClip ? [targetClip] : []),
         [sourceClipPaths, clipPaths, targetClip]
     );
-    const [selectedTargets, setSelectedTargets] = useState<Set<string>>(() => new Set(rowClipPaths));
+    const [targetList, setTargetList] = useFoundryDraft(`${draftKey}:targets`, z.array(z.string().max(1024)).max(2000), rowClipPaths);
+    // A restored pick can name a clip the sound no longer has.
+    const selectedTargets = useMemo(() => new Set(targetList.filter((path) => rowClipPaths.includes(path))), [targetList, rowClipPaths]);
+    const setSelectedTargets = useCallback((next: Set<string>) => setTargetList([...next]), [setTargetList]);
     const togglePoolTarget = useCallback((clipPath: string) => {
-        setSelectedTargets((current) => {
-            const next = new Set(current);
-            if (next.has(clipPath)) next.delete(clipPath);
-            else next.add(clipPath);
-            return next;
-        });
-    }, []);
+        setTargetList((current) => current.includes(clipPath) ? current.filter((path) => path !== clipPath) : [...current, clipPath]);
+    }, [setTargetList]);
     // The sources panel speaks in normalized compiled entries; the pool editor
     // speaks in the catalog's source clip paths. Map one back to the other so
     // pool membership is keyed on exactly one string.
@@ -1126,41 +1129,88 @@ function SwapPanel({
 }) {
     const { t } = useTranslation();
     const inputRef = useRef<HTMLInputElement | null>(null);
-    const [audioPath, setAudioPath] = useState<string | null>(null);
-    const [audioName, setAudioName] = useState('');
+    // Same lifetime and key style as the other Foundry editors: kept per
+    // hero and sound until installed, staged or closed. The picked File itself
+    // cannot be rebuilt from its path, so a restored draft waits for the same
+    // file to be picked again (audioFile stays null until then).
+    const draftKey = `sound:${hero}:${event}`;
+    const [audioPath, setAudioPath, persistAudioPath] = useFoundryDraft(`${draftKey}:path`, z.string().max(4096).nullable(), null);
+    const [audioName, setAudioName, persistAudioName] = useFoundryDraft(`${draftKey}:fileName`, z.string().max(512), '');
     const [audioFile, setAudioFile] = useState<File | null>(null);
-    const [library, setLibrary] = useState<PoolAudio[]>([]);
-    const [poolMode, setPoolMode] = useState<SoundPoolMode>('replace-all');
-    const [poolSeed, setPoolSeed] = useState(() => Math.floor(Math.random() * 0x7fffffff));
+    const [library, setLibrary, persistLibrary] = useFoundryDraft<PoolAudio[]>(`${draftKey}:library`, z.array(z.object({ path: z.string().max(4096), name: z.string().max(512) })).max(500), []);
+    const [poolMode, setPoolMode, persistPoolMode] = useFoundryDraft<SoundPoolMode>(`${draftKey}:poolMode`, z.enum(['replace-all', 'selected-targets', 'n-to-n', 'seeded-library']), 'replace-all');
+    const [initialSeed] = useState(() => Math.floor(Math.random() * 0x7fffffff));
+    const [poolSeed, setPoolSeed, persistPoolSeed] = useFoundryDraft(`${draftKey}:seed`, z.number().int().finite(), initialSeed);
     const [conflicts, setConflicts] = useState<FoundrySoundConflictInspection | null>(null);
     const [resolution, setResolution] = useState<SoundConflictResolution['action'] | null>(null);
     // A stock clip lives under a game-build fingerprinted cache directory. Keep
     // its UI File for the editor, but never assume its path will survive until
     // Forge: a Deadlock update can prune that cache in between.
     const [stockDonor, setStockDonor] = useState<{ clipPath: string; fingerprint: string }>();
-    const [edits, setEdits] = useState<SoundImportEdits>({});
+    const [edits, setEdits, persistEdits] = useFoundryDraft<SoundImportEdits>(`${draftKey}:edits`, z.object({
+        trimStartMs: z.number().finite().optional(), trimEndMs: z.number().finite().optional(), gainDb: z.number().finite().optional(),
+    }), {});
+    // What a restored draft had tuned, handed to the editor once the same file is picked again.
+    const [seed, setSeed] = useState<SoundImportEdits>();
+    const [sourceMissing, setSourceMissing] = useState(false);
     // Default mod name: "<Hero> <Sound>" for a hero swap, just the sound's label
     // for a global one (there is no hero to lead with).
     const defaultName = `${heroName} ${label}`.trim();
-    const [name, setName] = useState(defaultName);
-    const [loop, setLoop] = useState<'auto' | 'on' | 'off'>('auto');
+    const [name, setName, persistName] = useFoundryDraft(`${draftKey}:name`, z.string().max(200), defaultName);
+    const [loop, setLoop, persistLoop] = useFoundryDraft<'auto' | 'on' | 'off'>(`${draftKey}:loop`, z.enum(['auto', 'on', 'off']), 'auto');
     const [busy, setBusy] = useState(false);
     const [dragOver, setDragOver] = useState(false);
     const auditionTargets = useClipPlayer();
+
+    const discardDraft = useCallback(() => {
+        persistAudioPath(null);
+        persistAudioName('');
+        persistLibrary([]);
+        persistPoolMode('replace-all');
+        persistPoolSeed(initialSeed);
+        persistEdits({});
+        persistName(defaultName);
+        persistLoop('auto');
+        onSetTargets(new Set(sourceClipPaths));
+    }, [persistAudioPath, persistAudioName, persistLibrary, persistPoolMode, persistPoolSeed, initialSeed, persistEdits, persistName, persistLoop, defaultName, onSetTargets, sourceClipPaths]);
+    const close = useCallback(() => { discardDraft(); onClose(); }, [discardDraft, onClose]);
+
+    // A restored selection is only trusted while its file is still there. A
+    // retuned stock clip lives in a game-build cache, so it is never restored.
+    useEffect(() => {
+        if (!audioPath || audioFile) return;
+        let cancelled = false;
+        const drop = () => {
+            setAudioPath(null); setAudioName(''); setLibrary([]); setEdits({});
+            setSourceMissing(true);
+        };
+        if (audioPath.startsWith('stock:')) { drop(); return; }
+        void foundryCheckAudioPaths([audioPath, ...library.map((item) => item.path)]).then((present) => {
+            if (cancelled) return;
+            if (!present.includes(audioPath)) { drop(); return; }
+            setLibrary((current) => current.filter((item) => present.includes(item.path)));
+        }, () => { /* Could not check: keep the draft; the build still validates the source. */ });
+        return () => { cancelled = true; };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     const accept = useCallback(
         (file: File | undefined | null) => {
             if (!file) return;
             const path = window.electronAPI.getDroppedFilePath(file);
             if (!path) return;
+            // Picking the restored file again keeps what was tuned on it.
+            const keepEdits = !audioFile && path === audioPath;
+            setSeed(keepEdits ? edits : undefined);
             setAudioPath(path);
             setAudioName(file.name);
             setAudioFile(file);
-            setLibrary([{ path, name: file.name }]);
+            setLibrary(keepEdits && library.length ? library : [{ path, name: file.name }]);
             setStockDonor(undefined);
-            setEdits({});
+            setSourceMissing(false);
+            if (!keepEdits) setEdits({});
         },
-        []
+        [audioFile, audioPath, edits, library, setAudioPath, setAudioName, setLibrary, setEdits]
     );
 
     const addLibraryFiles = useCallback((files: FileList | File[]) => {
@@ -1201,16 +1251,18 @@ function SwapPanel({
             setAudioFile(new File([blob], fileName, { type: 'audio/mpeg' }));
             setLibrary([{ path, name: fileName }]);
             setStockDonor({ clipPath: targetClip, fingerprint: stock.fingerprint });
+            setSeed(undefined);
+            setSourceMissing(false);
             setEdits({});
         } catch (e) {
             showToast(e instanceof Error ? e.message : String(e), { tone: 'error' });
         } finally {
             setLoadingOriginal(false);
         }
-    }, [targetClip, loadingOriginal, t]);
+    }, [targetClip, loadingOriginal, t, setAudioPath, setAudioName, setLibrary, setEdits]);
 
     const forge = useCallback(async () => {
-        if (!audioPath || busy) return;
+        if (!audioPath || !audioFile || busy) return;
         const finalName = name.trim() || defaultName;
         setBusy(true);
         try {
@@ -1240,7 +1292,7 @@ function SwapPanel({
                     request,
                 }));
                 showToast(t('foundry.sound.swap.staged', { name: finalName }), { tone: 'success', duration: 6000 });
-                onClose();
+                close();
                 return;
             }
             // A preflight makes the choice visible before work starts. The main
@@ -1262,26 +1314,28 @@ function SwapPanel({
                 }),
                 { tone: 'success', duration: 6000 }
             );
-            onClose();
+            close();
         } catch (e) {
             showToast(e instanceof Error ? e.message : String(e), { tone: 'error', duration: 8000 });
         } finally {
             setBusy(false);
         }
     }, [
-        audioPath, busy, name, defaultName, heroName, hero, soundeventsEntry,
-        event, clipPaths, loop, edits, t, onClose, onStage, stockDonor, assignments, poolMode, poolSeed, resolution, conflicts,
+        audioPath, audioFile, busy, name, defaultName, heroName, hero, soundeventsEntry,
+        event, clipPaths, loop, edits, t, close, onStage, stockDonor, assignments, poolMode, poolSeed, resolution, conflicts,
     ]);
 
     return (
         <div className="mt-1.5 rounded-sm border border-accent/30 bg-bg-tertiary/40 p-3">
+            {audioPath && !audioFile && <p role="status" className="mb-2 text-xs text-text-secondary">{t('foundry.draft.audioRestored')}</p>}
+            {sourceMissing && <p role="status" className="mb-2 text-xs text-state-warning">{t('foundry.draft.audioMissing')}</p>}
             <div className="mb-2 flex items-center justify-between">
                 <p className="text-sm font-medium text-text-primary">
                     {t('foundry.sound.swap.editEvent', { name: label })}
                 </p>
                 <button
                     type="button"
-                    onClick={onClose}
+                    onClick={close}
                     className="text-text-secondary transition-colors hover:text-text-primary"
                     title={t('common.close', 'Close')}
                 >
@@ -1417,6 +1471,7 @@ function SwapPanel({
                 <SoundImportEditor
                     file={audioFile}
                     targetClipPath={targetClip}
+                    initialEdits={seed}
                     onChange={setEdits}
                 />
             )}
@@ -1448,7 +1503,7 @@ function SwapPanel({
                 </select>
                 <button
                     type="button"
-                    disabled={!assignments.length || busy || loadingOriginal}
+                    disabled={!audioFile || !assignments.length || busy || loadingOriginal}
                     onClick={forge}
                     className="flex items-center gap-1.5 rounded-sm bg-accent px-3 py-1.5 text-sm font-medium text-bg-primary transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
                 >

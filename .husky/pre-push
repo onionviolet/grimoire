@@ -19,5 +19,9 @@ pnpm encoding:check
 # an actual release run.
 pnpm engine-pin:check
 
+# Asks the bundled vpkmerge binary for every command and flag the app calls
+# (about 0.5s). Skips with a note when no binary is present.
+node scripts/check-engine-commands.mjs
+
 # This repository is public: keep planning notes and Discord message links out.
 node scripts/check-private-notes.mjs

@@ -44,6 +44,7 @@
     "encoding:check": "node scripts/check-encoding.mjs",
     "refs:check": "node scripts/check-upstream-refs.mjs",
     "engine-pin:check": "node scripts/check-release-engine-pin.mjs",
+    "engine:check": "node scripts/check-engine-commands.mjs",
     "ui:check": "node scripts/check-ui.mjs",
     "i18n:manifest": "node scripts/gen-locale-manifest.mjs",
     "perf:presets": "tsx scripts/gen-performance-presets.mjs",
