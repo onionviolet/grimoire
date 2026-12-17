@@ -2,6 +2,34 @@
 
 All notable changes to this project are documented here. Format is loosely based on [Keep a Changelog](https://keepachangelog.com/), and the project adheres to semantic versioning.
 
+## [1.36.67] - 2026-12-17
+
+### Browse and Installed
+- Switch Browse and Installed to a dense, sortable table.
+- Search understands `by:`, `hero:`, `type:`, `is:`, `likes:` and dates. A hero's name also finds skins filed under that hero, and a misspelling is corrected and shown.
+- Filter Browse to mods removed from GameBanana. They are labelled and offer no download.
+- Mod details show the author's permissions, for information only.
+- Resume or remove unfinished downloads one at a time or all at once.
+
+### Launch and diagnostics
+- Launch review now reads packs that ship plain-text layouts, such as Deadlock Utils, which were wrongly blocked before.
+- Launch review checks mods again after a launch shuffle or a Launch Vanilla restore brings them back.
+- A mod the engine cannot read counts as unverified, not clear.
+- When a mod's HUD script fails, Grimoire names the mod and labels the error in crash history. The game kept running, so it is never treated as a crash.
+- Issues offers the game's own skeleton when a skin ships an outdated one, with a backup.
+
+### Game settings
+- Settings the installed Deadlock no longer has move to "Not in this game version". You can still remove a line Grimoire wrote for one.
+- Grimoire no longer overwrites launch options you changed in Steam. Use Steam's options copies them into Grimoire.
+- Downloads made of loose .cfg files install turned off. Config shows every line before you turn one on.
+- Choose which graphics card draws the 3D previews.
+
+### Locker and Foundry
+- Locker hero pages show every hero along the bottom, with a hide button.
+- An unfinished sound swap in Foundry is kept when you leave the page.
+
+Close Deadlock and Grimoire before running the Windows installer.
+
 ## [1.36.2] - 2026-12-16
 
 - Refresh Installed after adding or changing mods with another tool.
