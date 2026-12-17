@@ -1,4 +1,8 @@
-import { initDatabase, mapRowToMod } from './modDatabase';
+import { categorySubtreeIds } from '../../../src/lib/heroFilter';
+import type { GameBananaCategoryNode } from '../../../src/types/gamebanana';
+import { getCachedCategoryTree, initDatabase, mapRowToMod } from './modDatabase';
+import { REMOVED_JOIN } from './removedMods';
+import { heroNamed, parseSearchQuery, searchWords, splitHero, Vocabulary, type ParsedQuery } from './searchQuery';
 // SearchOptions/SearchResult are the canonical SearchLocalModsOptions and
 // LocalSearchResult from src/types/electron.ts under this module's
 // historical names.
@@ -9,28 +13,13 @@ import type {
 export type { SearchOptions, SearchResult };
 
 /**
- * Escape special FTS5 characters in search terms
- * FTS5 treats these as operators: AND, OR, NOT, -, ", *, ^, :
- * and ' opens a string literal, so an unbalanced one is a syntax error
- * (a name like "Tu'er Shen" crashed the whole query). The unicode61
- * tokenizer already splits on these, so replacing them with a space and
- * prefix-matching each token matches the same content.
- */
-function escapeFts5Term(term: string): string {
-    // Remove characters that could break FTS5 queries
-    // Keep alphanumeric and basic punctuation that's safe
-    return term.replace(/["\-*^:()']/g, ' ').trim();
-}
-
-
-/**
  * Order-by clause for a sort option. `hasQuery` differentiates relevance:
  * with a query, sort by FTS5 rank; without one, fall back to recency.
  */
 function buildOrderBy(sortBy: SearchOptions['sortBy'], hasQuery: boolean): string {
     switch (sortBy) {
         case 'relevance':
-            return hasQuery ? 'rank ASC' : 'date_modified DESC';
+            return hasQuery ? 'rank ASC, like_count DESC' : 'date_modified DESC';
         case 'likes':
             return 'like_count DESC';
         case 'date':
@@ -212,170 +201,150 @@ export function applyBrowseScope(
     }
 }
 
-/**
- * Fallback search used when the FTS5 path returns zero results. FTS5 is
- * tokenized and prefix-only, so creative names ("MìnaMod-v2", typos, partial
- * substrings inside a word) miss even when they should match. This runs a
- * substring LIKE against the mod name as a safety net — slower (no FTS
- * index), but only fires when FTS5 would have shown an empty page.
- */
-function runFallbackSubstringSearch(
-    database: ReturnType<typeof initDatabase>,
-    rawQuery: string,
-    // Every scoping value here is forwarded verbatim from the caller's options.
-    // Passing the object rather than fourteen positional arguments is what stops
-    // a new filter from being silently threaded into the wrong slot.
-    options: SearchOptions,
-    limit: number,
-    offset: number
-): SearchResult {
-    const {
-        sortBy,
-        nsfw,
-        addedWithin,
-        addedFrom,
-        addedTo,
-        hiddenCreatorIds,
-    } = options;
-    const conditions: string[] = [];
-    const params: Record<string, unknown> = {};
+/** One index word, or a quoted phrase. Only letters and digits reach FTS5, so nothing here is an operator. */
+function ftsExpression(text: string, phrase = false): string {
+    const words = searchWords(text);
+    if (!words.length) return '';
+    return phrase ? `"${words.join(' ')}"` : words.map(word => `"${word}"*`).join(' AND ');
+}
 
-    // Split on whitespace so multi-term searches still all have to match.
-    // Cap at 10 terms; longer queries get truncated rather than bloating the SQL.
-    const terms = rawQuery
-        .trim()
-        .split(/\s+/)
-        .filter((t) => t.length > 0)
-        .slice(0, 10);
+const likeText = (text: string) => `%${text.toLowerCase().replace(/[\\%_]/g, match => `\\${match}`)}%`;
 
-    terms.forEach((term, i) => {
-        const key = `fallback_term_${i}`;
-        params[key] = `%${term.toLowerCase()}%`;
-        conditions.push(`LOWER(mods.name) LIKE @${key}`);
-    });
+/** GameBanana category ids filed under a hero, from the cached category trees. */
+function heroCategoryIdsFor(hero: string): number[] {
+    const ids = new Set<number>();
+    for (const model of ['ModCategory', 'SoundCategory', 'WipCategory']) {
+        const payload = getCachedCategoryTree(model)?.payload;
+        if (!payload) continue;
+        const visit = (nodes: GameBananaCategoryNode[]): void => {
+            for (const node of nodes) {
+                if (heroNamed(node.name) === hero) for (const id of categorySubtreeIds(node)) ids.add(id);
+                else visit(node.children ?? []);
+            }
+        };
+        try { visit(JSON.parse(payload) as GameBananaCategoryNode[]); } catch { /* a bad cached tree only loses this shortcut */ }
+    }
+    return [...ids].filter(Number.isSafeInteger);
+}
 
-    applyBrowseScope(conditions, params, options);
-    applyContentFilters(conditions, params, nsfw, addedWithin, addedFrom, addedTo);
-    applyHiddenCreatorFilter(conditions, params, hiddenCreatorIds);
-
-    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-    const orderBy = buildOrderBy(sortBy, false); // no FTS rank in fallback
-
-    const countRow = database
-        .prepare(`SELECT COUNT(*) as count FROM mods ${whereClause}`)
-        .get(params) as { count: number };
-    const totalCount = countRow.count;
-
-    params.limit = limit;
-    params.offset = offset;
-    const rows = database
-        .prepare(
-            `SELECT mods.*, 0 as rank FROM mods ${whereClause} ORDER BY ${orderBy} LIMIT @limit OFFSET @offset`
-        )
-        .all(params) as Record<string, unknown>[];
-
-    return {
-        mods: rows.map(mapRowToMod),
-        totalCount,
-        offset,
-        limit,
-    };
+let vocabulary: { key: string; words: Vocabulary } | null = null;
+function catalogVocabulary(database: ReturnType<typeof initDatabase>): Vocabulary {
+    const state = database.prepare('SELECT COUNT(*) AS count, MAX(cached_at) AS latest FROM mods').get() as { count: number; latest: number | null };
+    const key = `${state.count}:${state.latest}`;
+    if (vocabulary?.key !== key) {
+        const rows = database.prepare('SELECT name, submitter_name FROM mods').all() as { name: string; submitter_name: string | null }[];
+        vocabulary = { key, words: Vocabulary.from(rows.flatMap(row => [row.name, row.submitter_name])) };
+    }
+    return vocabulary.words;
 }
 
 /**
- * Search mods using FTS5 full-text search
+ * Search the local catalog.
+ *
+ * Words match the start of a word in the title, category or author. A hero's
+ * name also finds that hero's skins when the title does not say it. When the
+ * words match nothing, parts of words are tried, then a close spelling.
  */
 export function searchMods(options: SearchOptions): SearchResult {
     const database = initDatabase();
-    const {
-        query,
-        sortBy = 'relevance',
-        nsfw = 'all',
-        addedWithin = 'all',
-        addedFrom,
-        addedTo,
-        hiddenCreatorIds,
-    } = options;
-
+    const query = options.query?.trim() ? parseSearchQuery(options.query) : null;
     // Validate and cap pagination values
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 500);
     const offset = Math.max(options.offset ?? 0, 0);
 
-    const conditions: string[] = [];
-    const params: Record<string, unknown> = {};
+    const run = (terms: ParsedQuery['terms'], inside = false): SearchResult => {
+        const conditions: string[] = [];
+        const params: Record<string, unknown> = {};
+        let from = 'FROM mods';
+        let rank = '0';
 
-    // FTS5 search if query provided
-    let fromClause = 'FROM mods';
-    let rankSelect = '0 as rank';
-    let appliedFtsQuery = false;
-    if (query && query.trim()) {
-        // P2 fix #15: Limit query length to prevent ReDoS/expensive queries
-        const truncatedQuery = query.slice(0, 500);
+        applyBrowseScope(conditions, params, query?.sections.length ? { ...options, section: undefined, sections: query.sections } : options);
+        applyContentFilters(conditions, params, options.nsfw ?? 'all', options.addedWithin ?? 'all', options.addedFrom, options.addedTo);
+        applyHiddenCreatorFilter(conditions, params, options.hiddenCreatorIds);
+        if (options.onlyRemoved || query?.removed) conditions.push('removed_mods.mod_id IS NOT NULL');
 
-        // Escape special FTS5 characters and use prefix matching
-        const escapedQuery = escapeFts5Term(truncatedQuery);
-        if (escapedQuery) {
-            const searchTerms = escapedQuery.split(/\s+/)
-                .filter(term => term.length > 0)
-                .slice(0, 20) // Limit number of search terms
-                .map(term => `${term}*`)
-                .join(' ');
-            if (searchTerms) {
-                params.query = searchTerms;
-                fromClause = 'FROM mods JOIN mods_fts ON mods.row_id = mods_fts.rowid';
-                rankSelect = 'bm25(mods_fts) as rank';
-                conditions.push('mods_fts MATCH @query');
-                appliedFtsQuery = true;
+        if (query) {
+            const { hero, heroWords, rest } = inside ? { hero: null, heroWords: [], rest: terms } : splitHero(terms);
+            if (inside) {
+                terms.forEach(({ text }, index) => {
+                    params[`inside_${index}`] = likeText(text);
+                    conditions.push(`LOWER(mods.name) LIKE @inside_${index} ESCAPE '\\'`);
+                });
+            } else {
+                const match = rest.map(term => ftsExpression(term.text, term.phrase)).filter(Boolean).slice(0, 20).join(' AND ');
+                if (match) {
+                    params.query = match;
+                    from = 'FROM mods JOIN mods_fts ON mods.row_id = mods_fts.rowid';
+                    conditions.push('mods_fts MATCH @query');
+                    // Title words count most, then the author. Likes settle close calls.
+                    // bm25 is negative and lower is better, so a larger factor moves a row up.
+                    rank = 'bm25(mods_fts, 10.0, 1.0, 5.0) * (1.0 + MIN(mods.like_count, 400) / 800.0)';
+                }
+            }
+            if (hero) {
+                // Saying the hero in the title still works as before. Being filed under it now counts too.
+                params.heroMatch = heroWords.map(word => ftsExpression(word)).filter(Boolean).join(' AND ');
+                const said = 'mods.row_id IN (SELECT rowid FROM mods_fts WHERE mods_fts MATCH @heroMatch)';
+                const filed = heroCategoryIdsFor(hero);
+                conditions.push(filed.length ? `(${said} OR mods.sub_category_id IN (${filed.join(', ')}))` : said);
+            }
+            if (query.hero) {
+                params.queryHero = query.hero;
+                const filed = heroCategoryIdsFor(query.hero);
+                conditions.push(`(hero_name_match(mods.name, @queryHero)${filed.length ? ` OR mods.sub_category_id IN (${filed.join(', ')})` : ''})`);
+            }
+            query.excluded.slice(0, 10).forEach((text, index) => {
+                const match = ftsExpression(text, /\s/.test(text));
+                if (!match) return;
+                params[`not_${index}`] = match;
+                conditions.push(`mods.row_id NOT IN (SELECT rowid FROM mods_fts WHERE mods_fts MATCH @not_${index})`);
+            });
+            query.by.slice(0, 5).forEach((name, index) => {
+                params[`by_${index}`] = likeText(name);
+                conditions.push(`LOWER(mods.submitter_name) LIKE @by_${index} ESCAPE '\\'`);
+            });
+            if (query.nsfw !== undefined) conditions.push(`mods.is_nsfw = ${query.nsfw ? 1 : 0}`);
+            for (const [name, value, sql] of [
+                ['minLikes', query.minLikes, 'mods.like_count >= @minLikes'], ['maxLikes', query.maxLikes, 'mods.like_count <= @maxLikes'],
+                ['uploadedAfter', query.after, 'mods.date_added >= @uploadedAfter'], ['uploadedBefore', query.before, 'mods.date_added <= @uploadedBefore'],
+            ] as const) {
+                if (value === undefined) continue;
+                params[name] = value;
+                conditions.push(sql);
             }
         }
-    }
 
-    // Filter by section
-    applyBrowseScope(conditions, params, options);
-    applyContentFilters(conditions, params, nsfw, addedWithin, addedFrom, addedTo);
-    applyHiddenCreatorFilter(conditions, params, hiddenCreatorIds);
-
-    // Build WHERE clause
-    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-
-    const orderBy = buildOrderBy(sortBy, !!query?.trim());
-
-    // Count query
-    const countQuery = `SELECT COUNT(*) as count ${fromClause} ${whereClause}`;
-    const countStmt = database.prepare(countQuery);
-    const countRow = countStmt.get(params) as { count: number };
-    const totalCount = countRow.count;
-
-    // FTS5 missed — fall back to substring matching so creative names / typos
-    // still surface something instead of an empty page. Only triggers when a
-    // real query was applied (avoids running an unnecessary second query when
-    // the user hasn't typed anything yet).
-    if (totalCount === 0 && appliedFtsQuery && query) {
-        return runFallbackSubstringSearch(
-            database,
-            query.slice(0, 500),
-            { ...options, sortBy, nsfw, addedWithin },
-            limit,
-            offset
-        );
-    }
-
-    // Main query with pagination
-    const mainQuery = `SELECT mods.*, ${rankSelect} ${fromClause} ${whereClause} ORDER BY ${orderBy} LIMIT @limit OFFSET @offset`;
-    params.limit = limit;
-    params.offset = offset;
-
-    const stmt = database.prepare(mainQuery);
-    const rows = stmt.all(params) as Record<string, unknown>[];
-
-    const mods = rows.map(mapRowToMod);
-
-    return {
-        mods,
-        totalCount,
-        offset,
-        limit,
+        const source = `${from} ${REMOVED_JOIN} ${conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''}`;
+        const { count } = database.prepare(`SELECT COUNT(*) AS count ${source}`).get(params) as { count: number };
+        const rows = database.prepare(`
+            SELECT mods.*, removed_mods.kind AS removed_kind, removed_mods.by_owner AS removed_by_owner, removed_mods.reason AS removed_reason, ${rank} AS rank
+            ${source} ORDER BY ${buildOrderBy(options.sortBy ?? 'relevance', !!query && !inside)}, mods.row_id LIMIT @limit OFFSET @offset
+        `).all({ ...params, limit, offset }) as Record<string, unknown>[];
+        return { mods: rows.map(mapRowToMod), totalCount: count, offset, limit };
     };
+
+    const terms = query?.terms ?? [];
+    const exact = run(terms);
+    if (exact.totalCount > 0 || !terms.length) return exact;
+    const inside = run(terms, true);
+    if (inside.totalCount > 0) return inside;
+
+    const words = catalogVocabulary(database);
+    const suggestions = new Map<string, string[]>();
+    for (const term of terms) if (!term.phrase) for (const word of searchWords(term.text)) {
+        const found = heroNamed(word) || words.startsAny(word) ? [] : words.suggest(word);
+        if (found.length) suggestions.set(word, found);
+    }
+    const attempts = Math.max(0, ...[...suggestions.values()].map(found => found.length));
+    for (let attempt = 0; attempt < attempts; attempt++) {
+        const corrected = terms.flatMap(term => term.phrase ? [term] : searchWords(term.text).flatMap(word => {
+            const found = suggestions.get(word) ?? [word];
+            return found[Math.min(attempt, found.length - 1)].split(' ').map(text => ({ text, phrase: false }));
+        }));
+        const result = run(corrected);
+        if (result.totalCount > 0) return { ...result, correctedQuery: corrected.map(term => term.text).join(' ') };
+    }
+    return exact;
 }
 
 /**

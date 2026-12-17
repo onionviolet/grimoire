@@ -867,12 +867,16 @@ export interface SearchLocalModsOptions {
     /** GameBanana submitter ids to exclude before count/limit/offset are
      *  applied, keeping hidden creators from producing sparse result pages. */
     hiddenCreatorIds?: number[];
+    /** Only mods GameBanana confirmed as trashed, withheld or private. */
+    onlyRemoved?: boolean;
     limit?: number;
     offset?: number;
 }
 
 export interface LocalSearchResult {
     mods: CachedMod[];
+    /** The spelling searched instead, when the typed words matched nothing. */
+    correctedQuery?: string;
     totalCount: number;
     offset: number;
     limit: number;
@@ -919,6 +923,19 @@ export interface CachedMod {
     audioUrl: string | null;
     profileUrl: string;
     cachedAt: number;
+    /** Set when GameBanana confirmed the page is gone. */
+    removal?: import('./gamebanana').GameBananaRemoval;
+}
+
+export interface RemovedModsSummary {
+    removed: number;
+    /** Mods missing from the last sync that GameBanana has not been asked about. */
+    unchecked: number;
+}
+
+export interface RemovedCheckProgress {
+    done: number;
+    total: number;
 }
 
 export interface ChatWheelSaveArgs {
@@ -1750,6 +1767,9 @@ export interface ElectronAPI {
     updateModNsfw: (modId: number, isNsfw: boolean, section?: string) => Promise<void>;
     updateModDownloadCount: (modId: number, downloadCount: number, section?: string) => Promise<void>;
     onSyncProgress: (callback: (data: SyncProgressData) => void) => () => void;
+    getRemovedModsSummary: () => Promise<RemovedModsSummary>;
+    checkRemovedMods: () => Promise<RemovedModsSummary>;
+    onRemovedCheckProgress: (callback: (data: RemovedCheckProgress) => void) => () => void;
     /** Write a renderer-side trace line into main.log (and therefore into
      *  diagnostic reports). Fire-and-forget, returns nothing. */
     traceDiagnostic: (scope: string, message: string) => void;

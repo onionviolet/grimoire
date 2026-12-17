@@ -18,6 +18,8 @@ export interface GameBananaMod {
   rootCategory?: GameBananaCategory;
   /** Deepest assigned category, which can be several levels below the root. */
   subCategory?: GameBananaCategory;
+  /** Set when the local catalog knows the page is gone. */
+  removal?: GameBananaRemoval;
 }
 
 export interface GameBananaSection {

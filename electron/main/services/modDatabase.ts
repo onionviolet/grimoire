@@ -1,3 +1,4 @@
+import type { GameBananaRemoval } from '../../../src/types/gamebanana';
 import Database from 'better-sqlite3';
 import { app } from 'electron';
 import path from 'path';
@@ -191,6 +192,17 @@ export function initDatabase(): Database.Database {
             );
             CREATE INDEX IF NOT EXISTS idx_saved_mods_saved_at
                 ON saved_mods(saved_at DESC);
+            -- What GameBanana said about mods the catalog no longer lists.
+            -- 'public' means it answered that the mod is still there.
+            CREATE TABLE IF NOT EXISTS removed_mods (
+                mod_id INTEGER NOT NULL,
+                section TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                by_owner INTEGER,
+                reason TEXT,
+                checked_at INTEGER NOT NULL,
+                PRIMARY KEY (section, mod_id)
+            );
             INSERT OR IGNORE INTO saved_mods (mod_id, section, file_id, saved_at)
                 SELECT mod_id, section, 0, saved_at FROM favorite_mods;
 
@@ -263,6 +275,10 @@ export function wipeDatabase(): void {
     // before replacing the database so "refresh local cache" cannot erase a
     // reading list the user deliberately saved.
     const saved = getSavedMods();
+    // A removed mod cannot be downloaded again, so its catalog row is kept too.
+    const gone = initDatabase().prepare(`SELECT mods.*, removed_mods.kind, removed_mods.by_owner, removed_mods.reason, removed_mods.checked_at
+        FROM mods JOIN removed_mods ON removed_mods.section = mods.section AND removed_mods.mod_id = mods.id
+        WHERE removed_mods.kind <> 'public' AND removed_mods.checked_at >= mods.cached_at`).all() as Record<string, unknown>[];
     closeDatabase();
 
     const filesToRemove = [dbPath, `${dbPath}-wal`, `${dbPath}-shm`];
@@ -302,6 +318,12 @@ export function wipeDatabase(): void {
         }
     });
     restoreAll();
+    upsertMods(gone.map(mapRowToMod));
+    const restoreRemoved = database.prepare(`INSERT INTO removed_mods (mod_id, section, kind, by_owner, reason, checked_at)
+        VALUES (@id, @section, @kind, @by_owner, @reason, @checked_at)`);
+    database.transaction(() => {
+        for (const { id, section, kind, by_owner, reason, checked_at } of gone) restoreRemoved.run({ id, section, kind, by_owner, reason, checked_at });
+    })();
 }
 
 /**
@@ -743,6 +765,11 @@ export function mapRowToMod(row: Record<string, unknown>): CachedMod {
         audioUrl: row.audio_url as string | null,
         profileUrl: (row.profile_url as string) ?? '',
         cachedAt: (row.cached_at as number) ?? 0,
+        ...(row.removed_kind ? { removal: {
+            kind: row.removed_kind as GameBananaRemoval['kind'],
+            ...(row.removed_by_owner != null ? { byOwner: row.removed_by_owner === 1 } : {}),
+            ...(row.removed_reason ? { reason: row.removed_reason as string } : {}),
+        } } : {}),
     };
 }
 

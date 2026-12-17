@@ -3,6 +3,7 @@ import fs from 'fs';
 import { initDatabase, getModById, getModCount, wipeDatabase, getModsNsfwStatus, updateModNsfw, getModsDownloadCounts, updateModDownloadCount, getHiddenContentPreviews, getFavoriteMods, setFavoriteMod, getFavoriteModIds, getSavedMods, saveMod, removeSavedMod, updateSavedModMetadata, updateSavedModCheck, exportSavedModsJson, importSavedModsJson } from '../services/modDatabase';
 import { searchMods, getCategories, getSectionStats, type SearchOptions } from '../services/searchService';
 import { syncAllSections, syncSingleSection, syncCatalogHead, getSyncStatus, needsSync, isSyncInProgress } from '../services/syncService';
+import { checkRemovedMods, getRemovedModsSummary } from '../services/removedMods';
 
 // Initialize database on module load
 initDatabase();
@@ -41,6 +42,13 @@ ipcMain.handle('needs-sync', () => {
 
 ipcMain.handle('is-sync-in-progress', () => {
     return isSyncInProgress();
+});
+
+ipcMain.handle('get-removed-mods-summary', () => getRemovedModsSummary());
+
+ipcMain.handle('check-removed-mods', async () => {
+    if (isSyncInProgress()) throw new Error('Wait for the catalog sync to finish.');
+    return checkRemovedMods();
 });
 
 // Search handlers

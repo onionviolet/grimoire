@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Download, Eye, ThumbsUp, Volume2, VolumeX, AlertTriangle, Power, Play } from 'lucide-react';
 import type { GameBananaMod } from '../../types/gamebanana';
 import { getModThumbnail, getSoundPreviewUrl, formatDate, isModOutdated } from '../../types/gamebanana';
+import { RemovedTag } from '../installed/RemovedTag';
 import ModThumbnail from '../ModThumbnail';
 import ImageContextMenu from '../ImageContextMenu';
 import AudioPreviewPlayer from '../AudioPreviewPlayer';
@@ -178,6 +179,7 @@ function ReadableBrowseModCard({
     >
       <div className="browse-readable-card-media relative aspect-video shrink-0 overflow-hidden rounded-t-xl bg-bg-tertiary">
         {media}
+        {mod.removal && <div className="absolute right-2 top-2 z-10"><RemovedTag removal={mod.removal} variant="overlay" /></div>}
         {chips.length > 0 && (
           <div className={`browse-readable-card-chips pointer-events-none absolute inset-x-0 z-10 flex items-end px-2 py-2 ${audioPreview ? 'top-0' : 'bottom-0'}`}>
             <div className="pointer-events-auto min-w-0">
@@ -240,7 +242,8 @@ function ReadableBrowseModCard({
             )}
             <BrowseReadableStatsRow mod={mod} density={readableDensity} showUpdated={updatedInline} />
           </div>
-          <BrowseReadableAction
+          {/* A removed mod has no files left to download. */}
+          {(installed || !mod.removal) && <BrowseReadableAction
             modName={mod.name}
             installed={installed}
             installedDisabled={installedDisabled}
@@ -250,7 +253,7 @@ function ReadableBrowseModCard({
             iconOnlyOverride={actionIconOnly}
             onQuickDownload={onQuickDownload}
             onEnable={onEnable}
-          />
+          />}
         </div>
       </div>
     </div>
@@ -480,8 +483,9 @@ function ModCard({ mod, installed, installedDisabled, downloading, queuePosition
               <BrowseReadableChipRow chips={categoryChips} availableWidth={Math.max(48, thumbWidth - 72)} maxVisible={2} onImage />
             </div>
           )}
-          {(mod.nsfw || installed || isOutdated) && (
+          {(mod.nsfw || installed || isOutdated || mod.removal) && (
             <div className="flex flex-wrap items-center gap-1 mb-1.5">
+              {mod.removal && <RemovedTag removal={mod.removal} variant="overlay" />}
               {mod.nsfw && <Tag tone="danger" variant="overlay">18+</Tag>}
               {installed && (
                 <Tag tone="success" variant="overlay">
@@ -552,6 +556,7 @@ function ModCard({ mod, installed, installedDisabled, downloading, queuePosition
           overlay would cover it). */}
       {!(isSoundSection && hasAudioPreview) && (
         <div className="absolute top-2 left-2 z-10 flex flex-col gap-1 items-start">
+          {mod.removal && <RemovedTag removal={mod.removal} variant="overlay" />}
           {mod.nsfw && <Tag tone="danger" variant="overlay">18+</Tag>}
           {installed && (
             <Tag tone="success" variant="overlay">
@@ -662,7 +667,7 @@ function ModCard({ mod, installed, installedDisabled, downloading, queuePosition
           >
             {queuePosition}
           </div>
-        ) : (
+        ) : mod.removal ? null : (
           <button
             onClick={(e) => { e.stopPropagation(); onQuickDownload(e.currentTarget); }}
             className="flex items-center justify-center rounded-full bg-bg-primary/85 backdrop-blur-sm ring-1 ring-border shadow-md text-accent hover:bg-accent/20 hover:text-text-primary hover:ring-accent/60 transition-all cursor-pointer w-8 h-8"

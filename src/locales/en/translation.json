@@ -4994,6 +4994,31 @@
     }
   },
   "browse": {
+    "removed": {
+      "title": "Removed mods",
+      "filter": "Only removed from GameBanana",
+      "filterDescription": "Trashed, withheld or private mods your local catalog still remembers",
+      "count_one": "{{count}} mod in your catalog is gone from GameBanana.",
+      "count_other": "{{count}} mods in your catalog are gone from GameBanana.",
+      "unchecked_one": "{{count}} more was missing from the last sync. Checking asks GameBanana whether it was removed.",
+      "unchecked_other": "{{count}} more were missing from the last sync. Checking asks GameBanana about each one.",
+      "upToDate": "They can't be downloaded again. Copies you installed keep working.",
+      "check": "Check with GameBanana",
+      "progress": "Checked {{done}} of {{total}}",
+      "partial_one": "{{count}} mod could not be checked. Try again later.",
+      "partial_other": "{{count}} mods could not be checked. Try again later."
+    },
+    "tips": {
+      "title": "Search tips",
+      "phrase": "exact phrase",
+      "exclude": "leave a word out",
+      "by": "one author",
+      "hero": "one hero, even if the title does not say it",
+      "type": "skin, sound or wip",
+      "removed": "gone from GameBanana",
+      "likes": "more than 100 likes, or < for fewer",
+      "dates": "uploaded since then, also before: and added:"
+    },
     "actions": {
       "enableDisabledTitle": "Enable this mod (currently in your disabled folder)"
     },
@@ -5030,6 +5055,7 @@
       "catalogHint": "Choose a section. Combined feeds are available after the catalog syncs."
     },
     "search": {
+      "corrected": "Nothing matched \"{{typed}}\". Showing results for \"{{corrected}}\".",
       "placeholder": "Search mods...",
       "searching": "Searching",
       "clear": "Clear search",

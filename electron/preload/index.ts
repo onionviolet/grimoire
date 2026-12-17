@@ -886,6 +886,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     updateModNsfw: (modId: number, isNsfw: boolean, section?: string) => ipcRenderer.invoke('update-mod-nsfw', modId, isNsfw, section),
     getModsDownloadCounts: (ids: number[], section?: string) => ipcRenderer.invoke('get-mods-download-counts', ids, section),
     updateModDownloadCount: (modId: number, downloadCount: number, section?: string) => ipcRenderer.invoke('update-mod-download-count', modId, downloadCount, section),
+    getRemovedModsSummary: () => ipcRenderer.invoke('get-removed-mods-summary'),
+    checkRemovedMods: () => ipcRenderer.invoke('check-removed-mods'),
+    onRemovedCheckProgress: (callback) => {
+        const handler = (_: Electron.IpcRendererEvent, data: Parameters<typeof callback>[0]) => callback(data);
+        ipcRenderer.on('removed-check-progress', handler);
+        return () => ipcRenderer.removeListener('removed-check-progress', handler);
+    },
     onSyncProgress: (callback: (data: SyncProgressData) => void) => {
         const handler = (_event: Electron.IpcRendererEvent, data: SyncProgressData) => callback(data);
         ipcRenderer.on('sync-progress', handler);

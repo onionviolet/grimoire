@@ -92,6 +92,7 @@ import { BrowseErrorDescription } from '../components/browse/BrowseErrorDescript
 import { ModCardSkeleton } from '../components/browse/BrowseModCard';
 import { BrowseLoadMore, BrowseVirtualGrid } from '../components/browse/BrowseVirtualGrid';
 import { BrowseTable } from '../components/browse/BrowseTable';
+import { CorrectedSearchNotice, RemovedModsPanel, SearchTips } from '../components/browse/BrowseSearchNotices';
 import { BrowseSectionPicker } from '../components/browse/BrowseSectionPicker';
 import { BROWSE_REQUEST_SIZE, browseCacheIsFresh, browsePageHasMore, completeBrowseRowCount, mergeBrowseMods, browseModKey, browseModSection } from '../lib/browseSections';
 import {
@@ -348,7 +349,7 @@ export default function Browse() {
   );
   // Filter inputs are mirrored from the store so they survive page nav.
   // `setBrowseUi({...})` is the write path; reads come straight from `browseUi`.
-  const { search, sort, section, selectedSections, addedWithin, addedFrom, addedTo, onlyNsfw, heroCategoryId, extendedHeroMatching, categoryId, submitter, hiddenCreatorOverrideId } = browseUi;
+  const { search, sort, section, selectedSections, addedWithin, addedFrom, addedTo, onlyNsfw, onlyRemoved, heroCategoryId, extendedHeroMatching, categoryId, submitter, hiddenCreatorOverrideId } = browseUi;
   const heroMatchingMode = typeof heroCategoryId === 'number' && extendedHeroMatching;
   const sectionStamp = selectedSections.slice().sort().join(',');
   const combinedFeed = selectedSections.length > 1;
@@ -367,8 +368,10 @@ export default function Browse() {
   const setAddedTo = useCallback((v: string) => setBrowseUi({ addedTo: v }), [setBrowseUi]);
   const setHeroCategoryId = useCallback((v: number | 'all' | 'none') => setBrowseUi({ heroCategoryId: v }), [setBrowseUi]);
   const setCategoryId = useCallback((v: number | 'all') => setBrowseUi({ categoryId: v }), [setBrowseUi]);
+  // Typed search to the spelling used instead, so cached pages keep the notice.
+  const [corrections, setCorrections] = useState<Record<string, string>>({});
   const clearBrowseFilters = useCallback(() => setBrowseUi({
-    heroCategoryId: 'all', categoryId: 'all', onlyNsfw: false,
+    heroCategoryId: 'all', categoryId: 'all', onlyNsfw: false, onlyRemoved: false,
     addedWithin: 'all', addedFrom: '', addedTo: '',
   }), [setBrowseUi]);
   const setBrowseCardSizeMultiplier = useCallback((nextMultiplier: number) => {
@@ -394,7 +397,7 @@ export default function Browse() {
   // wipe loaded results or scroll position. The cache stamp encodes current
   // filters; if filters changed in between (impossible today since they only
   // change on Browse, but defensive) we ignore the stale cache.
-  const initialFilterStamp = `${browseUi.selectedSections.slice().sort().join(',')}|${browseUi.search}|${browseUi.sort}|${browseUi.categoryId}|${browseUi.heroCategoryId}|${heroMatchingMode}|${nsfw}|${browseUi.addedWithin}|${browseUi.addedFrom}|${browseUi.addedTo}|${browseUi.submitter?.id ?? ''}|${browseUi.hiddenCreatorOverrideId ?? ''}|${hiddenCreatorsStamp}`;
+  const initialFilterStamp = `${browseUi.selectedSections.slice().sort().join(',')}|${browseUi.search}|${browseUi.sort}|${browseUi.categoryId}|${browseUi.heroCategoryId}|${heroMatchingMode}|${nsfw}|${onlyRemoved}|${browseUi.addedWithin}|${browseUi.addedFrom}|${browseUi.addedTo}|${browseUi.submitter?.id ?? ''}|${browseUi.hiddenCreatorOverrideId ?? ''}|${hiddenCreatorsStamp}`;
   const initialCache = browseSession && browseSession.source && browseSession.stamp === initialFilterStamp && browseCacheIsFresh(browseSession.fetchedAt)
     ? browseSession
     : null;
@@ -481,7 +484,7 @@ export default function Browse() {
   // double effect run in dev — the second setup compares stamps and short-
   // circuits, instead of consuming a one-shot skip flag.
   const lastFetchedStampRef = useRef<string | null>(
-    initialCache ? `${initialCache.page}|${browseUi.search}|${browseUi.sort}|${browseUi.selectedSections.slice().sort().join(',')}|${browseUi.categoryId}|${browseUi.heroCategoryId}|${heroMatchingMode}|${nsfw}|${browseUi.addedWithin}|${browseUi.addedFrom}|${browseUi.addedTo}|${browseUi.submitter?.id ?? ''}|${browseUi.hiddenCreatorOverrideId ?? ''}|${hiddenCreatorsStamp}` : null
+    initialCache ? `${initialCache.page}|${browseUi.search}|${browseUi.sort}|${browseUi.selectedSections.slice().sort().join(',')}|${browseUi.categoryId}|${browseUi.heroCategoryId}|${heroMatchingMode}|${nsfw}|${onlyRemoved}|${browseUi.addedWithin}|${browseUi.addedFrom}|${browseUi.addedTo}|${browseUi.submitter?.id ?? ''}|${browseUi.hiddenCreatorOverrideId ?? ''}|${hiddenCreatorsStamp}` : null
   );
   // Monotonic guard for browse/search requests. Filter changes and newer
   // requests invalidate older responses so they cannot append stale pages into
@@ -830,7 +833,7 @@ export default function Browse() {
   // Category and hero names resolve asynchronously with their category trees.
   // Keep both in the request identity so an early id-only local query cannot
   // suppress the corrected name-based query when either tree arrives.
-  const fetchFilterStamp = `${effectiveSearch}|${sort}|${sectionStamp}|${effectiveCategoryId}|${effectiveCategoryName ?? ''}|${heroCategoryId}|${heroMatchingMode}|${selectedHeroName ?? ''}|${JSON.stringify(selectedHeroCategoryIds)}|${nsfw}|${addedWithin}|${customAddedFrom ?? ''}|${customAddedTo ?? ''}|${perPage}|${submitter?.id ?? ''}|${hiddenCreatorOverrideId ?? ''}|${hiddenCreatorsStamp}`;
+  const fetchFilterStamp = `${effectiveSearch}|${sort}|${sectionStamp}|${effectiveCategoryId}|${effectiveCategoryName ?? ''}|${heroCategoryId}|${heroMatchingMode}|${selectedHeroName ?? ''}|${JSON.stringify(selectedHeroCategoryIds)}|${nsfw}|${onlyRemoved}|${addedWithin}|${customAddedFrom ?? ''}|${customAddedTo ?? ''}|${perPage}|${submitter?.id ?? ''}|${hiddenCreatorOverrideId ?? ''}|${hiddenCreatorsStamp}`;
   const browseResultsCacheRef = useRef<Map<string, BrowseResultCacheEntry>>(new Map());
   const browseScrollCacheRef = useRef<Map<string, number>>(new Map());
   const activeFetchFilterStampRef = useRef(fetchFilterStamp);
@@ -845,7 +848,7 @@ export default function Browse() {
   const fetchedAtRef = useRef(initialCache?.fetchedAt ?? 0);
   const resultSourceRef = useRef(initialCache?.source);
   const loadedSessionStampRef = useRef(initialCache?.stamp);
-  const querySessionStamp = `${sectionStamp}|${effectiveSearch}|${sort}|${categoryId}|${heroCategoryId}|${heroMatchingMode}|${nsfw}|${addedWithin}|${addedFrom}|${addedTo}|${submitter?.id ?? ''}|${hiddenCreatorOverrideId ?? ''}|${hiddenCreatorsStamp}`;
+  const querySessionStamp = `${sectionStamp}|${effectiveSearch}|${sort}|${categoryId}|${heroCategoryId}|${heroMatchingMode}|${nsfw}|${onlyRemoved}|${addedWithin}|${addedFrom}|${addedTo}|${submitter?.id ?? ''}|${hiddenCreatorOverrideId ?? ''}|${hiddenCreatorsStamp}`;
   const hasMoreRef = useRef<boolean>(hasMore);
   const totalCountRef = useRef<number>(_totalCount);
   useEffect(() => {
@@ -1035,12 +1038,12 @@ export default function Browse() {
     // NSFW and recency filters only the local catalog mirror can satisfy: the
     // live API enriches NSFW after the fact and doesn't window by date, so route
     // those through local search (the cache is a full mirror of the index).
-    const hasContentFilter = nsfw !== 'all' || addedWithin !== 'all' || hiddenCreatorIds.length > 0;
+    const hasContentFilter = nsfw !== 'all' || onlyRemoved || addedWithin !== 'all' || hiddenCreatorIds.length > 0;
     // The v11 API has no alphabetical sort token, so name ordering also has to
     // come from the local mirror (which sorts name COLLATE NOCASE ASC).
     const needsLocalSort = sort === 'name';
     return (hasSearchQuery || hasHeroFilter || hasContentFilter || needsLocalSort) && hasLocalCache && !localSearchFailed;
-  }, [combinedFeed, submitter, debouncedSearch, heroCategoryId, nsfw, addedWithin, sort, hiddenCreatorIds.length, hasLocalCache, localSearchFailed]);
+  }, [combinedFeed, submitter, debouncedSearch, heroCategoryId, nsfw, onlyRemoved, addedWithin, sort, hiddenCreatorIds.length, hasLocalCache, localSearchFailed]);
 
   // Mirror of the routing decision for callbacks that outlive a render (the
   // sync-completion listener below subscribes once and must read the *current*
@@ -1054,7 +1057,7 @@ export default function Browse() {
   // backend error doesn't permanently disable local search.
   useEffect(() => {
     setLocalSearchFailed(false);
-  }, [debouncedSearch, heroCategoryId, nsfw, addedWithin, section, sort, hiddenCreatorOverrideId, hiddenCreatorsStamp]);
+  }, [debouncedSearch, heroCategoryId, nsfw, onlyRemoved, addedWithin, section, sort, hiddenCreatorOverrideId, hiddenCreatorsStamp]);
 
   // The single most useful line for diagnosing "my filters do nothing": which
   // backend the current filter set routes to, and when it routes remote, which
@@ -1285,6 +1288,7 @@ export default function Browse() {
         addedFrom: customAddedFrom,
         addedTo: customAddedTo,
         hiddenCreatorIds,
+        onlyRemoved,
         limit: perPage,
         offset: (page - 1) * perPage,
       });
@@ -1322,7 +1326,10 @@ export default function Browse() {
           if (!images && !metadata) return undefined;
           return { images, metadata };
         })(),
+        removal: m.removal,
       }));
+      const corrected = result.correctedQuery ?? '';
+      setCorrections(previous => (previous[effectiveSearch] ?? '') === corrected ? previous : { ...previous, [effectiveSearch]: corrected });
 
       if (requestGeneration !== requestGenerationRef.current || lastFetchedStampRef.current !== stamp) {
         return;
@@ -1373,7 +1380,7 @@ export default function Browse() {
         finishRefresh();
       }
     }
-  }, [page, effectiveSearch, section, selectedSections, combinedFeed, sort, perPage, effectiveCategoryId, effectiveCategoryName, selectedHeroName, selectedHeroCategoryIds, heroMatchingMode, nsfw, addedWithin, customAddedFrom, customAddedTo, hiddenCreatorIds, fetchFilterStamp, querySessionStamp, finishRefresh]);
+  }, [page, effectiveSearch, section, selectedSections, combinedFeed, sort, perPage, effectiveCategoryId, effectiveCategoryName, selectedHeroName, selectedHeroCategoryIds, heroMatchingMode, nsfw, onlyRemoved, addedWithin, customAddedFrom, customAddedTo, hiddenCreatorIds, fetchFilterStamp, querySessionStamp, finishRefresh]);
 
   // Value-compare gate for the filter-reset: remember what filters last
   // triggered a reset; only reset when the new combination is actually
@@ -1915,6 +1922,8 @@ export default function Browse() {
   };
 
   const handleQuickDownload = useStableCallback(async (mod: GameBananaMod, anchor?: HTMLElement) => {
+    // There is nothing left to download. The page explains why.
+    if (mod.removal) { void handleModClick(mod); return; }
     if (!activeDeadlockPath) return;
 
     // Check if already downloading or in queue
@@ -2180,7 +2189,8 @@ export default function Browse() {
     if (hiddenModKeys.size > 0) {
       nextMods = nextMods.filter((m) => !hiddenModKeys.has(hiddenModKey(browseModSection(m), m.id)));
     }
-    if (settings?.hideOutdatedMods) {
+    // Nearly every removed mod is old, so hiding old ones would hide the answer.
+    if (settings?.hideOutdatedMods && !onlyRemoved) {
       nextMods = nextMods.filter((m) => !m.dateModified || !isModOutdated(m.dateModified));
     }
     // "(No hero)" Sound filter: GameBanana Sound categories don't carry hero
@@ -2197,7 +2207,7 @@ export default function Browse() {
     }
 
     return nextMods;
-  }, [mods, settings?.hideOutdatedMods, section, combinedFeed, heroCategoryId, nsfw, hiddenCreatorIdSet, hiddenModKeys, allowHiddenSubmitter]);
+  }, [mods, settings?.hideOutdatedMods, onlyRemoved, section, combinedFeed, heroCategoryId, nsfw, hiddenCreatorIdSet, hiddenModKeys, allowHiddenSubmitter]);
   const displayMods = useMemo(() => {
     const count = completeBrowseRowCount(filteredMods.length, virtualColumnCount, hasMore && !autoLoadPaused);
     return count === filteredMods.length ? filteredMods : filteredMods.slice(0, count);
@@ -2743,7 +2753,7 @@ export default function Browse() {
                 which meant a cold catalog could remove the control entirely
                 rather than explain itself. */}
             {(() => {
-              const hasActiveFilters = heroCategoryId !== 'all' || categoryId !== 'all' || onlyNsfw || addedWithin !== 'all';
+              const hasActiveFilters = heroCategoryId !== 'all' || categoryId !== 'all' || onlyNsfw || onlyRemoved || addedWithin !== 'all';
               return (
                 <div className="relative flex-shrink-0" ref={filtersRef}>
                   <button
@@ -2916,6 +2926,14 @@ export default function Browse() {
                         </div>
                       </div>
 
+                      <button type="button" role="checkbox" aria-checked={onlyRemoved} disabled={!hasLocalCache || !!submitter}
+                        title={t('browse.removed.filterDescription')}
+                        onClick={() => setBrowseUi({ onlyRemoved: !onlyRemoved })}
+                        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-text-secondary transition-colors hover:bg-hl/5 hover:text-text-primary cursor-pointer disabled:cursor-not-allowed disabled:opacity-50">
+                        <CheckboxMark checked={onlyRemoved} variant="menu" tone="white" />
+                        <span className="flex-1 truncate">{t('browse.removed.filter')}</span>
+                      </button>
+
                       {/* Recency can only be answered by the local catalog
                           mirror. It used to be hidden entirely without a
                           catalog, so a cold cache looked like "the filters
@@ -2975,6 +2993,7 @@ export default function Browse() {
                         )}
                       </div>
 
+                      <SearchTips />
                     </div>
                   </AnchoredPopover>
                 </div>
@@ -2987,10 +3006,13 @@ export default function Browse() {
 
       {/* Main Content */}
       <div className="relative z-0 flex-1 p-4">
+        {onlyRemoved && <RemovedModsPanel onChecked={() => void handleRefresh()} />}
+        {useLocalSearch && corrections[effectiveSearch] && <CorrectedSearchNotice typed={effectiveSearch.trim()} corrected={corrections[effectiveSearch]} />}
         {(() => {
           const hasActiveFilters =
             search.trim().length > 0 ||
             onlyNsfw ||
+            onlyRemoved ||
             heroCategoryId !== 'all' ||
             categoryId !== 'all' ||
             sort !== 'default' ||

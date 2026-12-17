@@ -242,6 +242,8 @@ export interface BrowseUiState {
   addedTo: string;
   // Only narrows Browse; Show, Blur and Hide remain app-wide preferences.
   onlyNsfw: boolean;
+  /** Only mods GameBanana confirmed as trashed, withheld or private. */
+  onlyRemoved: boolean;
   // 'none' is a Sound-only pseudo-hero: "show me sound mods whose title
   // doesn't resolve to any known hero" (item sounds, UI, music, etc.).
   // For Mod section it collapses to 'all' since every Skin lives under a hero.
@@ -292,6 +294,7 @@ const DEFAULT_BROWSE_UI: BrowseUiState = {
   addedFrom: '',
   addedTo: '',
   onlyNsfw: false,
+  onlyRemoved: false,
   heroCategoryId: 'all',
   extendedHeroMatching: false,
   categoryId: 'all',

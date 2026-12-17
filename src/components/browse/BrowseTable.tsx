@@ -8,6 +8,7 @@ import { gameBananaCategoryLabel } from '../../lib/gameBananaCategories';
 import { formatDate, getModThumbnail } from '../../types/gamebanana';
 import { useCategoryStore } from '../../stores/categoryStore';
 import { HeroTagLabel } from '../installed/chips';
+import { RemovedTag } from '../installed/RemovedTag';
 import ModThumbnail from '../ModThumbnail';
 import { BrowseReadableAction } from './cardParts';
 import { formatCount, getBrowseCardTaxonomy } from './cardUtils';
@@ -83,6 +84,7 @@ export const BrowseTable = memo(function BrowseTable({
                 </div>
                 <button type="button" title={mod.name} onClick={event => { event.stopPropagation(); onModClick(mod); }}
                   className="min-w-0 cursor-pointer truncate rounded-sm text-left font-medium text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">{mod.name}</button>
+                {mod.removal && <RemovedTag removal={mod.removal} variant="inline" />}
               </div>
               <div role="cell" className={`${WIDE} truncate text-text-secondary`} title={mod.submitter?.name}>{mod.submitter?.name}</div>
               <div role="cell" className={`${WIDE} min-w-0 text-text-secondary`}>
@@ -95,9 +97,9 @@ export const BrowseTable = memo(function BrowseTable({
               <div role="cell" className={`${WIDE} tabular-nums text-text-secondary`}>{formatCount(mod.viewCount)}</div>
               <div role="cell" className="truncate tabular-nums text-text-secondary">{mod.dateModified > 0 ? formatDate(mod.dateModified) : ''}</div>
               <div role="cell" className="flex justify-start">
-                <BrowseReadableAction modName={mod.name} installed={installedIds.has(key)} installedDisabled={needsEnable}
+                {(installedIds.has(key) || !mod.removal) && <BrowseReadableAction modName={mod.name} installed={installedIds.has(key)} installedDisabled={needsEnable}
                   downloading={downloadingModId === mod.id} queuePosition={queuedByModId.get(mod.id)?.position} density="full"
-                  onQuickDownload={anchor => onQuickDownload(mod, anchor)} onEnable={needsEnable ? () => onEnable(local.id) : undefined} />
+                  onQuickDownload={anchor => onQuickDownload(mod, anchor)} onEnable={needsEnable ? () => onEnable(local.id) : undefined} />}
               </div>
             </div>
           );
