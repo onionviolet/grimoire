@@ -82,3 +82,6 @@ resources/vpkmerge/.local-build
 
 # Working notes live in the private grimoire-notes repository
 /.planning/
+
+# Local agent client state
+.reasonix/
