@@ -75,6 +75,17 @@ Split archives must be combined before in-place repair. Sound repair handles
 missing bindings, not missing animation tags or authored clips. Unknown or
 ambiguous model metadata formats are declined.
 
+## Outdated skeletons
+
+A skin can replace the hero's skeleton file (`.vnmskel_c`) with an older copy. The
+game's own clips expect the game's skeleton, so the hero can look bent. When the
+engine declines to repair it, Issues offers **Use the game's skeleton**, which
+removes only that file from the mod. The backup and checks are the same as for any
+repair. It is offered only when the installed game has the file with different
+contents, the mod ships no clips or graphs beside it, and no other enabled mod
+supplies that skeleton or animates that folder. Whether a given skin then looks
+right needs a look in game.
+
 ## Verification
 
 Structural writes retain semantic KV3 reference flags, preserve the format GUID,

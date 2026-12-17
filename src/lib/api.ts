@@ -2038,3 +2038,7 @@ export function reviewModCompatibility(): Promise<import('./modCompatibility').C
 export function repairModCompatibility(modId: string): Promise<import('./modCompatibility').CompatibilityRepairResult> {
   return withGameRunningWarning(() => window.electronAPI.repairModCompatibility(modId));
 }
+
+export function applyGameSkeleton(modId: string): Promise<import('./modCompatibility').CompatibilityRepairResult> {
+  return withGameRunningWarning(() => window.electronAPI.applyGameSkeleton(modId));
+}

@@ -1185,6 +1185,7 @@ export interface ElectronAPI {
     healModAttachments: (modId: string) => Promise<number>;
     reviewModCompatibility: () => Promise<import('../lib/modCompatibility').CompatibilityReview[]>;
     repairModCompatibility: (modId: string) => Promise<import('../lib/modCompatibility').CompatibilityRepairResult>;
+    applyGameSkeleton: (modId: string) => Promise<import('../lib/modCompatibility').CompatibilityRepairResult>;
     getMods: () => Promise<Mod[]>;
     enableMod: (modId: string) => Promise<Mod>;
     disableMod: (modId: string) => Promise<Mod>;

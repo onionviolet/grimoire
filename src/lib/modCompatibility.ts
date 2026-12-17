@@ -22,5 +22,6 @@ export type CompatibilityRepairResult =
   | { kind: 'repaired'; count: number; backupPath: string };
 
 export type CompatibilityReview =
-  | { kind: 'checked'; modId: string; findings: CompatibilityFinding[] }
+  /** `replacedSkeletons`: files whose game version can stand in for the mod's outdated copy. */
+  | { kind: 'checked'; modId: string; findings: CompatibilityFinding[]; replacedSkeletons?: string[] }
   | { kind: 'failed'; modId: string; error: string };

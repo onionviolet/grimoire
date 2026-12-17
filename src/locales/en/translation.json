@@ -3382,6 +3382,10 @@
       "skeleton": "Update verified animation bindings or skeleton layout",
       "sounds": "Restore missing footstep and movement sound bindings",
       "unsupported": "Left unchanged. This difference needs another repair or an author update.",
+      "skeletonTag": "Old skeleton",
+      "outdatedSkeleton": "This skin replaces the hero's skeleton with one that differs from your game's. The hero can look bent or broken.",
+      "gameSkeleton": "Use the game's skeleton",
+      "gameSkeletonHint": "Removes only the skin's skeleton file, so the hero moves on the game's own. The original mod is saved first. Check the hero in game afterwards.",
       "details": "Details",
       "backups": "Show original backup"
     },

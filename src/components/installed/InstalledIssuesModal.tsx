@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Camera, CameraOff, CircleHelp, FileWarning, Info, PowerOff, Wrench } from 'lucide-react';
+import { Bone, Camera, CameraOff, CircleHelp, FileWarning, Info, PowerOff, Wrench } from 'lucide-react';
 import { Modal, ModalBody, ModalFooter } from '../common/Modal';
 import { Button, ModalHeader, ProgressBar, Tag } from '../common/ui';
 import { Select } from '../common/forms';
 import ModThumbnail from '../ModThumbnail';
 import { getActiveDeadlockPath, shouldBlurNsfw } from '../../lib/appSettings';
-import { healModAttachments, isGameRunningModLockError, repairModCompatibility, revealPath, reviewModCompatibility } from '../../lib/api';
+import { applyGameSkeleton, healModAttachments, isGameRunningModLockError, repairModCompatibility, revealPath, reviewModCompatibility } from '../../lib/api';
 import { collectInstalledIssueGroups, installedIssueModIdentity, installedIssueModsAtPath, installedIssuesScope, type InstalledIssue } from '../../lib/installedIssues';
 import type { CompatibilityFinding, CompatibilityReview } from '../../lib/modCompatibility';
 import type { Mod } from '../../types/mod';
@@ -21,7 +21,7 @@ interface InstalledIssuesModalProps {
   onIdentifyUnknown: (mods: Mod[]) => void;
 }
 type ReviewState = { scope: string | null } & ({ kind: 'loading' } | { kind: 'failed'; error: string } | { kind: 'ready'; reports: CompatibilityReview[] });
-type Operation = { kind: 'camera' | 'repair' | 'disable'; modId: string; name: string; done: number; total: number };
+type Operation = { kind: 'camera' | 'repair' | 'skeleton' | 'disable'; modId: string; name: string; done: number; total: number };
 type IssueFilter = InstalledIssue['kind'] | 'all';
 class ScopeChangedError extends Error {}
 const entryName = (entry: string) => entry.slice(entry.lastIndexOf('/') + 1).replace(/_c$/, '');
@@ -68,9 +68,9 @@ export function InstalledIssuesButton() {
   </button>;
 }
 
-function CompatibilityFindingRow({ finding }: { finding: CompatibilityFinding }) {
+function CompatibilityFindingRow({ finding, replaced }: { finding: CompatibilityFinding; replaced: boolean }) {
   const { t } = useTranslation();
-  const text = finding.status !== 'repairable' ? t('installed.repairs.unsupported')
+  const text = replaced ? t('installed.repairs.outdatedSkeleton') : finding.status !== 'repairable' ? t('installed.repairs.unsupported')
     : finding.kind === 'data' ? t('installed.repairs.data', { count: finding.changes })
       : finding.kind === 'localization' ? t('installed.repairs.localization', { count: finding.changes })
         : finding.kind === 'sounds' ? t('installed.repairs.sounds') : t('installed.repairs.skeleton');
@@ -168,8 +168,8 @@ export function InstalledIssuesModal({ open, onClose, mods, onIdentifyUnknown }:
         setOperation({ kind, modId: mod.id, name: mod.name, done, total: targets.length });
         if (kind === 'disable') {
           if (mod.enabled && !await useAppStore.getState().toggleMod(mod.id, session)) break;
-        } else if (kind === 'repair') {
-          const result = await repairModCompatibility(mod.id);
+        } else if (kind === 'repair' || kind === 'skeleton') {
+          const result = await (kind === 'repair' ? repairModCompatibility : applyGameSkeleton)(mod.id);
           assertCurrent(expected);
           if (result.kind === 'repaired') {
             setBackups(previous => ({ scope: expected, paths: [...(previous.scope === expected ? previous.paths : []), result.backupPath] }));
@@ -286,6 +286,7 @@ export function InstalledIssuesModal({ open, onClose, mods, onIdentifyUnknown }:
               const unknown = issues.some(issue => issue.kind === 'unknown');
               const compatibility = issues.find((issue): issue is Extract<InstalledIssue, { kind: 'compatibility' }> => issue.kind === 'compatibility')?.report;
               const repairable = compatibility?.kind === 'checked' && compatibility.findings.some(finding => finding.status === 'repairable');
+              const outdatedSkeleton = compatibility?.kind === 'checked' && !!compatibility.replacedSkeletons?.length;
               return <li key={`${installedIssueModIdentity(mod)}:${mod.id}`} className="space-y-2 border-t border-border pt-3">
                 {group.mods.length > 1 && <p className="break-words text-xs font-medium text-text-primary" title={mod.fileName}>
                   {mod.variantLabel ?? mod.fileDescription ?? mod.sourceFileName ?? mod.fileName}
@@ -294,6 +295,7 @@ export function InstalledIssuesModal({ open, onClose, mods, onIdentifyUnknown }:
                   {camera && <Tag tone="warning" icon={CameraOff}>{t('installed.issues.camera')}</Tag>}
                   {data && <Tag tone="danger" icon={FileWarning}>{t('installed.issues.outdated')}</Tag>}
                   {unknown && <Tag icon={CircleHelp}>{t('installed.issues.unknown')}</Tag>}
+                  {outdatedSkeleton && <Tag tone="warning" icon={Bone}>{t('installed.repairs.skeletonTag')}</Tag>}
                   {compatibility && <Tag icon={Wrench}>{t('installed.issues.compatibility')}</Tag>}
                 </div>
                 {(camera || data || compatibility) && <details className="text-xs text-text-secondary">
@@ -307,7 +309,8 @@ export function InstalledIssuesModal({ open, onClose, mods, onIdentifyUnknown }:
                     </p>)}
                     {compatibility?.kind === 'failed' && <p className="break-words text-state-warning">{compatibility.error}</p>}
                     {compatibility?.kind === 'checked' && <ul className="space-y-2">
-                      {compatibility.findings.map(finding => <CompatibilityFindingRow key={`${finding.kind}:${finding.entry}`} finding={finding} />)}
+                      {compatibility.findings.map(finding => <CompatibilityFindingRow key={`${finding.kind}:${finding.entry}`} finding={finding}
+                        replaced={!!compatibility.replacedSkeletons?.includes(finding.entry)} />)}
                     </ul>}
                   </div>
                 </details>}
@@ -316,6 +319,9 @@ export function InstalledIssuesModal({ open, onClose, mods, onIdentifyUnknown }:
                     onClick={() => void run('camera', [mod])}>{t('installed.issues.fixCamera')}</Button>}
                   {repairable && <Button size="sm" variant="secondary" icon={Wrench} disabled={busy} isLoading={operation?.kind === 'repair' && operation.modId === mod.id}
                     onClick={() => void run('repair', [mod])}>{t('installed.repairs.repair')}</Button>}
+                  {outdatedSkeleton && <Button size="sm" variant="secondary" icon={Bone} disabled={busy} isLoading={operation?.kind === 'skeleton' && operation.modId === mod.id}
+                    title={t('installed.repairs.gameSkeletonHint')}
+                    onClick={() => void run('skeleton', [mod])}>{t('installed.repairs.gameSkeleton')}</Button>}
                   {data && <Button size="sm" variant="secondary" icon={PowerOff} disabled={busy}
                     onClick={() => void run('disable', [mod])}>{t('installed.outdatedData.disable')}</Button>}
                   {unknown && <Button size="sm" variant="secondary" icon={CircleHelp} disabled={busy}

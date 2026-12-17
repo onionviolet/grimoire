@@ -246,6 +246,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     healModAttachments: (modId: string) => ipcRenderer.invoke('heal-mod-attachments', modId),
     reviewModCompatibility: () => ipcRenderer.invoke('review-mod-compatibility'),
     repairModCompatibility: (modId: string) => ipcRenderer.invoke('repair-mod-compatibility', modId),
+    applyGameSkeleton: (modId: string) => ipcRenderer.invoke('apply-game-skeleton', modId),
     detectUnknownModFilters: (modId: string, requestId?: string) =>
         ipcRenderer.invoke('detect-unknown-mod-filters', modId, requestId),
     detectUnknownModCacheBulk: (requests: Array<{ modId: string; requestId?: string }>) =>

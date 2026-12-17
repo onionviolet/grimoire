@@ -7,7 +7,7 @@ import { modSafetySnapshot } from '../services/modSafety';
 import { reserveOutputSlot } from '../services/modMerger';
 import { checkOutdatedVdata, outdatedVdataSnapshot, staleModelsSnapshot } from '../services/vdataCheck';
 import { healModAttachments } from '../services/attachmentHeal';
-import { repairModCompatibility, reviewModCompatibility } from '../services/compatibilityHeal';
+import { applyGameSkeleton, repairModCompatibility, reviewModCompatibility } from '../services/compatibilityHeal';
 import { importDisabledVpk, prepareLocalImport, getPreparedLocalImport, withPreparedLocalImport, releaseLocalImport } from '../services/importDisabledVpk';
 import { getLocalModGallery, hasLocalModGallery, localModGalleryThumbnail, setLocalModGallery } from '../services/lockerModImages';
 import { createHash, randomUUID } from 'node:crypto';
@@ -3002,4 +3002,11 @@ ipcMain.handle('repair-mod-compatibility', async (_, modId: string) => {
     const path = getActiveDeadlockPath();
     if (!path) throw new Error('No Deadlock path configured');
     return repairModCompatibility(path, modId);
+});
+
+ipcMain.handle('apply-game-skeleton', async (_, modId: string) => {
+    if (typeof modId !== 'string' || !modId) throw new Error('Invalid mod ID');
+    const path = getActiveDeadlockPath();
+    if (!path) throw new Error('No Deadlock path configured');
+    return applyGameSkeleton(path, modId);
 });
