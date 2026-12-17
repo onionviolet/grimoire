@@ -649,7 +649,9 @@ export async function launchModded({
             onRestoreComplete?.(result);
             if (result.failed.length > 0) {
                 throw new Error(
-                    `Couldn't restore ${result.failed.length} mod(s). Make sure Deadlock is fully closed and try again.`
+                    `Couldn't restore ${result.failed.length} mod(s): ${result.failed.slice(0, 5).join(', ')} ` +
+                    `${result.failed.length > 5 ? `and ${result.failed.length - 5} more ` : ''}stay parked in your vanilla stash. ` +
+                    `${result.restored} file(s) came back. Close Deadlock fully, then choose Restore now. Nothing is retried automatically.`
                 );
             }
         }

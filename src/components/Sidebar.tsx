@@ -52,7 +52,8 @@ import { DEFAULT_SIDEBAR_HERO, getSidebarHeroImageStyle, getHeroRenderPath, reso
 import { useAppStore } from '../stores/appStore';
 import UpdateModal from './UpdateModal';
 import { CrashLaunchIndicator } from './CrashAdvisories';
-import { prepareModdedLaunch } from '../stores/launchPreflightStore';
+import { confirmModdedLaunch, prepareModdedLaunch } from '../stores/launchPreflightStore';
+import { launchWithRecovery } from '../lib/launchRecovery';
 import { useCrashLaunchSuspect } from '../stores/crashAdvisoryStore';
 import Tx from './translation/Tx';
 import { knockOnLogo } from '../lib/loaderToy';
@@ -682,14 +683,28 @@ export default function Sidebar() {
       // Flagged mods are reviewed before the shuffle touches anything, and the
       // set it picked is reviewed again before the launch.
       if (!(await prepareModdedLaunch(stashStatus.active ? null : shuffle))) return;
-      await launchModded();
+      // A pending vanilla stash is restored inside launchModded, after that
+      // review. If the main process refuses the restored set, review it here.
+      const outcome = await launchWithRecovery(launchModded, confirmModdedLaunch, { onRefused: loadMods });
+      if (outcome === 'cancelled') {
+        setToast({ kind: 'info', text: stashStatus.active
+          ? t('sidebar.toast.launchCancelledRestored')
+          : t('sidebar.toast.launchCancelled') });
+        return;
+      }
       if (stashStatus.active) {
         // Modded path did an auto-restore as part of the launch.
         loadMods();
       }
     } catch (err) {
-      setToast({ kind: 'error', text: String(err).replace(/^Error:\s*/, ''),
-        action: { label: t('recovery.tools.isolationTitle'), onClick: () => navigate('/recovery?focus=isolation') } });
+      // Electron wraps a rejected handler as "Error invoking remote method
+      // 'launch-modded': Error: <message>". Show only the message.
+      const message = String(err).replace(/^Error:\s*/, '').replace(/^Error invoking remote method '[^']*':\s*(Error:\s*)?/, '');
+      const restoreFailed = /Couldn't restore \d+ mod/.test(message);
+      setToast({ kind: 'error', text: message,
+        action: restoreFailed
+          ? { label: t('sidebar.vanilla.restoreNowTitle'), onClick: () => handleRestoreNow() }
+          : { label: t('recovery.tools.isolationTitle'), onClick: () => navigate('/recovery?focus=isolation') } });
     } finally {
       setLaunchPending(null);
       refreshStashStatus();

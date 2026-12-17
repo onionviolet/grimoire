@@ -3255,7 +3255,14 @@
       "restorePartial_one": "{{count}} mod could not be restored; try again.",
       "restorePartial_other": "{{count}} mods could not be restored; try again.",
       "safety": "{{name}} stayed off after the safety check, so the game was not launched. Use Restore mods to undo.",
-      "targetMissing": "Couldn't find that mod to solo. It may have been toggled or removed."
+      "targetMissing": "Couldn't find that mod to solo. It may have been toggled or removed.",
+      "stashPending": "A vanilla stash is waiting to be restored. Choose Restore now in the sidebar first, then start with only this mod. Nothing was changed.",
+      "cannotConfirm": "Couldn't reload your mod list, so the game was not launched: it could not be confirmed that only {{name}} is enabled. Nothing else was changed. Use Retry check, or Restore mods to bring your previous mods back.",
+      "extraEnabled": "Other mods are enabled besides {{name}} ({{extra}}), so the game was not launched. Use Retry check after fixing that, or Restore mods to bring your previous mods back.",
+      "nothingEnabled": "{{name}} is no longer enabled, so the game was not launched (it would start with no mods). Use Restore mods to bring your previous mods back.",
+      "retryCheck": "Retry check",
+      "cancelled": "Launch cancelled. Everything stays as it is; use Restore mods to bring your previous mods back.",
+      "restoreStale": "Couldn't reload your mod list, so nothing was restored. Your previous set is still saved; try Restore mods again."
     },
     "imageField": {
       "image": "Image",
@@ -4952,6 +4959,8 @@
       "collapsedTitle_other": "Vanilla session active. {{count}} mods stashed. Click to restore now."
     },
     "toast": {
+      "launchCancelled": "Launch cancelled. Your mods stay as they are.",
+      "launchCancelledRestored": "Launch cancelled. The mods restored from your vanilla stash stay enabled and nothing else was changed.",
       "restoredAfterVanilla_one": "Restored {{count}} mod after vanilla launch.",
       "restoredAfterVanilla_other": "Restored {{count}} mods after vanilla launch.",
       "restoreFailedRetry_one": "Couldn't restore {{count}} mod. Make sure Deadlock is closed, then retry.",

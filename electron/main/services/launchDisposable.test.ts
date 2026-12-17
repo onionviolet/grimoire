@@ -1469,3 +1469,75 @@ it('separates dormant packages from earlier winners and fully masked packages', 
     expect(rows[1]).toMatchObject({ files: 1, winning: 0, incomplete: false });
     expect(rows[1].overriddenBy[0]).toContain('grimoire/pak05_dir.vpk');
 });
+
+describe('ordinary Start: a restored conflict and a failed restore (fake launcher)', () => {
+    /** The route as the handler wires it after the recheck: the first gate runs before the stash restore, launchModded restores, then beforeLaunch re-runs the gate. */
+    async function ordinaryRoute(): Promise<void> {
+        await assertLaunchPreflightClear(h.game);
+        await launchModded({ deadlockPath: h.game, beforeLaunch: async () => { await assertLaunchPreflightClear(h.game); await scanMods(h.game); } });
+    }
+
+    it('refuses a conflict that the vanilla-stash restore brings back, offers the review, and starts exactly once after the player disables it', async () => {
+        const game = newGame(); h.game = game.root;
+        stockBefore(game);
+        writeMod(game, 'pak01_dir.vpk', { [ICON]: 'art only' });
+        writeMod(game, 'pak02_dir.vpk', { [HUD]: 'layout A' });
+        await getLaunchPreflight(h.game);
+        await launchVanilla({ deadlockPath: game.root });          // parks both mods in the stash; the fake launcher counts the vanilla start
+        expect(h.starts).toBe(1);
+        expect(await readStash()).not.toBeNull();
+        stockAfter(game);                                           // the game update lands while the mods are parked
+        resetLaunchPreflightForTests();
+
+        // The first gate sees nothing enabled; the restore brings pak02 back; the recheck refuses before any start.
+        await expect(ordinaryRoute()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+        expect(h.starts).toBe(1);
+        expect(existsSync(join(game.addons, 'pak02_dir.vpk'))).toBe(true);
+        expect(await readStash()).toBeNull();
+        const review = await getLaunchPreflight(h.game);
+        expect(JSON.stringify(review)).toContain('pak02_dir.vpk');  // the review the player is offered names the restored mod
+
+        const flagged = (await scanMods(h.game)).find(mod => mod.fileName === 'pak02_dir.vpk')!;
+        await disableMod(h.game, flagged.id);
+        await ordinaryRoute();
+        expect(h.starts).toBe(2);
+        expect(existsSync(join(game.addons, 'pak01_dir.vpk'))).toBe(true);
+        expect(existsSync(join(game.addons, 'pak02_dir.vpk'))).toBe(false);
+    });
+
+    it('a failed restore names the parked file, starts nothing, keeps the stash, and Restore now brings everything back deliberately', async () => {
+        const game = newGame(); h.game = game.root;
+        stockBefore(game);
+        writeMod(game, 'pak01_dir.vpk', { [ICON]: 'art only' });
+        writeMod(game, 'pak02_dir.vpk', { [ICON]: 'second' }, PAD + 11);
+        await getLaunchPreflight(h.game);
+        await launchVanilla({ deadlockPath: game.root });
+        expect(h.starts).toBe(1);
+        const fsp = (await import('fs')).promises;
+        const realRename = fsp.rename.bind(fsp);
+        const spy = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+            if (String(to).endsWith('pak02_dir.vpk') && String(from).includes('.disabled')) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+            return realRename(from, to);
+        });
+        try {
+            await expect(ordinaryRoute()).rejects.toThrow(/pak02_dir\.vpk stay parked in your vanilla stash/);
+            await expect(ordinaryRoute()).rejects.toThrow(/Nothing is retried automatically/);
+        } finally { spy.mockRestore(); }
+        expect(h.starts).toBe(1);                                   // 0 new starts
+        expect(existsSync(join(game.addons, 'pak01_dir.vpk'))).toBe(true);
+        expect(existsSync(join(game.addons, 'pak02_dir.vpk'))).toBe(false);
+        const stash = await readStash();
+        expect(stash).not.toBeNull();                               // nothing lost
+        await restoreFromStash(game.root, stash!);                  // Restore now (deliberate)
+        expect(existsSync(join(game.addons, 'pak02_dir.vpk'))).toBe(true);
+        expect(await readStash()).toBeNull();
+        expect(h.starts).toBe(1);
+    }, 20000);
+
+    it('wires the recheck into beforeLaunch for ordinary launches only (trials exist to launch suspects)', () => {
+        const source = readFileSync(new URL('../ipc/launch.ts', import.meta.url), 'utf8');
+        const configured = source.slice(source.indexOf('async function launchConfiguredModded'), source.indexOf('function emitModTrialFinished'));
+        expect(configured).toMatch(/if \(!markTrialRequested\) await assertLaunchPreflightClear\(deadlockPath\);/);
+        expect(configured.indexOf('assertLaunchPreflightClear(deadlockPath)')).toBeLessThan(configured.indexOf('markTrialRequested?.()'));
+    });
+});

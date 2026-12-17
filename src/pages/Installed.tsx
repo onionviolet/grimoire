@@ -56,6 +56,8 @@ import { InstalledTable } from '../components/installed/InstalledTable';
 import { showToast } from '../stores/toastStore';
 import { confirmModdedLaunch } from '../stores/launchPreflightStore';
 import { useAppStore, type BrowseArtistRef } from '../stores/appStore';
+import { launchWithRecovery } from '../lib/launchRecovery';
+import { confirmSoloSet, freshModsScan } from '../lib/soloLaunch';
 import { useModUpdatesStore } from '../stores/modUpdatesStore';
 import { useModUpdateCheckStore } from '../stores/modUpdateCheckStore';
 import { useCategoryStore } from '../stores/categoryStore';
@@ -63,7 +65,7 @@ import { categoryModelForSection } from '../lib/categoryPaths';
 import { defaultInstalledTagOrder, installedTagChangesForVariants, type InstalledTaxonomyContext } from '../lib/installedCardTaxonomy';
 import { getActiveDeadlockPath, getInstallationScope, shouldBlurNsfw } from '../lib/appSettings';
 import { isImprintPending } from '../lib/imprintPending';
-import { applyModelCompatibilityFix, getModelCompatibilityReport, getConflicts, openModsFolder, getModDetails, downloadMod, createSnapshot, detectUnknownModFilters, detectUnknownModCacheBulk, cancelUnknownModDetection, onUnknownModDetectionProgress, applyUnknownModMatch, applyUnknownCustomMod, associateUnknownMod, mergeMods, unmergeMod, extractMergeSource, addMergeSources, replaceMergeSources, setModIgnoreUpdates, getLockerOverview, imprintAllInstalled, onImprintAllInstalledProgress, imprintPreflight, launchModded } from '../lib/api';
+import { applyModelCompatibilityFix, getModelCompatibilityReport, getConflicts, openModsFolder, getModDetails, downloadMod, createSnapshot, detectUnknownModFilters, detectUnknownModCacheBulk, cancelUnknownModDetection, onUnknownModDetectionProgress, applyUnknownModMatch, applyUnknownCustomMod, associateUnknownMod, mergeMods, unmergeMod, extractMergeSource, addMergeSources, replaceMergeSources, setModIgnoreUpdates, getLockerOverview, imprintAllInstalled, onImprintAllInstalledProgress, imprintPreflight, launchModded, getVanillaStashStatus } from '../lib/api';
 import type { UnmergeModResult, ImportCustomModArgs, ImportCustomModResult } from '../lib/api';
 import type { ModConflict } from '../lib/api';
 import type { Mod, ModelCompatibilityReport, UnknownModDetectionProgress, UnknownModFilterGuess, MergedModSource, MergeSourceReplacement, AssociateUnknownModArgs } from '../types/mod';
@@ -2676,6 +2678,12 @@ function InstalledPage({ viewportRef, toolbarRef }: {
     soloBusyRef.current = true;
     setSoloBusy(true);
     try {
+      // launchModded restores a pending vanilla stash after the swap below, which
+      // would bring every parked mod back. Refuse before anything changes.
+      if ((await getVanillaStashStatus()).active) {
+        showToast(t('installed.solo.stashPending'), { tone: 'warning' });
+        return;
+      }
       const targetMods =
         entry.kind === 'group'
           ? (entry.enabledVariants.length > 0 ? entry.enabledVariants : entry.variants)
@@ -2698,10 +2706,48 @@ function InstalledPage({ viewportRef, toolbarRef }: {
       if (failures > 0) {
         showToast(t('installed.solo.partial', { count: failures }), { tone: 'warning' });
       }
+      // Confirm the set from a fresh scan before every launch call, including the
+      // one after a review that may have disabled something. A failed scan, an
+      // extra mod or an empty set means no launch, and the restore snapshot stays.
+      const verifySolo = async (): Promise<string | null> => {
+        const problem = await confirmSoloSet(targetKeys);
+        if (!problem) return null;
+        if (problem.kind === 'scan') {
+          return t('installed.solo.cannotConfirm', { name: label });
+        }
+        if (problem.kind === 'extra') {
+          return t('installed.solo.extraEnabled', { name: label, extra: problem.names.join(', ') });
+        }
+        return t('installed.solo.nothingEnabled', { name: label });
+      };
+      const launchSolo = async () => {
+        let blocked: string | null = null;
+        const outcome = await launchWithRecovery(launchModded, confirmModdedLaunch, {
+          onRefused: () => void freshModsScan().catch(() => undefined),
+          verify: verifySolo,
+          onUnconfirmed: (message) => { blocked = message; },
+        });
+        if (outcome === 'unconfirmed') {
+          showToast(blocked ?? '', { tone: 'warning', duration: 15000, dismissable: true, actionLabel: t('installed.solo.retryCheck'), onAction: () => { void retrySolo(); } });
+        } else if (outcome === 'cancelled') {
+          showToast(t('installed.solo.cancelled'), { tone: 'warning' });
+        }
+      };
+      const showSoloError = (err: unknown) => showToast(String(err).replace(/^Error:\s*/, '').replace(/^Error invoking remote method '[^']*':\s*(Error:\s*)?/, ''), { tone: 'error' });
+      const retrySolo = async () => {
+        if (soloBusyRef.current) return;
+        soloBusyRef.current = true;
+        setSoloBusy(true);
+        try { await launchSolo(); } catch (err) { showSoloError(err); } finally { soloBusyRef.current = false; setSoloBusy(false); }
+      };
       try {
-        if (await confirmModdedLaunch()) await launchModded();
+        if (!(await confirmModdedLaunch())) {
+          showToast(t('installed.solo.cancelled'), { tone: 'warning' });
+          return;
+        }
+        await launchSolo();
       } catch (err) {
-        showToast(String(err).replace(/^Error:\s*/, ''), { tone: 'error' });
+        showSoloError(err);
       }
     } finally {
       soloBusyRef.current = false;
@@ -2713,6 +2759,14 @@ function InstalledPage({ viewportRef, toolbarRef }: {
     soloBusyRef.current = true;
     setSoloBusy(true);
     try {
+      // Plan the restore from a fresh scan, not a list that may be stale. A failed
+      // scan restores nothing and keeps the snapshot.
+      try {
+        await freshModsScan();
+      } catch {
+        showToast(t('installed.solo.restoreStale'), { tone: 'warning' });
+        return;
+      }
       const { failures } = await restoreSoloMods();
       if (failures > 0) {
         showToast(t('installed.solo.restorePartial', { count: failures }), { tone: 'warning' });

@@ -48,6 +48,9 @@ async function launchConfiguredModded(deadlockPath: string, markTrialRequested?:
             beforeLaunch: async () => {
                 // A trial skips the review of probable risks, but not a confirmed missing file in the staged set.
                 if (markTrialRequested) await assertNoConfirmedBreak(deadlockPath);
+                // launchModded has restored any vanilla stash by now, which can bring back
+                // mods the first gate never saw. Trials skip this: they exist to launch suspects.
+                if (!markTrialRequested) await assertLaunchPreflightClear(deadlockPath);
                 await markTrialRequested?.();
                 await reconcileCursorPack(deadlockPath).catch((err) =>
                     console.error('[launch] Cursor pack reconcile failed:', err));
