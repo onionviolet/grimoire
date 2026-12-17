@@ -18,7 +18,7 @@ import type { SteamLaunchOptionsStatus } from '../../types/electron';
 export default memo(function LaunchOptionsCard() {
   const { t } = useTranslation();
   const [saved, setSaved] = useState<string | null>(null);
-    const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState('');
   const [status, setStatus] = useState<SteamLaunchOptionsStatus | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
