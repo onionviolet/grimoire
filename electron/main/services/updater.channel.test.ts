@@ -7,17 +7,19 @@ vi.mock('electron-log', () => ({ default: { transports: { file: {} }, info: vi.f
 vi.mock('./updaterCache', () => ({ pruneUpdaterCache: async () => 0 }));
 vi.mock('./settings', () => ({ loadSettings: () => ({ updateReleaseChannel: h.channel }) }));
 let updater: typeof import('./updater');
+const realExecPath = process.execPath;
 beforeEach(async () => {
-  // A fork build, as release.yml produces. Without it the install source is
-  // read from process.execPath, and a CI runner's /opt/hostedtoolcache Node
-  // classifies as a managed install, which switches the updater off.
+  // A fork build, as release.yml produces, run from a user-owned folder. Linux
+  // paths under /opt and /usr belong to a package manager even in a fork build,
+  // and a CI runner's Node lives in /opt, which would switch the updater off.
   vi.stubEnv('GRIMOIRE_FORK_BUILD', '1');
+  process.execPath = '/home/user/grimoire';
   vi.resetModules(); h.channel = 'stable'; h.events.clear();
   h.updater.on.mockImplementation((name: string, fn: (...args: unknown[]) => void) => h.events.set(name, fn));
   updater = await import('./updater');
   updater.initUpdater({ isDestroyed: () => false, webContents: { send: vi.fn() } } as unknown as import('electron').BrowserWindow);
 });
-afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); process.execPath = realExecPath; });
 describe('updater release-channel boundaries', () => {
   it('distinguishes an unchecked install from a completed update check', () => {
     expect(updater.getUpdateStatus().checked).toBe(false);
