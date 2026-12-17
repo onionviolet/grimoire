@@ -3,7 +3,7 @@ title: Player stats
 description: Track ranked score, match history, and hero performance for any Steam account, and understand exactly what gets sent where.
 slug: stats
 order: 25
-updated: 2026-07-29
+updated: 2026-12-17
 ---
 
 # Player stats
@@ -39,17 +39,17 @@ You can track more than one account. Star one to make it primary, and it gets se
 
 Nothing polls in the background. Data loads when you open the tab and when you press **Refresh**.
 
-**Refresh** pulls new matches since the last one it saw, so it gets faster over time rather than slower.
+**Refresh** asks the service for your match history again and saves any match Grimoire does not have yet. Matches it already saved are left alone.
 
 ## Two numbers that will not agree
 
 This trips people up, so it is worth knowing up front.
 
-The **Overview** tiles for Matches, Win Rate, KDA, and best streak are built from **matches Grimoire has recorded locally**. It starts with your most recent 20 when you add the account, then grows forward from there.
+The **Overview** tiles for Matches, Win Rate, KDA, and best streak are built from **matches Grimoire has saved on your machine**. Every time Stats loads or you press **Refresh**, Grimoire saves every match the service sends back. The service decides how far back that goes, and Grimoire cannot ask for fewer or for more.
 
 **Hero Performance** on the same page is **lifetime data** from the API.
 
-So your tile might say 40 matches while Hero Performance reflects hundreds. Both are correct, they are just counting different things. Older history does not backfill, so the tiles catch up only by playing.
+The two come from different parts of the service, so they can differ. Your tile might say 40 matches while Hero Performance reflects hundreds. Both are correct, they are just counting different things. Grimoire never trims the saved matches, so the tiles only grow.
 
 ## Where the data comes from
 
