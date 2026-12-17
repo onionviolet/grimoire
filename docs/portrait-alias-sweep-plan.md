@@ -53,7 +53,7 @@ three heroes including Abrams, with screenshots. Prefer `text`/`html` assertions
 
 Legs B and C ran against the working tree on 2026-08-09. The tree was clean when the
 build was driven: the only pre-existing change was the workflow's auto-advance toggle in
-`.planning/config.json`, and it was committed first so the reading would be evidence
+the planning config, and it was committed first so the reading would be evidence
 about this build and nothing else. The run used `GRIMOIRE_DEV_SLOT=2` (Vite 5175, CDP
 9224), a non-zero slot nobody else held, and the slot's live identity was confirmed
 before any reading: `window.__GRIMOIRE_DEV_SLOT` returned 2. The catalog came from the

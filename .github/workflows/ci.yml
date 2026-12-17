@@ -82,6 +82,9 @@ jobs:
       - name: Source encoding
         run: pnpm encoding:check
 
+      - name: No private notes or Discord message links
+        run: node scripts/check-private-notes.mjs
+
       - name: Fork engine release contract
         run: pnpm engine-pin:check
 

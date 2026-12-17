@@ -1,8 +1,7 @@
 # Verification record
 
 Status: in progress. Date scaffolded: 2026-08-06. Amended 2026-08-06 (tiers
-and `deferred`, per `.planning/phases/01-verified-against-the-game/01-CONTEXT.md`
-D-19..D-25). Amended again 2026-08-06 (Phase 2, plan 02-02): added engine-tier
+and `deferred`). Amended again 2026-08-06 (Phase 2, plan 02-02): added engine-tier
 row IG-23 for the packaged DXT5-YCoCg icon colour check. Phase 1's stated row
 counts below describe the record as of 2026-08-06, before this addition.
 

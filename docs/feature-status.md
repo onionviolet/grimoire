@@ -2,36 +2,21 @@
 
 Status snapshot: **2026-10-04**, reconciled against the working tree by reading
 the code rather than the docs. The two "Shipped" sections date from the
-2026-07-28 audit ([spec-audit-prompt.md](./spec-audit-prompt.md)) and its three
+2026-07-28 audit and its three
 waves and are kept as shipped history; the gap and verification sections were
 rewritten on 2026-09-01, when eleven entries turned out to have shipped during
 v1.27 and v1.27.1 without ever being trued up here.
 
-For the November 23 source and Windows verification, see the
-[current project state](../.planning/STATE.md),
-[feature audit](./feature-audit-2026-11-23.md), and
-[Discord implementation follow-through](./discord-feature-requests-audit-2026-11-23.md#implementation-follow-through).
+This inventory records implementation and its evidence. Dated audits, plans and
+the backlog are maintainer working notes kept outside this repository.
 
-The [v1.35.2 internal release note](./internal-release-note-2026-11-24.md)
-reconciles the candidate since v1.28.2, including Sound Forge install review,
-Stock VFX, ZIP package review, assisted isolation and profile duplication.
-It records the source and verification status for each addition.
-
-This inventory records implementation and its evidence. See
-[project state](../.planning/STATE.md) for candidate verification,
-[the milestone record](../.planning/ROADMAP.md) for the last scheduled work,
-and [the backlog](../.planning/BACKLOG.md) for future work.
-
-Ability playback follow-through was source- and test-verified on 2026-10-09:
-[implementation record](./ability-playback-implementation-2026-10-09.md).
+Ability playback follow-through was source- and test-verified on 2026-10-09.
 The macOS directory package built and passed ad-hoc signature verification;
 packaged playback and real-game cast fidelity remain unverified.
 
 ## Source improvements 2026-10-03 (not released)
 
-The setup-evidence follow-through is recorded in
-[setup-evidence-and-auditions-2026-10-03.md](./setup-evidence-and-auditions-2026-10-03.md).
-It adds local build/setup test history, interaction-aware manual isolation,
+The setup-evidence follow-through adds local build/setup test history, interaction-aware manual isolation,
 explicit profile replacements, reviewed merge recipes/path filters and rebuild
 diffs, stock/applied animation audition controls, reviewed download-cache cleanup,
 release-channel selection and optional publisher-certificate hooks. These are
@@ -119,13 +104,6 @@ record is [upstream-absorption-1.30.md](./upstream-absorption-1.30.md).
   bind after async settings arrive, wait for guest readiness and ignore
   subframe errors. Its privilege and download-confirmation contracts remain
   recorded in [browser-scope-boundary.md](./browser-scope-boundary.md).
-
-Validation and limits for these follow-ups are recorded in
-[recovery-and-models-2026-10-03.md](./recovery-and-models-2026-10-03.md).
-The implementation hardening record and limits are in
-[implementation-hardening-2026-10-03.md](./implementation-hardening-2026-10-03.md).
-The earlier parallel follow-up and its remaining limits are recorded in
-[parallel-feature-followup-2026-10-03.md](./parallel-feature-followup-2026-10-03.md).
 
 ## Shipped 2026-07-30
 
@@ -264,9 +242,7 @@ The earlier parallel follow-up and its remaining limits are recorded in
 
 **Reconciled 2026-09-01; updated 2026-10-03** against the working tree. The previous list dated
 from 2026-07-28 and had gone badly stale: eleven of its entries shipped during
-v1.27 and v1.27.1. Those are recorded, with evidence, in the "Closed by the
-truth pass" table of [.planning/BACKLOG.md](../.planning/BACKLOG.md); do not
-re-derive them from an older revision of this file.
+v1.27 and v1.27.1. Do not re-derive them from an older revision of this file.
 
 What is genuinely still missing, in the order it would be worth building:
 
@@ -297,10 +273,9 @@ passes: 42 rows, 0 blank, every verdict filled, with the app tier settled
 unattended by `scripts/verify-in-app.mjs` and the engine tier carrying reasoned
 per-row deferrals.
 
-What remains is three `unrun-verify` entries in
-[.planning/WINDOWS.md](../.planning/WINDOWS.md), each needing a real Deadlock
+What remains is three `unrun-verify` entries, each needing a real Deadlock
 install or a Windows machine. **They are deferred by decision (2026-09-01) and
-gate nothing.** That register is their only home; do not copy them back here.
+gate nothing.**
 
 The standing caveat still holds and should not be overstated in user-facing
 copy: a pass in the app tier proves Grimoire wrote the intended bytes to the
@@ -323,6 +298,3 @@ The current publication gate is the hosted Windows, Linux and macOS package
 and smoke matrix for the final release commit. The older July 28 decision
 deferred manual acceptance in Deadlock. During v1.27, the fork moved the
 updater's support destination to its own issue tracker.
-
-The v1.25-era plan that used to sit here is archived at
-[archive/feature-status-next-version-plan.md](./archive/feature-status-next-version-plan.md).

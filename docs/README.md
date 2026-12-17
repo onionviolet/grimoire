@@ -16,7 +16,7 @@ Every doc carries a status banner under its title. It tells you how much to trus
 | **Living** | Describes shipped behavior or a stable contract. Kept current. Fix it when you change the thing it describes. |
 | **Research** | A dated investigation. The findings stood when written and live code may cite them, but nobody maintains the file. |
 | **Design** | Intent captured before or during the build. The code has since shipped and is now the truth. Read for the why. |
-| **Archived** | Superseded or ephemeral. History only. Lives in [`archive/`](./archive/). |
+| **Archived** | Superseded or ephemeral. Removed from this repository. |
 
 If you write a new doc, give it a banner. If you notice a Living doc has drifted, either fix it or downgrade it. A wrong Living doc costs more than no doc.
 
@@ -77,7 +77,6 @@ Not maintained. Useful for the reasoning, not the current state.
 | [3d-preview-effects-feasibility.md](./3d-preview-effects-feasibility.md) | Research, 2026-06-16 | Whether particle FX can run in the Locker preview |
 | [foundry-tab-design.md](./foundry-tab-design.md) | Design, 2026-06-20 | The original Foundry vision, now shipped as Door Stuck |
 | [locker-hero-card-apply.md](./locker-hero-card-apply.md) | Design, 2026-05-27 | The Locker hero card apply pipeline, since built |
-| [archive/foundry-handoff.md](./archive/foundry-handoff.md) | Archived | Point-in-time branch state from the Foundry build |
 
 ## Other directories
 

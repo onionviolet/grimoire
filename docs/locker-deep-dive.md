@@ -872,5 +872,5 @@ subject, they win, and the disagreement is a bug in this file:
   export itself and on the hero-namespace traps.
 - [design-overhaul-brief.md](./design-overhaul-brief.md) supplies the shell rule
   the stage has to satisfy: switching sections must not change the shell.
-- [locker-foundry-parity-plan.md](./locker-foundry-parity-plan.md) is why every
+- The Locker and Foundry parity rule is why every
   stage change lands on Foundry the same day. Its invariant governs here too.

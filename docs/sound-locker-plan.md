@@ -6,12 +6,9 @@ ability / voice / weapon, audition from the mod's own VPK, enable/disable, and
 the same "only one mod should own an event" awareness the Foundry sound-conflict
 inspector has.
 
-**Read first:** [locker-foundry-parity-plan.md](./locker-foundry-parity-plan.md)
-(the thesis: Locker manages what you have, Foundry makes more of it) and the
-Pass 2 section of
-[chat-wheel-radial-and-portraits-tab-plan.md](./chat-wheel-radial-and-portraits-tab-plan.md)
-(items 2 and 5: sound text quality, and making installed content a first-class
-browse axis).
+**The thesis:** Locker manages what you have, Foundry makes more of it. Two
+earlier goals also apply: better sound text, and making installed content a
+first-class browse axis.
 
 The invariant is unchanged from every other lane: **exact normalized VPK entry
 paths are the ownership key. Labels, hero names, and classification counts are

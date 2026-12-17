@@ -9,7 +9,7 @@
 // property, and it is Node's. The result is that every storage-touching test
 // fails on Node 26 and passes on Node 20, which is what CI runs. That split was
 // invisible for a month because the failures were absorbed into a remembered
-// baseline count. See .planning/WINDOWS.md entry 5.
+// baseline count.
 //
 // `sessionStorage` is not shadowed, because Node has no native one, so it is a
 // genuine jsdom Storage: its methods come from `Storage.prototype`, which keeps

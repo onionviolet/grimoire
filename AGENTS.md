@@ -23,6 +23,8 @@ Single maintainer. Part of the `grimoire-workspace` monorepo-ish root; sibling r
 - **Wire-format types come from `@grimoire/social-types`.** Never redeclare them. Social routes are `/v1/*`, additive only.
 - **External APIs go through the rate limiter** in `electron/main/services/rateLimiter.ts`.
 - **The portable profile format is Grimoire-only.** Don't claim compatibility with other mod managers.
+- **Working notes stay out of this public repo.** Plans, audits, handoffs, agent prompts and machine reports go in the private `../grimoire-notes` repo. `docs/` is for contributors and players, plus upstream provenance.
+- **Member-only research stays on this machine.** Notes drawn from Discord or similar go in `.local/`. Tracked files, commits, issues and PRs get only the resulting decision, with no message links, quotes, usernames or accounts of what a member said.
 - **Visible strings are i18n keys.** Never hardcode user-facing copy.
 
 ## Before you edit

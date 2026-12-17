@@ -6,7 +6,7 @@ problem it belongs to: work that has been done correctly two or three times in
 different pages and never extracted, so each new surface either re-implements it
 or silently goes without.
 
-Companion to `ui-thoughtfulness-and-adjustability-plan.md`. That doc's Lane 0.75
+Companion to an earlier UI adjustability plan. That plan's Lane 0.75
 called for folding the Sound Locker into Locker. The route work landed; the
 *shell* work did not. Part 1 finishes it.
 

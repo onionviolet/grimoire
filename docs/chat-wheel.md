@@ -142,6 +142,4 @@ The stock icons need no extraction. ChatLane embeds the game's
 `scripts/ping_wheel_messages.vdata`, which names the in-game set as
 `panorama/images/hud/ping/ping_icon_<name>.svg`; those are compiled `.vsvg_c`
 entries the texture catalog does not index, and the eleven vendored ChatLane
-icons in `src/lib/chatWheelIcons.ts` carry exactly those names. See
-`.planning/phases/11-safety-and-dressing/11-02-SUMMARY.md` for the spike
-verdict and what the pak was and was not found to contain.
+icons in `src/lib/chatWheelIcons.ts` carry exactly those names.

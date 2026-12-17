@@ -79,3 +79,6 @@ resources/vpkmerge/.local-build
 
 # Local builds, captures and scratch kept inside the project
 .local/
+
+# Working notes live in the private grimoire-notes repository
+/.planning/

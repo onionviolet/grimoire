@@ -18,3 +18,6 @@ pnpm encoding:check
 # pushed: catching a loosened engine pin here is earlier than catching it in
 # an actual release run.
 pnpm engine-pin:check
+
+# This repository is public: keep planning notes and Discord message links out.
+node scripts/check-private-notes.mjs
