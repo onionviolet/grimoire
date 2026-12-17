@@ -19,8 +19,8 @@ import {
     metaKeyFor,
     PRIORITY_FOLDER_NAME,
 } from './deadlock';
-import { getActiveDeadlockPath, loadSettings } from './settings';
-import { writeLaunchOptions, readLaunchOptions, isSteamRunning, resolveLaunchOptionsWrite } from './launchOptions';
+import { getActiveDeadlockPath, loadSettings, saveSettings } from './settings';
+import { writeLaunchOptions, readLaunchOptions, isSteamRunning, decideLaunchOptionsSync } from './launchOptions';
 import { findBottleForPath } from './steamRoots';
 import { launchAppInBottle } from './bottleLaunch';
 
@@ -582,6 +582,9 @@ function scheduleMidLaunchRestore(
  * Steam URL, which is the safe window: Steam will pick up our edit when it
  * starts.
  */
+/** The skipped-write warning is logged once per app run, not on every launch. */
+let loggedSteamChanged = false;
+
 async function syncLaunchOptionsToSteam(): Promise<void> {
     const settings = loadSettings();
     const desired = settings.steamLaunchOptions ?? '';
@@ -594,9 +597,30 @@ async function syncLaunchOptionsToSteam(): Promise<void> {
         // avoids a needless backup + rewrite of a multi-megabyte file on
         // every launch.
         const current = await readLaunchOptions();
-        const toWrite = resolveLaunchOptionsWrite(desired, settings.steamLaunchOptionsManaged, current?.currentValue ?? null);
-        if (toWrite === null) return;
-        await writeLaunchOptions(toWrite);
+        const onDisk = current?.currentValue ?? null;
+        const decision = decideLaunchOptionsSync(
+            desired,
+            settings.steamLaunchOptionsManaged,
+            onDisk,
+            settings.steamLaunchOptionsBaseline ?? null,
+        );
+        if (decision.kind === 'steam-changed') {
+            // Never log the options themselves: they can hold personal flags.
+            if (!loggedSteamChanged) {
+                loggedSteamChanged = true;
+                console.warn('[launch] Steam launch options changed in Steam since Grimoire last saw them. Leaving them alone.');
+            }
+            return;
+        }
+        loggedSteamChanged = false;
+        if (decision.kind === 'write') {
+            await writeLaunchOptions(decision.value);
+        }
+        // Steam now holds what Grimoire knows about, so a later Steam edit is detectable.
+        const seen = decision.kind === 'write' ? decision.value : (onDisk ?? '');
+        if (current && (settings.steamLaunchOptionsBaseline ?? null) !== seen) {
+            saveSettings({ ...loadSettings(), steamLaunchOptionsBaseline: seen });
+        }
     } catch (err) {
         console.warn('[launch] Failed to sync launch options to Steam:', err);
     }

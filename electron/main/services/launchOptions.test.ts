@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'fs
 import type { SpawnOptions } from 'child_process';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { isSteamRunning, resolveLaunchOptionsWrite } from './launchOptions';
+import { isSteamRunning, decideLaunchOptionsSync } from './launchOptions';
 
 const fixture = vi.hoisted(() => ({ command: '' }));
 
@@ -110,26 +110,48 @@ describe('isSteamRunning on linux', () => {
     });
 });
 
-describe('resolveLaunchOptionsWrite', () => {
+describe('decideLaunchOptionsSync', () => {
+    const write = (value: string) => ({ kind: 'write', value });
+    const steamChanged = { kind: 'steam-changed' };
+    const inSync = { kind: 'in-sync' };
+
     it('never clears Steam options when the user has not saved the card', () => {
-        expect(resolveLaunchOptionsWrite('', false, '-high -nojoy')).toBeNull();
+        expect(decideLaunchOptionsSync('', false, '-high -nojoy', '-high -nojoy')).toEqual(inSync);
+        expect(decideLaunchOptionsSync('', false, '-high -nojoy', null)).toEqual(inSync);
     });
 
-    it('clears Steam options when the user saved an empty value on purpose', () => {
-        expect(resolveLaunchOptionsWrite('', true, '-high -nojoy')).toBe('');
+    it('clears Steam options on a saved empty value only while Steam still holds the baseline', () => {
+        expect(decideLaunchOptionsSync('', true, '-high', '-high')).toEqual(write(''));
+        expect(decideLaunchOptionsSync('', true, '-high', null)).toEqual(steamChanged);
+        expect(decideLaunchOptionsSync('', true, '-high', '-old')).toEqual(steamChanged);
     });
 
     it('does not create an empty entry when nothing is set', () => {
-        expect(resolveLaunchOptionsWrite('', true, null)).toBeNull();
-        expect(resolveLaunchOptionsWrite('', false, null)).toBeNull();
+        expect(decideLaunchOptionsSync('', true, null, null)).toEqual(inSync);
+        expect(decideLaunchOptionsSync('', false, null, null)).toEqual(inSync);
     });
 
-    it('writes a saved value that differs from Steam', () => {
-        expect(resolveLaunchOptionsWrite('-high', false, null)).toBe('-high');
-        expect(resolveLaunchOptionsWrite('-high', true, '-nojoy')).toBe('-high');
+    it('fills an empty Steam entry whatever the baseline', () => {
+        expect(decideLaunchOptionsSync('-high', false, null, null)).toEqual(write('-high'));
+        expect(decideLaunchOptionsSync('-high', true, '', null)).toEqual(write('-high'));
+    });
+
+    it('replaces Steam when it still holds the value Grimoire last saw', () => {
+        expect(decideLaunchOptionsSync('-high', true, '-nojoy', '-nojoy')).toEqual(write('-high'));
+    });
+
+    it('leaves Steam alone when the player changed it since', () => {
+        expect(decideLaunchOptionsSync('-high', true, '-nojoy -condebug', '-nojoy')).toEqual(steamChanged);
+    });
+
+    it('treats a missing baseline as changed in Steam', () => {
+        const saved = '+con_logfile qollock_console.log';
+        const steam = '+closecaption true +con_logfile qollock_console.log -condebug';
+        expect(decideLaunchOptionsSync(saved, false, steam, null)).toEqual(steamChanged);
     });
 
     it('skips the write when Steam already has the saved value', () => {
-        expect(resolveLaunchOptionsWrite('-high', true, '-high')).toBeNull();
+        expect(decideLaunchOptionsSync('-high', true, '-high', null)).toEqual(inSync);
+        expect(decideLaunchOptionsSync('-high', true, '-high', '-old')).toEqual(inSync);
     });
 });

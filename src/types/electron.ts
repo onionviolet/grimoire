@@ -679,6 +679,8 @@ export interface SteamLaunchOptionsStatus {
     configPath: string | null;
     currentValue: string | null;
     steamRunning: boolean;
+    /** What the next launch through Grimoire will do with the saved options. */
+    sync: 'in-sync' | 'will-apply' | 'steam-changed';
 }
 
 export interface VanillaRestoreResult {
