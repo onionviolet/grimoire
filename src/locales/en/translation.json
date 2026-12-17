@@ -2464,6 +2464,14 @@
       "description": "Settings Grimoire writes into gameinfo.gi. They apply whether or not a performance preset is in use, and each row says where its current value came from.",
       "resetHint": "Removes Grimoire's line for this setting instead of writing a value.",
       "usingGameDefault": "Using the game default until changed.",
+      "serverOnly": "Only the game's server code has this setting, so it likely affects only matches this PC runs, such as bot matches.",
+      "gone": {
+        "title_one": "Not in this game version ({{count}})",
+        "title_other": "Not in this game version ({{count}})",
+        "description": "Your Deadlock version no longer has these settings, so changing them does nothing. Grimoire checked the game's own files.",
+        "written": "Grimoire wrote {{value}} for it. Reset removes that line.",
+        "unset": "Nothing is written for it."
+      },
       "controls": {
         "citadel_unit_status_use_v2": {
           "label": "New health bars (v2)",
@@ -2483,7 +2491,7 @@
         },
         "citadel_unit_status_allies_see_thru_walls": {
           "label": "Ally health through walls",
-          "description": "Show allied unit health through walls, out to the ally wall distance set in the advanced sliders below."
+          "description": "Show allied unit health through walls."
         },
         "citadel_damage_offscreen_indicator_disabled": {
           "label": "Offscreen damage indicators",

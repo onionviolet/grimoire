@@ -18,6 +18,8 @@ import {
     setPerformanceConvarOverrideEnabled,
 } from '../services/performanceConfig';
 import { CONFIG_KEY_INDEX } from '../services/configKeyIndex';
+import { getGameConvarAvailability } from '../services/gameConvarAvailability';
+import { ADVANCED_GAMEINFO_CONVARS, HUD_CONVARS } from '../services/performanceUserControls';
 // Importing the service also registers its preset resolver with
 // performanceConfig, so markers written by a track-latest apply resolve.
 import { checkPerformanceLatest, getPerformanceLatestInfo } from '../services/performanceLatest';
@@ -58,6 +60,11 @@ function selection(
             videoVariant ?? (id ? settings.performanceVideoVariants?.[id] : undefined) ?? null,
     };
 }
+
+// get-game-convar-availability
+ipcMain.handle('get-game-convar-availability', () =>
+    getGameConvarAvailability(getActiveDeadlockPath(), [...HUD_CONVARS, ...ADVANCED_GAMEINFO_CONVARS].map((control) => control.key))
+);
 
 // get-performance-config-status
 ipcMain.handle('get-performance-config-status', (): PerformanceConfigStatus => {
