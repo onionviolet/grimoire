@@ -378,7 +378,7 @@ describe('recorded crash suspect (second kind of confirmed block)', () => {
         writeMod(game, 'pak02_dir.vpk', { [ICON]: 'crashy' }, PAD + 5);
         await getLaunchPreflight(game.root);
         const crashy = (await scanMods(game.root)).find(mod => mod.fileName === 'pak02_dir.vpk')!;
-        vi.mocked(getCrashAdvisories).mockReturnValue([{ id: 'crash-1', modId: crashy.id, modName: 'crashy', entry: HUD, error: 'Failed',
+        vi.mocked(getCrashAdvisories).mockReturnValue([{ id: 'crash-1', kind: 'crash', modId: crashy.id, modName: 'crashy', entry: HUD, error: 'Failed',
             crashedAt: 1, gameBuild: 'x', attribution: 'recorded' as const, enabled: true }] as never);
         resetLaunchPreflightForTests();
         await expect(ordinaryLaunch()).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
@@ -394,7 +394,7 @@ describe('confirmed crash culprit (December 12: Launch anyway dismissed the susp
     type Advisory = ReturnType<typeof getCrashAdvisories>[number];
     let advisories: Advisory[] = [];
     const advise = (modId: string, attribution: 'recorded' | 'last-known') => {
-        advisories = [{ id: `crash-${attribution}`, modId, modName: 'crashy', entry: HUD, error: 'Unrecognized panel type: CitadelChatWheel',
+        advisories = [{ id: `crash-${attribution}`, kind: 'crash', modId, modName: 'crashy', entry: HUD, error: 'Unrecognized panel type: CitadelChatWheel',
             crashedAt: 1, gameBuild: 'x', attribution, enabled: true }] as Advisory[];
     };
     beforeEach(() => {

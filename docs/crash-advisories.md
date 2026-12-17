@@ -46,6 +46,21 @@ Disabling the suspect removes the launch marker; the Installed badge
 remains available for reference. A clean launch does not prove a previously
 suspected resource is fixed, so it does not automatically dismiss a finding.
 
+## Script errors
+
+Deadlock also writes a dump when a Panorama script throws, and keeps running.
+These become a separate `script-error` finding: a neutral `Script error` badge
+on the mod, and one toast per session with an undismissed error, shown the next time
+Grimoire has focus. They never mark the launch button, never reach the launch
+check and never offer the isolation trial. A crash finding on the same mod wins.
+
+The dump names the VPK slot the script came from. Grimoire records which mod
+held each slot, with the VPK's size and modified time, and blames a mod only
+when exactly one installed VPK still has that signature. Moving a mod to
+another slot keeps the finding. Updating it or a new game build retires it.
+Setups recorded before this feature have no slots, so old errors stay quiet.
+Dismissing covers the same error from the same file in later sessions too.
+
 ## Manual test
 
 Generate the intentionally broken HUD outside the game:

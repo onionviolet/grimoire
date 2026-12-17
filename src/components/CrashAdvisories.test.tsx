@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CrashAdvisoryBadge, CrashAdvisoryHost, CrashLaunchIndicator } from './CrashAdvisories';
 import { useCrashAdvisoryStore } from '../stores/crashAdvisoryStore';
 import { useAppStore } from '../stores/appStore';
+import { useToastStore } from '../stores/toastStore';
 import type { CrashAdvisory } from '../types/crashAdvisory';
 import type { Mod } from '../types/mod';
 
@@ -15,7 +16,7 @@ vi.mock('react-i18next', () => ({
 }));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const finding: CrashAdvisory = { id: 'f'.repeat(64), modId: 'suspect', modName: 'Crash test mod',
+const finding: CrashAdvisory = { id: 'f'.repeat(64), kind: 'crash', modId: 'suspect', modName: 'Crash test mod',
   entry: 'panorama/layout/hud.vxml_c', error: 'FATAL ERROR: test', crashedAt: 1700000000000,
   gameBuild: '100', attribution: 'last-known', enabled: true };
 let host: HTMLDivElement;
@@ -31,7 +32,7 @@ beforeEach(() => {
   useCrashAdvisoryStore.setState({ findings: [], detailId: null, dismissed: [] });
   useAppStore.setState({ mods: [], modsLoaded: false });
 });
-afterEach(() => { act(() => root.unmount()); host.remove(); });
+afterEach(() => { act(() => root.unmount()); host.remove(); localStorage.clear(); useToastStore.setState({ toasts: [] }); vi.restoreAllMocks(); });
 
 async function render(children = <CrashAdvisoryHost />) {
   await act(async () => { root.render(<MemoryRouter>{children}</MemoryRouter>); });
@@ -137,6 +138,28 @@ describe('advisory crash UI', () => {
     useCrashAdvisoryStore.getState().receiveFindings([finding]);
     expect(useCrashAdvisoryStore.getState().findings).toEqual([]);
     expect(api.launchModded).not.toHaveBeenCalled();
+  });
+
+  it('shows a script error once, when Grimoire is in front, and never on the launch button', async () => {
+    const script: CrashAdvisory = { ...finding, kind: 'script-error', error: 'TypeError: failed' };
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    api.getCrashAdvisories.mockImplementation(async () => [script]);
+    await render(<><CrashAdvisoryHost /><CrashLaunchIndicator /><CrashAdvisoryBadge modIds={['suspect']} /></>);
+    const toasts = () => useToastStore.getState().toasts;
+    expect(toasts()).toHaveLength(0);
+    focus.mockReturnValue(true);
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(toasts()).toHaveLength(1);
+    expect(toasts()[0]).toMatchObject({ message: 'scriptErrorNotice.toast', tone: 'info' });
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(toasts()).toHaveLength(1);
+    expect(host.querySelectorAll('button')).toHaveLength(1);
+    expect(host.textContent).toBe('scriptErrorNotice.badge');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await act(async () => toasts()[0].onAction?.());
+    expect(document.body.textContent).toContain('scriptErrorNotice.explanation');
+    expect(document.body.textContent).not.toContain('crashAdvisory.tryDisabling');
+    expect(document.body.textContent).not.toContain('recovery.title');
   });
 
   it('keeps ordinary actions available when reading diagnostics fails', async () => {

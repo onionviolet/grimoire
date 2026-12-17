@@ -17,7 +17,7 @@ vi.mock('react-i18next', () => ({
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 type Props = ComponentProps<typeof ModCard>;
-const finding: CrashAdvisory = { id: 'f'.repeat(64), modId: 'suspect', modName: 'Crash test',
+const finding: CrashAdvisory = { id: 'f'.repeat(64), kind: 'crash', modId: 'suspect', modName: 'Crash test',
   entry: 'panorama/layout/hud.vxml_c', error: 'FATAL ERROR: test', crashedAt: 1700000000000,
   gameBuild: '100', attribution: 'recorded', enabled: true };
 let host: HTMLDivElement;

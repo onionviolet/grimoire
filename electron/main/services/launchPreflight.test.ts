@@ -42,7 +42,7 @@ import {
 const mod = (id: string, enabled = true, path = `/game/citadel/addons/${id}_dir.vpk`) =>
     ({ id, name: id, fileName: `${id}_dir.vpk`, path, metaKey: `${id}_dir.vpk`, enabled, priority: 1, size: 100, installedAt: '' });
 
-const advisory = (modId: string, attribution: 'recorded' | 'last-known' = 'recorded') => ({ id: `crash-${modId}`, modId, modName: modId,
+const advisory = (modId: string, attribution: 'recorded' | 'last-known' = 'recorded') => ({ id: `crash-${modId}`, kind: 'crash' as 'crash' | 'script-error', modId, modName: modId,
     entry: 'panorama/layout/hud.vxml_c', error: 'Failed', crashedAt: 1, gameBuild: '42', attribution, enabled: true });
 
 beforeEach(() => {
@@ -67,6 +67,13 @@ describe('launch preflight', () => {
         const result = await getLaunchPreflight('/game');
         expect(result.crashSuspects.map(item => item.modId)).toEqual(['crashy']);
         await expect(assertLaunchPreflightClear('/game')).rejects.toThrow(LAUNCH_PREFLIGHT_REQUIRED);
+    });
+
+    it('never holds a launch over a script error, because the game kept running', async () => {
+        vi.mocked(scanModsReadOnly).mockResolvedValue([mod('crashy')]);
+        vi.mocked(getCrashAdvisories).mockReturnValue([{ ...advisory('crashy'), kind: 'script-error' }]);
+        expect((await getLaunchPreflight('/game')).crashSuspects).toEqual([]);
+        await expect(assertLaunchPreflightClear('/game')).resolves.toBeUndefined();
     });
 
     it('never dismisses a confirmed suspect, even when the renderer sends its id', async () => {

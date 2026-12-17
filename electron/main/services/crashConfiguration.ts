@@ -4,6 +4,11 @@ export interface CrashResourceOwner {
     name: string;
 }
 
+export interface CrashSlot {
+    signature: string;
+    name: string;
+}
+
 export interface CrashProvider {
     root: string;
     priority: number;
@@ -17,6 +22,8 @@ export interface CrashConfiguration {
     gameBuild: string;
     source: 'observed' | 'launch';
     owners: Record<string, CrashResourceOwner>;
+    /** Enabled mods by VPK slot. Script errors name the slot; the file signature outlives a rename. */
+    slots?: Record<string, CrashSlot>;
 }
 
 /** Lower pak numbers win within a root; earlier Game mounts win across roots. */

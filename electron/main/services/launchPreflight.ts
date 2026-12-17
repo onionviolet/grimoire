@@ -390,7 +390,7 @@ async function crashSuspects(scan: Scan): Promise<LaunchCrashSuspect[]> {
     // and a copy of the crashed file that wins load order: the December 12 HUD crash was exactly this, and launching
     // it again only repeats the crash.
     return getCrashAdvisories()
-        .filter(advisory => enabled.has(advisory.modId))
+        .filter(advisory => advisory.kind === 'crash' && enabled.has(advisory.modId))
         .map(({ id, modId, modName, entry, crashedAt, gameBuild, attribution }) => ({ id, modId, modName, entry, crashedAt, gameBuild, attribution,
             confirmed: attribution === 'recorded' && !masked(scan, enabled.get(modId)!, entry) }));
 }

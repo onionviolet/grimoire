@@ -6370,6 +6370,18 @@
     "chooseDmmFolder": "Choose DMM Folder",
     "dmmShortName": "DMM"
   },
+  "scriptErrorNotice": {
+    "badge": "Script error",
+    "title": "Script error",
+    "toast": "{{name}} had a script error in a recent session.",
+    "toastMany_one": "{{count}} mod had script errors in a recent session.",
+    "toastMany_other": "{{count}} mods had script errors in a recent session.",
+    "details": "Details",
+    "explanation": "A script from {{name}} failed while Deadlock was running. Part of the mod may not have worked.",
+    "advice": "Check for an update, or send the error below to the mod's author.",
+    "lastKnown": "This uses the last mod setup Grimoire saw. It may have changed before the error.",
+    "viewForMod": "View script error: {{name}}"
+  },
   "crashAdvisory": {
     "badge": "Possible crash cause",
     "title": "Possible crash cause",

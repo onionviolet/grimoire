@@ -19,7 +19,7 @@ export function useCrashLaunchSuspect() {
   const findings = useCrashAdvisoryStore(state => state.findings);
   const mods = useAppStore(state => state.mods);
   const loaded = useAppStore(state => state.modsLoaded);
-  return findings.find(finding => loaded ? mods.some(mod => mod.id === finding.modId && mod.enabled) : finding.enabled);
+  return findings.find(finding => finding.kind === 'crash' && (loaded ? mods.some(mod => mod.id === finding.modId && mod.enabled) : finding.enabled));
 }
 
 export const useCrashAdvisoryStore = create<CrashAdvisoryState>((set) => ({

@@ -301,6 +301,58 @@ describe('advisory crash lifecycle', () => {
         expect(service.getCrashAdvisories()).toMatchObject([{ modId: 'mod-1' }]);
     });
 
+    const scriptDump = (pack = 'pak01', line = 240): string => [`JS(hud.js:${line}:36)`, 'TypeError: Internal error.', 'JS Exception! *** Skipping rest of script ***',
+        `file:///vpk:D:/Steam/steamapps/common/Deadlock/game/citadel/addons/${pack}.vpk:panorama/scripts/hud.js`].join('\n');
+
+    it('names the mod behind a script error without calling it a crash', async () => {
+        const service = await import('./crashAdvisories');
+        await service.refreshCrashAdvisories();
+        await crash(scriptDump());
+        await service.refreshCrashAdvisories();
+        expect(service.getCrashAdvisories()).toMatchObject([{ modId: 'mod-1', modName: 'Crash test mod', kind: 'script-error',
+            entry: 'panorama/scripts/hud.js', error: 'TypeError: Internal error.\ncitadel/addons/pak01.vpk: panorama/scripts/hud.js:240' }]);
+        // Another slot, or the game's own scripts, never fall back to a guess.
+        await crash(scriptDump('pak07'));
+        await service.refreshCrashAdvisories();
+        expect(service.getCrashAdvisories()).toHaveLength(1);
+        // A real crash on the same mod takes over.
+        await crash();
+        await service.refreshCrashAdvisories();
+        expect(service.getCrashAdvisories()).toMatchObject([{ modId: 'mod-1', kind: 'crash' }]);
+    });
+
+    it('follows a script error through a slot change, never to the next mod in that slot, and retires it on update', async () => {
+        const service = await import('./crashAdvisories');
+        await service.refreshCrashAdvisories();
+        await crash(scriptDump());
+        const path = join(dirname(h.mods[0].path), 'pak05_dir.vpk');
+        await rename(h.mods[0].path, path);
+        await put(h.mods[0].path, vpk('an unrelated mod now in the old slot'));
+        h.mods = [{ ...h.mods[0], id: 'newcomer' }, { ...h.mods[0], id: 'moved', path, fileName: 'pak05_dir.vpk', metaKey: 'pak05_dir.vpk', priority: 5 }];
+        await service.refreshCrashAdvisories();
+        expect(service.getCrashAdvisories()).toMatchObject([{ modId: 'moved', kind: 'script-error' }]);
+        await put(path, vpk('updated HUD with the script fixed'));
+        await service.refreshCrashAdvisories();
+        expect(service.getCrashAdvisories()).toEqual([]);
+    });
+
+    it('keeps one dismissal for a script error that repeats every session, but reports a new one', async () => {
+        const service = await import('./crashAdvisories');
+        await service.refreshCrashAdvisories();
+        await crash(scriptDump());
+        await service.refreshCrashAdvisories();
+        await crash(scriptDump());
+        await service.refreshCrashAdvisories();
+        await service.dismissCrashAdvisory(service.getCrashAdvisories()[0].id);
+        expect(service.getCrashAdvisories()).toEqual([]);
+        await crash(scriptDump());
+        await service.refreshCrashAdvisories();
+        expect(service.getCrashAdvisories()).toEqual([]);
+        await crash(scriptDump('pak01', 601));
+        await service.refreshCrashAdvisories();
+        expect(service.getCrashAdvisories()).toHaveLength(1);
+    });
+
     it('skips corrupted diagnostic history and unreadable mods without throwing', async () => {
         await put(join(h.userData, 'crash-advisories.json'), '{not json');
         await put(h.mods[0].path, 'invalid VPK');

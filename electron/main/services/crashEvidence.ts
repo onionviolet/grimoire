@@ -8,6 +8,13 @@ export interface CrashEvidence {
     error: string;
 }
 
+export interface ScriptError {
+    /** VPK the engine loaded the script from, without the extension, e.g. citadel/addons/pak05. */
+    pack?: string;
+    script: string;
+    error: string;
+}
+
 const MAX_COMMENT_BYTES = 1024 * 1024;
 const MAX_STREAMS = 256;
 const MAX_LOG_BYTES = 4 * 1024 * 1024;
@@ -40,14 +47,21 @@ function fatalStart(line: string): number {
  * never does (checked against 126 dumps from 2025-04 to 2026-12).
  * The rest of the text is a console tail, so only the opening line decides.
  */
-export function scriptError(comments: string): string | null {
+export function parseScriptError(comments: string): ScriptError | null {
     const lines = comments.replace(/\0/g, '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
     const opening = lines[0]?.match(/^JS\((.+):(\d+):\d+\)$/);
     if (!opening) return null;
-    const script = lines.slice(0, 20).find(line => line.startsWith('file:///') && line.endsWith(`/${opening[1]}`));
-    const source = script?.match(/[\\/]game[\\/]([^:]+\.vpk):(.+)$/i);
+    const file = lines.slice(0, 20).find(line => line.startsWith('file:///') && line.endsWith(`/${opening[1]}`));
+    const source = file?.match(/[\\/]game[\\/]([^:]+)\.vpk:(.+)$/i);
     const message = lines[1] && !lines[1].startsWith('JS Exception!') ? lines[1].slice(0, 600) : '';
-    return [message, `${source ? `${source[1]}: ${source[2]}` : opening[1]}:${opening[2]}`].filter(Boolean).join('\n');
+    const pack = source?.[1].replace(/\\/g, '/').toLowerCase();
+    const script = source?.[2] ?? opening[1];
+    const error = [message, `${pack ? `${pack}.vpk: ` : ''}${script}:${opening[2]}`].filter(Boolean).join('\n');
+    return { pack, script: script.slice(0, 300), error };
+}
+
+export function scriptError(comments: string): string | null {
+    return parseScriptError(comments)?.error ?? null;
 }
 
 /** Only explicit fatal messages qualify. Nearby warnings alone never name a mod. */
@@ -136,12 +150,6 @@ export async function readCrashDiagnostics(path: string): Promise<CrashDumpDiagn
             return bytes.subarray(0, bytesRead);
         }, size);
     } finally { await file.close(); }
-}
-
-export async function readCrashDump(path: string): Promise<CrashEvidence | null> {
-    const diagnostics = await readCrashDiagnostics(path);
-    const fatal = diagnostics && fatalResourceError(diagnostics.comments);
-    return diagnostics && fatal ? { pid: diagnostics.pid, createdAt: diagnostics.createdAt, ...fatal } : null;
 }
 
 export interface SteamGameSession {

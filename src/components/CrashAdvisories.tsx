@@ -1,10 +1,19 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, FileWarning } from 'lucide-react';
 import { useCrashAdvisoryStore, useCrashLaunchSuspect } from '../stores/crashAdvisoryStore';
 import { Button, Tag, ModalHeader } from './common/ui';
 import { Modal } from './common/Modal';
+import { useToastStore } from '../stores/toastStore';
+
+const NOTIFIED_KEY = 'grimoire.scriptErrorsNotified';
+function notified(): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(NOTIFIED_KEY) ?? '[]');
+    return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : [];
+  } catch { return []; }
+}
 
 /** Mounted once. Findings never open a dialog automatically. */
 export function CrashAdvisoryHost() {
@@ -12,6 +21,22 @@ export function CrashAdvisoryHost() {
   const navigate = useNavigate();
   const { findings, detailId, closeDetail, refresh, dismiss } = useCrashAdvisoryStore();
   const finding = findings.find(item => item.id === detailId);
+  const script = finding?.kind === 'script-error';
+  useEffect(() => {
+    // Findings also arrive mid-match. Wait until Grimoire is in front, or the notice expires unseen.
+    if (!document.hasFocus()) return;
+    const seen = notified();
+    const fresh = findings.filter(item => item.kind === 'script-error' && item.enabled && !seen.includes(item.id));
+    if (!fresh.length) return;
+    try { localStorage.setItem(NOTIFIED_KEY, JSON.stringify([...seen, ...fresh.map(item => item.id)].slice(-200))); }
+    catch { /* The notice may repeat next time. */ }
+    useToastStore.getState().showToast(fresh.length === 1
+      ? t('scriptErrorNotice.toast', { name: fresh[0].modName })
+      : t('scriptErrorNotice.toastMany', { count: fresh.length }), {
+      duration: 10000, dismissable: true, actionLabel: t('scriptErrorNotice.details'),
+      onAction: () => useCrashAdvisoryStore.getState().openDetail(fresh[0].id),
+    });
+  }, [findings, t]);
   useEffect(() => {
     const unsubscribe = window.electronAPI.onCrashAdvisoriesChanged(next => useCrashAdvisoryStore.getState().receiveFindings(next));
     void refresh();
@@ -21,11 +46,16 @@ export function CrashAdvisoryHost() {
   }, [refresh]);
 
   return <Modal open={!!finding} onClose={closeDetail} size="md" labelledBy="crash-advisory-title">
-    <ModalHeader titleId="crash-advisory-title" title={t('crashAdvisory.title')} onClose={closeDetail} />
+    <ModalHeader titleId="crash-advisory-title" title={script ? t('scriptErrorNotice.title') : t('crashAdvisory.title')} onClose={closeDetail} />
     {finding && <div className="space-y-4 p-4">
-      <p className="break-words text-sm text-text-primary">{t('crashAdvisory.explanation', { name: finding.modName })}</p>
-      <p className="text-sm text-text-secondary">{finding.attribution === 'recorded' ? t('crashAdvisory.recorded') : t('crashAdvisory.lastKnown')}</p>
-      <p className="text-sm text-text-secondary">{t('crashAdvisory.tryDisabling')}</p>
+      <p className="break-words text-sm text-text-primary">{script ? t('scriptErrorNotice.explanation', { name: finding.modName }) : t('crashAdvisory.explanation', { name: finding.modName })}</p>
+      {script ? <>
+        <p className="text-sm text-text-secondary">{t('scriptErrorNotice.advice')}</p>
+        {finding.attribution === 'last-known' && <p className="text-sm text-text-secondary">{t('scriptErrorNotice.lastKnown')}</p>}
+      </> : <>
+        <p className="text-sm text-text-secondary">{finding.attribution === 'recorded' ? t('crashAdvisory.recorded') : t('crashAdvisory.lastKnown')}</p>
+        <p className="text-sm text-text-secondary">{t('crashAdvisory.tryDisabling')}</p>
+      </>}
       <div className="text-xs text-text-secondary">
         {t('crashAdvisory.when', { date: new Date(finding.crashedAt).toLocaleString(), build: finding.gameBuild })}
       </div>
@@ -35,10 +65,10 @@ export function CrashAdvisoryHost() {
       </details>
       <div className="flex flex-wrap justify-end gap-2">
         <Button variant="ghost" onClick={() => void dismiss(finding.id)}>{t('crashAdvisory.dismiss')}</Button>
-        <Button variant="secondary" onClick={() => {
+        {!script && <Button variant="secondary" onClick={() => {
           closeDetail();
           navigate('/recovery?focus=isolation', { state: { crashAdvisoryId: finding.id } });
-        }}>{t('recovery.title')}</Button>
+        }}>{t('recovery.title')}</Button>}
         <Button variant="secondary" onClick={() => {
           closeDetail();
           navigate('/', { state: { crashSuspectId: finding.modId } });
@@ -54,12 +84,13 @@ export function CrashAdvisoryBadge({ modIds, variant = 'inline' }: { modIds: str
   const openDetail = useCrashAdvisoryStore(state => state.openDetail);
   const finding = findings.find(item => modIds.includes(item.modId));
   if (!finding) return null;
-  return <button type="button" data-card-action="true" title={t('crashAdvisory.viewForMod', { name: finding.modName })}
-    aria-label={t('crashAdvisory.viewForMod', { name: finding.modName })}
+  const script = finding.kind === 'script-error';
+  const label = script ? t('scriptErrorNotice.viewForMod', { name: finding.modName }) : t('crashAdvisory.viewForMod', { name: finding.modName });
+  return <button type="button" data-card-action="true" title={label} aria-label={label}
     className="inline-flex max-w-full cursor-pointer rounded-sm text-left focus-visible:outline-2 focus-visible:outline-accent"
     onClick={event => { event.stopPropagation(); openDetail(finding.id); }}>
-    <Tag variant={variant} tone={finding.enabled ? 'warning' : 'neutral'} icon={AlertTriangle}>
-      {t('crashAdvisory.badge')}
+    <Tag variant={variant} tone={script || !finding.enabled ? 'neutral' : 'warning'} icon={script ? FileWarning : AlertTriangle}>
+      {script ? t('scriptErrorNotice.badge') : t('crashAdvisory.badge')}
     </Tag>
   </button>;
 }
