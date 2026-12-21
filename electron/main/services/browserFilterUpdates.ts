@@ -62,10 +62,11 @@ export async function removeFilterUpdate(): Promise<void> {
     await fs.rm(updatePath(), { force: true });
 }
 
-async function downloadText(url: string, fetcher: typeof fetch): Promise<string> {
+async function downloadText(url: string, fetcher: typeof fetch, init: RequestInit = {}): Promise<string> {
     await githubRateLimiter.acquire();
     const response = await fetcher(url, {
-        headers: { 'User-Agent': 'Grimoire-filter-update', Accept: 'application/vnd.github+json' },
+        ...init,
+        headers: { 'User-Agent': 'Grimoire-filter-update', ...init.headers },
         signal: AbortSignal.timeout(20_000), redirect: 'error',
     });
     if (!response.ok) throw new Error(`Filter source returned HTTP ${response.status}.`);
@@ -87,11 +88,35 @@ async function downloadText(url: string, fetcher: typeof fetch): Promise<string>
     return Buffer.concat(chunks).toString('utf8');
 }
 
+const SOURCE_REPO = 'https://github.com/ghostery/adblocker.git';
+const SOURCE_REF = 'refs/heads/master';
+const pktLine = (text: string) => (text.length + 4).toString(16).padStart(4, '0') + text;
+
+/**
+ * Newest list commit, asked over git's own protocol (v2 `ls-refs`). The REST API
+ * allows 60 anonymous requests an hour per address, shared with everything else
+ * on the player's network, and answers 403 once they are spent.
+ */
+async function latestRevision(fetcher: typeof fetch): Promise<string> {
+    const answer = await downloadText(`${SOURCE_REPO}/git-upload-pack`, fetcher, {
+        method: 'POST',
+        headers: {
+            'Git-Protocol': 'version=2',
+            'Content-Type': 'application/x-git-upload-pack-request',
+            Accept: 'application/x-git-upload-pack-result',
+        },
+        body: `${pktLine('command=ls-refs\n')}0001${pktLine(`ref-prefix ${SOURCE_REF}\n`)}0000`,
+    });
+    // One line: 4 hex digits of length, the commit, then the exact branch name.
+    const revision = /^[a-f0-9]{4}([a-f0-9]{40}) refs\/heads\/master\n/.exec(answer)?.[1];
+    if (!revision) throw new Error('Filter source did not return a commit revision.');
+    return revision;
+}
+
 /** Called only by Check for updates. Resolve once, then use immutable URLs. */
 export async function fetchFilterUpdate(fetcher: typeof fetch = fetch): Promise<BrowserFilterBundle> {
-    const commit = JSON.parse(await downloadText('https://api.github.com/repos/ghostery/adblocker/commits/master', fetcher));
-    if (!/^[a-f0-9]{40}$/.test(commit.sha)) throw new Error('Filter source did not return a commit revision.');
-    const prefix = `https://raw.githubusercontent.com/ghostery/adblocker/${commit.sha}/packages/adblocker/assets`;
+    const revision = await latestRevision(fetcher);
+    const prefix = `https://raw.githubusercontent.com/ghostery/adblocker/${revision}/packages/adblocker/assets`;
     const parts: string[] = [];
     let bytes = 0;
     // Sequential requests respect the shared limiter rather than starting a burst.
@@ -106,5 +131,5 @@ export async function fetchFilterUpdate(fetcher: typeof fetch = fetch): Promise<
     const resources = await downloadText(`${prefix}/ublock-origin/resources.json`, fetcher);
     JSON.parse(resources);
     return { filters: parts.join('\n'), resources,
-        info: { revision: commit.sha, fetchedAt: new Date().toISOString(), source: 'updated' } };
+        info: { revision, fetchedAt: new Date().toISOString(), source: 'updated' } };
 }

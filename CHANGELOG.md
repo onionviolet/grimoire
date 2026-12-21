@@ -13,6 +13,7 @@ All notable changes to this project are documented here. Format is loosely based
 ### Downloads and updates
 - A download that GameBanana slows down reconnects and continues where it stopped.
 - The portable Windows version links to the new download instead of installing an update it would lose.
+- Checking for new ad-blocking lists no longer fails when GitHub's hourly request limit is used up.
 
 ### Installed and Browse
 - Importing a newer version of a local mod can replace the old one. It keeps the load order, tags and on or off state.
