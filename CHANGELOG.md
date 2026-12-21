@@ -2,6 +2,37 @@
 
 All notable changes to this project are documented here. Format is loosely based on [Keep a Changelog](https://keepachangelog.com/), and the project adheres to semantic versioning.
 
+## [1.36.68] - 2026-12-21
+
+### Speed
+- Large libraries load much faster. On a test library of 1,000 mods, the mod list and the conflict check run about 30 times faster, and Grimoire starts in under half the time.
+- Overlap opens quickly even with hundreds of overlapping mods.
+- Turning a mod on or off takes about a third of the time in a large library.
+- Refreshing the mod catalog does its slow disk work in the background.
+
+### Downloads and updates
+- A download that GameBanana slows down reconnects and continues where it stopped.
+- The portable Windows version links to the new download instead of installing an update it would lose.
+
+### Installed and Browse
+- Importing a newer version of a local mod can replace the old one. It keeps the load order, tags and on or off state.
+- The Outdated warning follows the last upload, so editing a mod's page no longer hides it.
+
+### Locker and profiles
+- Shuffle brings back every file a skin had on, not only one.
+- Drag profiles to reorder them.
+
+### Game settings
+- Performance presets have a "Keep distant objects detailed" switch.
+- Grimoire no longer says a game update removed your performance config when you edited the file yourself.
+
+### Discover
+- Search profiles, or filter by hero and tags. There is a new Trending tab.
+- Sign in with Discord or Steam, and link both to one account.
+- Grimoire checks for new profiles once at startup instead of every two minutes.
+
+Close Deadlock and Grimoire before running the Windows installer.
+
 ## [1.36.67] - 2026-12-17
 
 ### Browse and Installed
