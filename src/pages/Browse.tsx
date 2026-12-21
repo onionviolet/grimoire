@@ -63,7 +63,7 @@ import type {
   GameBananaArtistLink,
   GameBananaItemRef,
 } from '../types/gamebanana';
-import { getPrimaryFile, isModOutdated } from '../types/gamebanana';
+import { getPrimaryFile, isModOutdated, modContentDate } from '../types/gamebanana';
 import {
   useAppStore,
 } from '../stores/appStore';
@@ -1301,6 +1301,7 @@ export default function Browse() {
         profileUrl: m.profileUrl,
         dateAdded: m.dateAdded,
         dateModified: m.dateModified,
+        dateUpdated: m.dateUpdated,
         hasFiles: m.hasFiles,
         likeCount: m.likeCount,
         viewCount: m.viewCount,
@@ -2191,7 +2192,7 @@ export default function Browse() {
     }
     // Nearly every removed mod is old, so hiding old ones would hide the answer.
     if (settings?.hideOutdatedMods && !onlyRemoved) {
-      nextMods = nextMods.filter((m) => !m.dateModified || !isModOutdated(m.dateModified));
+      nextMods = nextMods.filter((m) => !modContentDate(m) || !isModOutdated(modContentDate(m)));
     }
     // "(No hero)" Sound filter: GameBanana Sound categories don't carry hero
     // metadata, so hero association is inferred from the title.

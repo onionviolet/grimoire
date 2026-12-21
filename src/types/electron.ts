@@ -349,6 +349,9 @@ export interface PerformanceConfigStatus {
     /** User-pinned convar values, shared by every preset. A disabled pin keeps
      *  its value but is not written into gameinfo.gi. */
     pinnedConvars?: PerformanceConvarPins;
+    /** Whether distant objects keep the game's own detail level. Absent when
+     *  the applied release does not lower it. */
+    objectDetail?: 'reduced' | 'kept';
     /** Applied, but the file no longer matches what Grimoire wrote (hand edits). */
     handEdited?: boolean;
     /** Applied from another upstream commit of that release, or under older
@@ -466,6 +469,10 @@ export interface ImportCustomModArgs {
     tagChanges?: { add: ModTagOverrides; remove: ModTagOverrides };
     /** Renderer-only assignments applied after the final imported ids arrive. */
     customTagIds?: string[];
+    /** Leave the file disabled even when imports normally go live. */
+    keepDisabled?: boolean;
+    /** Renderer-only: the installed mod this file takes over from. */
+    replaceModId?: string;
     /** Join this existing local variant group instead of standing alone. Every
      *  VPK this source yields gets the id, so a SINGLE-vpk source imported into
      *  a group joins it rather than collapsing it. Omitted for a normal import,
@@ -924,6 +931,8 @@ export interface CachedMod {
     downloadCount: number | null;
     dateAdded: number;
     dateModified: number;
+    /** Last posted update or upload date. Absent until the catalog resyncs. */
+    dateUpdated?: number;
     hasFiles: boolean;
     isNsfw: boolean;
     thumbnailUrl: string | null;
@@ -1601,6 +1610,7 @@ export interface ElectronAPI {
     ) => Promise<PerformanceConfigStatus>;
     setPerformanceConvarOverride: (key: string, value: string | null) => Promise<PerformanceConfigStatus>;
     setPerformanceConvarOverrideEnabled: (key: string, enabled: boolean) => Promise<PerformanceConfigStatus>;
+    setPerformanceKeepObjectDetail: (keep: boolean) => Promise<PerformanceConfigStatus>;
     reapplyWipedPerformanceConfig: () => Promise<PerformanceConfigStatus>;
     restorePerformanceConfigBackup: () => Promise<PerformanceConfigStatus>;
     getPerformanceLatestInfo: (presetId: string) => Promise<PerformanceLatestInfo>;

@@ -154,6 +154,10 @@ describe('section-aware catalog identity', () => {
     expect(getCachedCategoryTree('ModCategory')).toEqual({ fetchedAt: 123, payload: '[]' });
     expect(searchMods({ query: 'blue' }).mods.map(mod => mod.id)).toEqual([42]);
     expect(getSyncState('Mod')?.lastSync).toBe(0);
+    // Unknown until the resync, so callers fall back to the page date.
+    expect(getModById(42)?.dateUpdated).toBeUndefined();
+    upsertMod({ ...row('Mod', 'Legacy blue suit'), dateUpdated: 9 });
+    expect(getModById(42)?.dateUpdated).toBe(9);
     upsertMod(row('Sound', 'Blue audio'));
     expect(searchMods({ query: 'blue' }).totalCount).toBe(2);
     updateSyncState({ section: 'Mod', lastSync: 999, totalCount: 1, pagesSynced: 1 });

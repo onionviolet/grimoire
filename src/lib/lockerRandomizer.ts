@@ -1,5 +1,6 @@
 import type { GlobalModType, Mod } from '../types/mod';
 import { visibleInstalledMods } from './visibleMods';
+import { modRestoreKey } from './soloRestore';
 import {
   activeLockerSkin,
   getEffectiveGlobalType,
@@ -23,6 +24,8 @@ export const SHUFFLE_ON_LAUNCH_KEY = 'lockerShuffleOnLaunch';
 export const SHUFFLE_VARIANT_KEY = 'lockerShuffleVariant';
 export const SHUFFLE_INCLUDE_VANILLA_KEY = 'lockerShuffleIncludeVanilla';
 export const SOUND_SHUFFLE_INCLUDED_KEY = 'lockerSoundShuffleIncluded';
+/** localStorage key for the files each shuffled-off skin had loaded. */
+export const SHUFFLE_LOADED_FILES_KEY = 'lockerShuffleLoadedFiles';
 /** localStorage key for hero-card sources opted into the launch shuffle. */
 export const CARD_SHUFFLE_INCLUDED_KEY = 'lockerCardShuffleIncluded';
 
@@ -393,6 +396,46 @@ export function writeStoredShuffleVariants(choices: ReadonlyMap<string, VariantC
   }
 }
 
+/** Files (modRestoreKey) that were on when the shuffle last turned their skin off. */
+export function readStoredShuffleLoadedFiles(): Set<string> {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(SHUFFLE_LOADED_FILES_KEY) ?? '[]');
+    return new Set(Array.isArray(parsed) ? parsed.filter((key): key is string => typeof key === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function writeStoredShuffleLoadedFiles(files: ReadonlySet<string>): void {
+  try {
+    localStorage.setItem(SHUFFLE_LOADED_FILES_KEY, JSON.stringify([...files]));
+  } catch {
+    // Without storage, a skin turned off by the shuffle returns with one file.
+  }
+}
+
+/**
+ * Record which files each skin had on before the shuffle turned it off. A skin's
+ * files can be co-required parts or alternatives, and nothing in the files says
+ * which, so the player's own last selection is the only safe set to restore.
+ * `mods` is the list before the plan is applied.
+ */
+export function rememberShuffledOffFiles(
+  previous: ReadonlySet<string>,
+  mods: readonly Mod[],
+  disableIds: readonly string[]
+): Set<string> {
+  const next = new Set(previous);
+  const disabled = new Set(disableIds);
+  const touched = new Set(mods.filter((mod) => disabled.has(mod.id)).map(shuffleExclusionKey));
+  for (const mod of mods) {
+    if (!touched.has(shuffleExclusionKey(mod))) continue;
+    if (mod.enabled) next.add(modRestoreKey(mod));
+    else next.delete(modRestoreKey(mod));
+  }
+  return next;
+}
+
 export interface RandomizePlanOptions {
   /** Per-hero skin mods, keyed by hero category id (Locker's heroMods.map). */
   heroSkins: Map<number, Mod[]>;
@@ -416,6 +459,8 @@ export interface RandomizePlanOptions {
   /** Per-skin variant preference. Unset (the default) keeps already-enabled
    *  sibling files from the chosen submission loaded. */
   variants?: ReadonlyMap<string, VariantChoice>;
+  /** Files to bring back together when a skin the shuffle turned off is picked. */
+  loadedFiles?: ReadonlySet<string>;
   /** Injectable RNG returning [0, 1); defaults to Math.random. */
   rng?: () => number;
   /**
@@ -448,6 +493,7 @@ function pickRandomVariant(skin: LockerSkin, rng: () => number): Mod {
 interface GroupPlanContext {
   included: Set<string>;
   variants: ReadonlyMap<string, VariantChoice>;
+  loadedFiles: ReadonlySet<string>;
   rng: () => number;
   avoidCurrent: boolean;
   enableIds: string[];
@@ -486,7 +532,7 @@ function planShuffleGroup(
   scope: ShuffleGroupScope,
   { singleSlot = scope === 'hero' }: { singleSlot?: boolean } = {}
 ): boolean {
-  const { included, variants, rng, avoidCurrent, enableIds, disableIds, includeVanilla, excludedSkinKeys } = ctx;
+  const { included, variants, loadedFiles, rng, avoidCurrent, enableIds, disableIds, includeVanilla, excludedSkinKeys } = ctx;
   // Shared payloads stay manual: another hero must never switch them off.
   mods = mods.filter(mod => !excludedSkinKeys.has(shuffleExclusionKey(mod)));
   // Bucket members are pooled under an axis-qualified key so a hero-card opt-in
@@ -555,9 +601,16 @@ function planShuffleGroup(
     explicitChoice = true;
   }
 
+  // A skin that is fully off comes back with the files it had on when the
+  // shuffle turned it off, so co-required files return together. One never seen
+  // on keeps the single-file default, because its files may be alternatives.
+  const restored = explicitChoice || chosen.enabledVariants.length > 0
+    ? []
+    : chosen.variants.filter((variant) => loadedFiles.has(modRestoreKey(variant)));
   let changed = false;
-  if (!chosenVariant.enabled) {
-    enableIds.push(chosenVariant.id);
+  for (const variant of restored.length > 0 ? restored : [chosenVariant]) {
+    if (variant.enabled) continue;
+    enableIds.push(variant.id);
     changed = true;
   }
   // Preserve the historical multi-file behavior until the user explicitly
@@ -619,6 +672,7 @@ export function planRandomization(options: RandomizePlanOptions): RandomizePlan 
     included,
     globalBuckets,
     variants = new Map(),
+    loadedFiles = new Set(),
     rng = Math.random,
     avoidCurrent = true, includeVanilla = false, keyFor,
   } = options;
@@ -629,7 +683,7 @@ export function planRandomization(options: RandomizePlanOptions): RandomizePlan 
   const enableIds: string[] = [];
   const disableIds: string[] = [];
   const changedHeroes: number[] = [];
-  const ctx: GroupPlanContext = { included, variants, rng, avoidCurrent, enableIds, disableIds, includeVanilla, keyFor, excludedSkinKeys };
+  const ctx: GroupPlanContext = { included, variants, loadedFiles, rng, avoidCurrent, enableIds, disableIds, includeVanilla, keyFor, excludedSkinKeys };
 
   for (const heroId of heroIds) {
     const mods = heroSkins.get(heroId);
@@ -658,6 +712,8 @@ export interface LaunchShufflePlanOptions {
   included: Set<string>;
   /** Per-skin variant preferences. */
   variants?: ReadonlyMap<string, VariantChoice>;
+  /** See RandomizePlanOptions.loadedFiles. */
+  loadedFiles?: ReadonlySet<string>;
   soundIncluded?: Set<string>;
   includeVanilla?: boolean;
   /** Injectable RNG; defaults to Math.random. */
@@ -676,7 +732,7 @@ export interface LaunchShufflePlanOptions {
  * opt-in toggle on.
  */
 export function planLaunchShuffle(options: LaunchShufflePlanOptions): RandomizePlan {
-  const { heroList, included, variants, rng, soundIncluded = new Set(), includeVanilla = false } = options;
+  const { heroList, included, variants, loadedFiles, rng, soundIncluded = new Set(), includeVanilla = false } = options;
   const mods = visibleInstalledMods(options.mods);
   if (included.size === 0 && soundIncluded.size === 0) return { enableIds: [], disableIds: [], changedHeroes: [] };
   // homeGroupKind is the shared filing rule (see shuffleGroupKind): asking it
@@ -700,6 +756,7 @@ export function planLaunchShuffle(options: LaunchShufflePlanOptions): RandomizeP
     included,
     globalBuckets,
     variants,
+    loadedFiles,
     rng,
     includeVanilla,
     excludedSkinKeys,
@@ -709,6 +766,6 @@ export function planLaunchShuffle(options: LaunchShufflePlanOptions): RandomizeP
   // partition above.
   const lockerSounds = mods.filter((m) => isLockerManagedSound(m));
   const soundMap = groupModsByCategory(lockerSounds, heroList).map;
-  const sounds = planRandomization({ heroSkins: soundMap, heroIds: [...soundMap.keys()], included: soundIncluded, rng, keyFor: shuffleSoundKey });
+  const sounds = planRandomization({ heroSkins: soundMap, heroIds: [...soundMap.keys()], included: soundIncluded, loadedFiles, rng, keyFor: shuffleSoundKey });
   return { enableIds: [...skins.enableIds, ...sounds.enableIds], disableIds: [...skins.disableIds, ...sounds.disableIds], changedHeroes: [...new Set([...skins.changedHeroes, ...sounds.changedHeroes])] };
 }

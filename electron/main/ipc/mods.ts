@@ -1536,7 +1536,7 @@ ipcMain.handle('set-local-mod-gallery', async (_, groupId: string, images: strin
 // import function.
 export async function importCustomModSource(
     deadlockPath: string,
-    args: ImportCustomModArgs & { keepDisabled?: boolean },
+    args: ImportCustomModArgs,
     thumbnailFetchTargets: AdoptedThumbnailTarget[],
     requireExistingGroup = false,
     preparedSources?: ExtractedVpk[],

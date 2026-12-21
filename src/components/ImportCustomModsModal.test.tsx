@@ -97,6 +97,23 @@ describe('local mod import dialog', () => {
     expect(document.body.textContent).not.toContain('Ivy');
   });
 
+  it('offers to replace a local mod of the same name, off until ticked', async () => {
+    const installed = { id: 'old', name: 'skin', fileName: 'pak03_dir.vpk', path: '/a/pak03_dir.vpk', metaKey: 'pak03_dir.vpk',
+      enabled: true, priority: 3, size: 1, installedAt: '2026-12-01T00:00:00Z', localImport: true };
+    useAppStore.setState({ mods: [installed] });
+    try {
+      await render(['skin.vpk']);
+      const replace = [...document.querySelectorAll<HTMLButtonElement>('button')].find(node => node.textContent?.includes('replaceExistingHelp'))!;
+      expect(replace.getAttribute('aria-pressed')).toBe('false');
+      await click(replace);
+      expect(replace.getAttribute('aria-pressed')).toBe('true');
+      await click(button('profiles.actions.import'));
+      expect(onImport.mock.calls[0][0][0]).toMatchObject({ vpkPath: 'skin.vpk', replaceModId: 'old' });
+    } finally {
+      useAppStore.setState({ mods: [] });
+    }
+  });
+
   it('defaults to one mod with a shared gallery and keeps Clear all beside Import', async () => {
     await render(['skin.vpk']);
     expect(button('installed.batchImport.addMore')).toBeUndefined();

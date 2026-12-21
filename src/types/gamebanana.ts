@@ -7,7 +7,10 @@ export interface GameBananaMod {
   name: string;
   profileUrl: string;
   dateAdded: number;
+  /** Moves on any edit, including the description or tags. */
   dateModified: number;
+  /** Last posted update, or the upload date. Absent in catalog rows cached before it was stored. */
+  dateUpdated?: number;
   likeCount: number;
   viewCount: number;
   downloadCount?: number;
@@ -360,6 +363,12 @@ export function formatDate(timestamp: number): string {
 
 // Mods updated before this date may be incompatible with the current game version
 export const MOD_SAFETY_CUTOFF = Math.floor(new Date('2026-01-22T00:00:00Z').getTime() / 1000);
+
+/** The date that says whether the files themselves are old. Editing a page moves
+ *  dateModified without touching the files, so it is only the fallback. */
+export function modContentDate(mod: Pick<GameBananaMod, 'dateModified' | 'dateUpdated'>): number {
+  return mod.dateUpdated || mod.dateModified;
+}
 
 export function isModOutdated(dateModified: number): boolean {
   return dateModified < MOD_SAFETY_CUTOFF;

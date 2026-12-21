@@ -121,6 +121,10 @@ const ADVANCED_BY_KEY: Map<string, (typeof ADVANCED_GAMEINFO_CONVARS)[number]> =
 );
 const USER_FACING_KEYS = USER_CONTROL_KEYS;
 
+/** Presets lower this to swap distant objects for simpler models sooner. The
+ *  object detail switch leaves the line out, so the game's own value applies. */
+const OBJECT_DETAIL_KEY = 'sc_screen_size_lod_scale_override';
+
 /** Compare equivalent boolean spellings as one value while preserving all
  * other convar values exactly. Presets mix both Source encodings. */
 export function normalizeConvarValue(value: string): string {
@@ -178,6 +182,8 @@ export interface ApplyOptions {
     videoVariant?: string | null;
     /** One-shot edits to the global pin map, shared by every preset. */
     pinnedUpdates?: Record<string, ConvarPinUpdate>;
+    /** One-shot change to the object detail switch, shared by every preset. */
+    keepObjectDetail?: boolean;
 }
 
 /** The video.txt variant to write: the requested one when the release ships
@@ -468,6 +474,7 @@ function unmarkedPerformanceStatus(
             overrides[`ConVars/${key}`] = { value: pin.value };
         }
     }
+    for (const [key, entry] of Object.entries(userConvarsOf(sidecar))) overrides[`ConVars/${key}`] = entry;
     const convars = effectiveConvars(preset, sidecar.optIns);
     const expected = new Map<string, string>();
     for (const [key, value] of convars) {
@@ -898,6 +905,8 @@ export function applyPerformanceConfig(
                     .filter(([, pin]) => pin.enabled)
                     .map(([key]) => key)
             );
+            // The switch left this line out, so its absence is not a hand edit.
+            if (userConvars[OBJECT_DETAIL_KEY]?.omit) pinnedKeys.add(OBJECT_DETAIL_KEY);
             const held = Object.fromEntries(
                 Object.entries(saved[appliedPreset.id] ?? {}).filter(([okey]) => {
                     if (!okey.startsWith('ConVars/')) return false;
@@ -954,6 +963,22 @@ export function applyPerformanceConfig(
                     enabled: update.enabled ?? current?.enabled ?? true,
                 };
             }
+        }
+
+        if (opts?.keepObjectDetail === true) {
+            userConvars[OBJECT_DETAIL_KEY] = { omit: true };
+            // A pin asks for a value and the switch asks for none. Latest wins.
+            if (pins[OBJECT_DETAIL_KEY]) pins[OBJECT_DETAIL_KEY] = { ...pins[OBJECT_DETAIL_KEY], enabled: false };
+        } else if (opts?.keepObjectDetail === false) {
+            delete userConvars[OBJECT_DETAIL_KEY];
+            // A line the user deleted by hand reads as "on" too, so off clears it.
+            if (presetOverrides[`ConVars/${OBJECT_DETAIL_KEY}`]?.omit) {
+                presetOverrides = { ...presetOverrides };
+                delete presetOverrides[`ConVars/${OBJECT_DETAIL_KEY}`];
+                saved[preset.id] = presetOverrides;
+            }
+        } else if (pins[OBJECT_DETAIL_KEY]?.enabled && opts?.pinnedUpdates?.[OBJECT_DETAIL_KEY]) {
+            delete userConvars[OBJECT_DETAIL_KEY];
         }
 
         // What actually gets written: the preset's own deviations, then the
@@ -1461,6 +1486,21 @@ export function setPerformanceConvarOverride(
     });
 }
 
+/** Leave distant object detail to the game under every preset, or give it back
+ *  to the preset. Reapplies the preset, release and opt-ins already in the file. */
+export function setPerformanceKeepObjectDetail(
+    deadlockPath: string | null,
+    keep: boolean
+): PerformanceConfigStatus {
+    const current = getPerformanceConfigStatus(deadlockPath);
+    if (current.state !== 'applied' || !current.appliedPresetId) {
+        return status('error', 'Apply a performance config before changing object detail.');
+    }
+    const base = reapplyOptions(deadlockPath!, current);
+    if (typeof base === 'string') return status('error', base);
+    return applyPerformanceConfig(deadlockPath, { ...base, keepObjectDetail: keep });
+}
+
 /** Switch a global pin on or off without losing its value. Turning it off
  *  brings back the per-preset value, or the preset's own one. */
 export function setPerformanceConvarOverrideEnabled(
@@ -1825,6 +1865,9 @@ export function getPerformanceConfigStatus(deadlockPath: string | null): Perform
                 managedConvarValues: managedConvarValues(content),
                 savedConvarValues,
                 pinnedConvars: sidecar?.pinnedConvars ?? {},
+                ...(known && resolvePreset(appliedId, begin[2]).convars.some(([key]) => key === OBJECT_DETAIL_KEY)
+                    ? { objectDetail: managedConvarValues(content)[OBJECT_DETAIL_KEY] === undefined ? 'kept' as const : 'reduced' as const }
+                    : {}),
                 handEdited,
                 ...(outdated ? { outdated } : {}),
                 overrideCount,

@@ -1214,6 +1214,10 @@ export async function setPerformanceConvarOverrideEnabled(
   return window.electronAPI.setPerformanceConvarOverrideEnabled(key, enabled);
 }
 
+export async function setPerformanceKeepObjectDetail(keep: boolean): Promise<PerformanceConfigStatus> {
+  return window.electronAPI.setPerformanceKeepObjectDetail(keep);
+}
+
 export async function reapplyWipedPerformanceConfig(): Promise<PerformanceConfigStatus> {
   return window.electronAPI.reapplyWipedPerformanceConfig();
 }

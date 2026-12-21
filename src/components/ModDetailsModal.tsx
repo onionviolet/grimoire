@@ -574,7 +574,10 @@ function ModDetailsModal({
     return () => cancelAnimationFrame(frame);
   }, [savedFileId, savedFile?.isArchived, archivedFilesOpen]);
   const totalDownloads = files.reduce((sum, f) => sum + f.downloadCount, 0);
-  const outdated = dateModified ? isModOutdated(dateModified) : false;
+  // The newest upload says how old the content is. The page date also moves when
+  // only the description changes, so it is the fallback while files load.
+  const contentDate = Math.max(0, ...files.map((file) => file.dateAdded ?? 0)) || dateModified || 0;
+  const outdated = contentDate > 0 && isModOutdated(contentDate);
   const submitterProfileUrl = mod.submitter?.profileUrl
     ?? (mod.submitter && mod.submitter.id > 0 ? `https://gamebanana.com/members/${mod.submitter.id}` : undefined);
   const submitterKofiUrl = mod.submitter?.kofiUrl;
@@ -1609,7 +1612,7 @@ function ModDetailsModal({
               {outdated && (
                 <div className="flex items-start gap-2 rounded-lg border border-state-warning/30 bg-state-warning/10 px-3 py-2.5 text-state-warning text-xs">
                   <AlertTriangle className="w-4 h-4 text-state-warning flex-shrink-0 mt-0.5" />
-                  <span>{t('modDetails.outdatedWarning', { date: formatDate(dateModified!) })}</span>
+                  <span>{t('modDetails.outdatedWarning', { date: formatDate(contentDate) })}</span>
                 </div>
               )}
             </div>

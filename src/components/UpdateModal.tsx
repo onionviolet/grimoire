@@ -177,7 +177,7 @@ export default function UpdateModal({ onClose }: Props) {
                             <Package className="w-5 h-5 flex-shrink-0 mt-0.5 text-accent" />
                             <div className="text-sm text-text-secondary space-y-2">
                                 <p className="text-text-primary font-medium">{t('updateModal.manualDownloadRequired')}</p>
-                                <p>{t('updateModal.manualUnsignedExplanation')}</p>
+                                <p>{t(window.electronAPI.platform === 'darwin' ? 'updateModal.manualUnsignedExplanation' : 'updateModal.manualPortableExplanation')}</p>
                                 <a
                                     href={releaseUrl}
                                     target="_blank"

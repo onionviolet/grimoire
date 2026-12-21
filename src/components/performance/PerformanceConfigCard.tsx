@@ -23,6 +23,7 @@ import {
   restorePerformanceConfigBackup,
   setPerformanceConvarOverride,
   setPerformanceConvarOverrideEnabled,
+  setPerformanceKeepObjectDetail,
 } from '../../lib/api';
 import {
   savedOptIns,
@@ -642,6 +643,16 @@ export default function PerformanceConfigCard() {
                   </div>
                 )}
               </div>
+            )}
+
+            {applied && status?.objectDetail && (
+              <Toggle
+                checked={status.objectDetail === 'kept'}
+                onChange={(keep) => void run(() => setPerformanceKeepObjectDetail(keep))}
+                label={t('performance.objectDetail.label')}
+                description={t('performance.objectDetail.description')}
+                disabled={busy}
+              />
             )}
 
             <GameplayOptIns

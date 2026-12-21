@@ -55,6 +55,7 @@ describe('updater install ownership', () => {
     ['linux', {}, '/home/user/grimoire', 'standard', true],
     ['win32', { GRIMOIRE_FORK_BUILD: '1' }, 'C:\\Grimoire\\grimoire.exe', 'fork', true],
     ['win32', {}, 'C:\\Grimoire\\grimoire.exe', 'standard', true],
+    ['win32', { GRIMOIRE_FORK_BUILD: '1', PORTABLE_EXECUTABLE_FILE: 'D:\\Grimoire-Portable.exe' }, 'C:\\Temp\\abc\\Grimoire.exe', 'manual', false],
     ['darwin', { GRIMOIRE_FORK_BUILD: '1' }, '/Applications/Grimoire.app/Contents/MacOS/Grimoire', 'manual', false],
   ] as const)('%s install ownership honors package/platform rules', async (platform, env, executable, source, canInstall) => {
     h.updater.checkForUpdates.mockClear(); h.updater.downloadUpdate.mockClear(); h.updater.quitAndInstall.mockClear();
@@ -70,6 +71,15 @@ describe('updater install ownership', () => {
       await subject.downloadUpdate();
       subject.quitAndInstall();
       expect(h.updater.checkForUpdates).not.toHaveBeenCalled();
+      expect(h.updater.downloadUpdate).not.toHaveBeenCalled();
+      expect(h.updater.quitAndInstall).not.toHaveBeenCalled();
+    }
+    if (source === 'manual') {
+      // It can still report a new version, but never downloads or installs one.
+      await subject.checkForUpdates();
+      await subject.downloadUpdate();
+      subject.quitAndInstall();
+      expect(h.updater.checkForUpdates).toHaveBeenCalledTimes(1);
       expect(h.updater.downloadUpdate).not.toHaveBeenCalled();
       expect(h.updater.quitAndInstall).not.toHaveBeenCalled();
     }

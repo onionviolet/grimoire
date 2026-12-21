@@ -17,6 +17,7 @@ import {
   shuffleExclusionKey,
   readStoredShuffleIncluded,
   readStoredShuffleVariants,
+  rememberShuffledOffFiles,
   type VariantChoice,
 } from './lockerRandomizer';
 
@@ -453,6 +454,35 @@ describe('planRandomization', () => {
     });
     expect(plan.enableIds).toEqual(['a1']);
     expect(plan.disableIds).toEqual(['b']);
+  });
+
+  it('brings back every file a skin had on when the shuffle turned it off', () => {
+    const a1 = mod({ id: 'a1', gameBananaId: 1, gameBananaFileId: 11, enabled: true, priority: 1 });
+    const a2 = mod({ id: 'a2', gameBananaId: 1, gameBananaFileId: 12, enabled: true, priority: 2 });
+    const a3 = mod({ id: 'a3', gameBananaId: 1, gameBananaFileId: 13, priority: 3 });
+    const b = mod({ id: 'b', gameBananaId: 2, gameBananaFileId: 21, priority: 4 });
+    const roll = (mods: Mod[], loadedFiles: ReadonlySet<string>, variants?: Map<string, VariantChoice>) => planRandomization({
+      heroSkins: new Map([[1, mods]]), heroIds: [1],
+      included: new Set(['gamebanana:1', 'gamebanana:2']), loadedFiles, variants, rng: fixedRng(0),
+    });
+    const apply = (mods: Mod[], plan: { enableIds: string[]; disableIds: string[] }) => mods.map((m) => ({
+      ...m, enabled: plan.enableIds.includes(m.id) || (m.enabled && !plan.disableIds.includes(m.id)),
+    }));
+
+    const before = [a1, a2, a3, b];
+    const away = roll(before, new Set());
+    expect(away.enableIds).toEqual(['b']);
+    const loaded = rememberShuffledOffFiles(new Set(), before, away.disableIds);
+
+    const off = apply(before, away);
+    // a3 was never on: it may be an alternative, so it must stay off.
+    expect(roll(off, loaded).enableIds).toEqual(['a1', 'a2']);
+    // An explicit file choice still wins over the remembered set.
+    expect(roll(off, loaded, new Map([['gamebanana:1', { fileId: 13 }]])).enableIds).toEqual(['a3']);
+
+    // Dropping a file by hand replaces the memory the next time around.
+    const trimmed = [{ ...a1 }, { ...a2, enabled: false }, a3, b];
+    expect([...rememberShuffledOffFiles(loaded, trimmed, ['a1'])]).toEqual(['gb:1:11:']);
   });
 
   it('enables the specifically selected variant by GameBanana file id', () => {

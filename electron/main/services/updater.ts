@@ -28,6 +28,10 @@ export function getInstallSource(): InstallSource {
     // separate source from 'managed': we tell the user a version exists and
     // send them to the download page. See docs/macos.md.
     if (process.platform === 'darwin') return 'manual';
+    // The portable .exe unpacks itself to a temp folder and runs from there.
+    // An in-app update would run the setup installer beside it, and the next
+    // start of the portable .exe would still be the old version.
+    if (process.platform === 'win32' && process.env.PORTABLE_EXECUTABLE_FILE) return 'manual';
     if (process.platform === 'linux') {
         if (process.env.APPIMAGE) return 'appimage';
         const exec = process.execPath;

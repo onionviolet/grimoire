@@ -2085,6 +2085,7 @@
       "noReleaseNotes": "No release notes available.",
       "manual": "Updates have to be downloaded manually.",
       "manualUnsignedExplanation": "The macOS build is ad-hoc signed rather than notarized, so macOS will not let Grimoire replace itself in place. Grimoire can still tell you when a new version is out.",
+      "manualPortableExplanation": "You are running the portable version, which cannot replace its own file. Download the new portable .exe and use it instead of this one.",
       "manualDownloadLink": "Download the latest release",
       "autoCheck": "Check for updates automatically",
       "autoCheckDescription": "Asks GitHub for the newest release each time Grimoire starts. Check for Updates still works when this is off."
@@ -3310,6 +3311,9 @@
       "modNotFound": "Mod not found"
     },
     "batchImport": {
+      "replaceExisting": "Replace {{name}}",
+      "replaceExistingHelp": "The new file takes over its place in your load order, its tags and whether it is on. The old file is then deleted.",
+      "replaceKept": "{{name}} was imported, but the old version could not be replaced. Both are installed.",
       "title": "Import Local Mod",
       "separateTitle": "Import Local Mods",
       "importAsVariants": "Import as one mod with variants",
@@ -5374,6 +5378,7 @@
     "deliveredViaGithub": "Updates are delivered automatically through GitHub Releases. Click Check for Updates to look now.",
     "manualDownloadRequired": "Download updates manually on macOS.",
     "manualUnsignedExplanation": "The macOS build is ad-hoc signed rather than notarized, so macOS will not let Grimoire replace itself in place. Checking for updates still works.",
+    "manualPortableExplanation": "You are running the portable version, which cannot replace its own file. Download the new portable .exe and use it instead of this one.",
     "manualDownloadLink": "Open the releases page",
     "githubReleases": "GitHub Releases"
   },
@@ -5687,6 +5692,10 @@
       },
       "recommended": "Recommended",
       "experimental": "Experimental"
+    },
+    "objectDetail": {
+      "label": "Keep distant objects detailed",
+      "description": "This preset swaps distant objects for simpler models, which can make some of them hard to read. Turn this on to use the game's own setting with every preset. It may lower your frame rate."
     },
     "optIn": {
       "title": "Gameplay settings from the author",

@@ -54,6 +54,7 @@ import { ChipText, HeroTagLabel, MOD_TAG_CHIP_CLASS, MOD_TAG_SURFACE_CLASS } fro
 import { formatBytes } from '../lib/formatBytes';
 import { MenuContent, MenuItem, MenuLabel, MenuRoot, MenuTrigger } from './common/menu';
 import { useStableCallback } from '../lib/useStableCallback';
+import { findReplaceableLocalMod } from '../lib/localReplacement';
 
 type RowStatus = 'pending' | 'importing' | 'done' | 'failed';
 
@@ -444,6 +445,12 @@ export default function ImportCustomModsModal({
       : '';
   const variantLabelOf = (row: ImportRow): string =>
     row.labelTouched ? row.variantLabel : defaultVariantLabel(row);
+  const installedMods = useAppStore(state => state.mods);
+  const [replaceModId, setReplaceModId] = useState<string | null>(null);
+  const replaceTarget = !addToGroup && rows.length === 1 && rows[0].preparation?.members.length === 1
+    ? findReplaceableLocalMod(installedMods, sharedName, fileNameOf(rows[0].path)) : null;
+  // Tied to the mod it was ticked for, so renaming the import cannot retarget it.
+  const replacing = !!replaceTarget && replaceTarget.id === replaceModId;
   const nameMissing = usesSharedName ? !sharedName.trim() : rows.some(row => !row.name.trim());
   const canSubmit = rows.length > 0 && !nameMissing && !submitting && pendingImages === 0 && rows.every(row => row.inspection === 'ready');
   const detected = {
@@ -486,6 +493,7 @@ export default function ImportCustomModsModal({
           name: usesSharedName ? sharedName.trim() : row.name.trim(),
           variantLabel: usesSharedName ? variantLabelOf(row).trim() || undefined : undefined,
           preparationId: row.preparation!.id,
+          ...(replacing ? { replaceModId: replaceTarget!.id } : {}),
           ...(!addToGroup && groupAsVariants ? { galleryImages, tagChanges, customTagIds } : {}),
           thumbnailDataUrl: !usesSharedName ? row.thumbnailDataUrl || undefined : undefined,
           nsfw: usesSharedName ? groupNsfw : row.nsfw,
@@ -653,6 +661,15 @@ export default function ImportCustomModsModal({
               </div>
             </div>}
           </div>}
+          {replaceTarget && <button type="button" aria-pressed={replacing} disabled={submitting}
+            onClick={() => setReplaceModId(replacing ? null : replaceTarget.id)}
+            className="flex w-full items-start gap-2.5 rounded-sm border border-border bg-bg-tertiary/40 p-3 text-left focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50">
+            <CheckboxMark checked={replacing} className="mt-0.5" />
+            <span className="min-w-0">
+              <span className="block text-sm font-medium text-text-primary">{t('installed.batchImport.replaceExisting', { name: replaceTarget.name })}</span>
+              <span className="mt-0.5 block text-xs leading-5 text-text-secondary">{t('installed.batchImport.replaceExistingHelp')}</span>
+            </span>
+          </button>}
           <ul className="space-y-1.5">
             {rows.map(row => {
               const heroes = [...new Set(row.preparation?.members.flatMap(member => member.heroes) ?? [])];

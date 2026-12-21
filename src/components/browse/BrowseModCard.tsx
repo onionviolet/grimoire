@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, Eye, ThumbsUp, Volume2, VolumeX, AlertTriangle, Power, Play } from 'lucide-react';
 import type { GameBananaMod } from '../../types/gamebanana';
-import { getModThumbnail, getSoundPreviewUrl, formatDate, isModOutdated } from '../../types/gamebanana';
+import { getModThumbnail, getSoundPreviewUrl, formatDate, isModOutdated, modContentDate } from '../../types/gamebanana';
 import { RemovedTag } from '../installed/RemovedTag';
 import ModThumbnail from '../ModThumbnail';
 import ImageContextMenu from '../ImageContextMenu';
@@ -361,7 +361,7 @@ function ModCard({ mod, installed, installedDisabled, downloading, queuePosition
     );
   }
 
-  const isOutdated = mod.dateModified > 0 && isModOutdated(mod.dateModified);
+  const isOutdated = modContentDate(mod) > 0 && isModOutdated(modContentDate(mod));
   // Classic cards already show the content warning in their state-tag stack.
   const categoryChips = taxonomy.chips.filter(chip => chip.label !== '18+');
   return (
@@ -498,7 +498,7 @@ function ModCard({ mod, installed, installedDisabled, downloading, queuePosition
                   tone="warning"
                   variant="overlay"
                   icon={AlertTriangle}
-                  title={t('browse.card.lastUpdated', { date: formatDate(mod.dateModified) })}
+                  title={t('browse.card.lastUpdated', { date: formatDate(modContentDate(mod)) })}
                 >
                   {t('browse.card.outdated')}
                 </Tag>
@@ -536,13 +536,13 @@ function ModCard({ mod, installed, installedDisabled, downloading, queuePosition
               <BrowseStatItem type="views" icon={Eye} value={formatCount(mod.viewCount)} title={t('browse.card.views', { count: mod.viewCount ?? 0 })} />
               {mod.submitter && <span className="truncate">{t('browse.card.byAuthor', { name: mod.submitter.name })}</span>}
             </div>
-            {mod.dateModified > 0 && isModOutdated(mod.dateModified) && (
+            {modContentDate(mod) > 0 && isModOutdated(modContentDate(mod)) && (
               <IconText
                 icon={AlertTriangle}
                 className="mt-1 max-w-full text-state-warning text-sm"
                 iconClassName="browse-meta-icon"
               >
-                <span className="truncate">{t('browse.card.outdatedPrefix')}{formatDate(mod.dateModified)}</span>
+                <span className="truncate">{t('browse.card.outdatedPrefix')}{formatDate(modContentDate(mod))}</span>
               </IconText>
             )}
           </div>

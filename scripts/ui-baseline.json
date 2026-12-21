@@ -2,15 +2,9 @@
   "src/components/AudioPreviewPlayer.tsx": {
     "em-dash": 2
   },
-  "src/components/DownloadQueueIndicator.tsx": {
-    "raw-palette": 2
-  },
   "src/components/ImportCollectionModal.tsx": {
     "raw-palette": 2,
     "em-dash": 4
-  },
-  "src/components/ImportCustomModsModal.tsx": {
-    "raw-palette": 3
   },
   "src/components/Layout.tsx": {
     "raw-palette": 1,
@@ -26,7 +20,7 @@
     "raw-palette": 5
   },
   "src/components/ModDetailsModal.tsx": {
-    "raw-palette": 39
+    "raw-palette": 4
   },
   "src/components/ModThumbnail.tsx": {
     "em-dash": 1
@@ -37,9 +31,6 @@
   "src/components/Sidebar.tsx": {
     "raw-palette": 31
   },
-  "src/components/UpdateModal.tsx": {
-    "raw-palette": 3
-  },
   "src/components/VariantPickerModal.tsx": {
     "raw-palette": 1
   },
@@ -47,7 +38,7 @@
     "raw-palette": 4
   },
   "src/components/browse/BrowseModCard.tsx": {
-    "em-dash": 3
+    "em-dash": 2
   },
   "src/components/browse/cardUtils.ts": {
     "em-dash": 1
@@ -57,9 +48,6 @@
   },
   "src/components/common/ErrorBoundary.tsx": {
     "raw-palette": 3
-  },
-  "src/components/common/HeroSelect.tsx": {
-    "focus-ring": 2
   },
   "src/components/common/ToastStack.tsx": {
     "raw-palette": 6
@@ -78,8 +66,7 @@
     "raw-palette": 2
   },
   "src/components/installed/ModCard.tsx": {
-    "raw-palette": 5,
-    "em-dash": 1
+    "raw-palette": 2
   },
   "src/components/installed/unknown/UnknownFileList.tsx": {
     "raw-palette": 2
@@ -89,21 +76,6 @@
   },
   "src/components/installed/unknown/UnknownMatchPanel.tsx": {
     "raw-palette": 14
-  },
-  "src/components/locker/CardCropper.tsx": {
-    "raw-palette": 3
-  },
-  "src/components/locker/HeroColorPicker.tsx": {
-    "raw-palette": 3
-  },
-  "src/components/locker/HeroPoseViewer.tsx": {
-    "raw-palette": 3
-  },
-  "src/components/locker/HeroSkinsPanel.tsx": {
-    "em-dash": 3
-  },
-  "src/components/locker/HeroSoundPicker.tsx": {
-    "raw-palette": 3
   },
   "src/components/locker/LockerImageCropper.tsx": {
     "raw-palette": 2
@@ -124,20 +96,8 @@
   "src/components/servers/ConnectServerDialog.tsx": {
     "raw-palette": 2
   },
-  "src/components/settings/sections/GameSection.tsx": {
-    "raw-palette": 2
-  },
-  "src/components/settings/sections/SupportSection.tsx": {
-    "focus-ring": 6
-  },
-  "src/components/settings/sections/UpdatesSection.tsx": {
-    "raw-palette": 2
-  },
   "src/components/sidebar/surfaceArt.tsx": {
     "raw-palette": 2
-  },
-  "src/components/social/EditProfileDialog.tsx": {
-    "raw-palette": 5
   },
   "src/components/social/MyPublishedSection.tsx": {
     "raw-palette": 4
@@ -181,30 +141,20 @@
     "em-dash": 1
   },
   "src/lib/lockerUtils.ts": {
-    "em-dash": 4
+    "em-dash": 2
   },
   "src/lib/modEntries.ts": {
     "em-dash": 1
   },
   "src/pages/Browse.tsx": {
-    "raw-palette": 1,
     "focus-ring": 2,
     "em-dash": 9
   },
   "src/pages/Installed.tsx": {
-    "em-dash": 6
+    "em-dash": 5
   },
   "src/pages/Locker.tsx": {
-    "raw-hex": 1,
-    "raw-palette": 4,
-    "em-dash": 2
-  },
-  "src/pages/LockerHero.tsx": {
-    "em-dash": 2
-  },
-  "src/pages/Profiles.tsx": {
-    "raw-palette": 3,
-    "focus-ring": 2
+    "raw-hex": 1
   },
   "src/pages/Servers.tsx": {
     "raw-palette": 7

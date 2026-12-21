@@ -475,6 +475,8 @@ function mapMod(raw: ModRaw): GameBananaMod {
         profileUrl: raw._sProfileUrl,
         dateAdded: raw._tsDateAdded,
         dateModified: raw._tsDateModified ?? raw._tsDateUpdated ?? 0,
+        // GameBanana omits this until the first posted update, so the upload date stands in.
+        dateUpdated: raw._tsDateUpdated ?? raw._tsDateAdded,
         likeCount: raw._nLikeCount,
         viewCount: raw._nViewCount,
         downloadCount: raw._nDownloadCount,
@@ -735,7 +737,7 @@ export async function fetchSubmissions(
     }
 
     // Fields to request from GameBanana API (including NSFW flag)
-    const fields = '_idRow,_sName,_sProfileUrl,_tsDateAdded,_tsDateModified,_nLikeCount,_nViewCount,_nDownloadCount,_bHasFiles,_bIsNsfw,_aSubmitter,_aPreviewMedia,_aRootCategory,_aSubCategory';
+    const fields = '_idRow,_sName,_sProfileUrl,_tsDateAdded,_tsDateModified,_tsDateUpdated,_nLikeCount,_nViewCount,_nDownloadCount,_bHasFiles,_bIsNsfw,_aSubmitter,_aPreviewMedia,_aRootCategory,_aSubCategory';
 
     // Use search endpoint when search query is provided
     if (search && search.trim()) {

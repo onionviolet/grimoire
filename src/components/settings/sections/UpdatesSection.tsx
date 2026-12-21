@@ -238,10 +238,17 @@ export default function UpdatesSection() {
                 <Tx k="settings.updates.manual" fallback="Updates have to be downloaded manually." />
               </p>
               <p>
-                <Tx
-                  k="settings.updates.manualUnsignedExplanation"
-                  fallback="The macOS build is ad-hoc signed rather than notarized, so macOS will not let Grimoire replace itself in place. Grimoire can still tell you when a new version is out."
-                />
+                {window.electronAPI.platform === 'darwin' ? (
+                  <Tx
+                    k="settings.updates.manualUnsignedExplanation"
+                    fallback="The macOS build is ad-hoc signed rather than notarized, so macOS will not let Grimoire replace itself in place. Grimoire can still tell you when a new version is out."
+                  />
+                ) : (
+                  <Tx
+                    k="settings.updates.manualPortableExplanation"
+                    fallback="You are running the portable version, which cannot replace its own file. Download the new portable .exe and use it instead of this one."
+                  />
+                )}
               </p>
               <a
                 href={updateStatus?.available ? releaseTagUrl(updateStatus.updateInfo?.version) : `${GITHUB_RELEASES_URL}/latest`}

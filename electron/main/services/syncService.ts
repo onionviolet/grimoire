@@ -108,6 +108,7 @@ function mapToCache(mod: GameBananaMod, section: string): CachedMod {
         downloadCount: mod.downloadCount ?? null,
         dateAdded: mod.dateAdded ?? 0,
         dateModified: mod.dateModified ?? 0,
+        dateUpdated: mod.dateUpdated,
         hasFiles: mod.hasFiles ?? true,
         isNsfw: mod.nsfw ?? false,
         thumbnailUrl,

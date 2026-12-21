@@ -35,9 +35,12 @@ import {
   readStoredShuffleIncludeVanilla,
   readStoredSoundShuffleIncluded,
   readStoredCardShuffleIncluded,
+  readStoredShuffleLoadedFiles,
   readStoredShuffleVariants,
+  rememberShuffledOffFiles,
   shufflePoolKey,
   writeStoredShuffleIncluded,
+  writeStoredShuffleLoadedFiles,
   writeStoredShuffleVariants,
   type VariantChoice,
 } from '../lib/lockerRandomizer';
@@ -517,6 +520,9 @@ interface AppState {
   setVariantLabel: (modId: string, label: string) => Promise<void>;
   /** Batch local import. Resolves with one result per source, in request order. */
   importCustomMods: (items: ImportCustomModArgs[]) => Promise<ImportCustomModResult[]>;
+  /** Hand an installed local mod's place to a just-imported one, then delete it.
+   *  False means both are still installed. */
+  replaceLocalMod: (outgoingId: string, incomingId: string) => Promise<boolean>;
 
   // Download counts cache actions
   getDownloadCount: (modId: number) => number | undefined;
@@ -1347,7 +1353,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       const foundry = planFoundryShuffle({ mods, included: foundryIncluded, includeVanilla });
       const foundryOwned = new Set([...foundry.enableIds, ...foundry.disableIds]);
       const lockerMods = foundryOwned.size ? mods.filter((mod) => !foundryOwned.has(mod.id)) : mods;
-      const plan = planLaunchShuffle({ mods: lockerMods, heroList, included, variants, soundIncluded, includeVanilla });
+      const loadedFiles = readStoredShuffleLoadedFiles();
+      const plan = planLaunchShuffle({ mods: lockerMods, heroList, included, variants, loadedFiles, soundIncluded, includeVanilla });
       const cardChoices = planCardShuffle(cardShuffleIncluded);
       const enableIds = [...plan.enableIds, ...foundry.enableIds];
       const disableIds = [...plan.disableIds, ...foundry.disableIds];
@@ -1356,6 +1363,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       try {
         if (enableIds.length || disableIds.length) {
           const applied = await api.applyModToggleBatch(enableIds, disableIds);
+          writeStoredShuffleLoadedFiles(rememberShuffledOffFiles(loadedFiles, lockerMods, plan.disableIds));
           invalidateModsReads();
           set((state) => {
             const mods = reconcileMods(state.mods, applied.mods);
@@ -1645,10 +1653,31 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
+  replaceLocalMod: async (outgoingId, incomingId) => {
+    const outgoing = get().mods.find((mod) => mod.id === outgoingId);
+    const incoming = get().mods.find((mod) => mod.id === incomingId);
+    if (!outgoing || !incoming) return false;
+    try {
+      if (outgoing.tagOverrides && !incoming.tagOverrides) await get().setModTags(incomingId, outgoing.tagOverrides);
+      if (outgoing.lockerHeroSource === 'manual' && outgoing.lockerHero) await get().setModLockerHero(incomingId, outgoing.lockerHero);
+      if (outgoing.globalTypeSource === 'manual' && outgoing.globalType) await get().setModGlobalType(incomingId, outgoing.globalType);
+      // The swap keeps the load-order slot and runs the usual safety checks. The
+      // old file is deleted only after the new one is in its place.
+      if (outgoing.enabled && await get().swapMods(modRestoreKey(incoming), [modRestoreKey(outgoing)]) !== 'swapped') return false;
+    } catch (err) {
+      console.warn('[mods] could not hand over to the imported file:', err);
+      return false;
+    }
+    await get().deleteMods([{ id: outgoing.id, size: outgoing.size, installedAt: outgoing.installedAt }]);
+    return !get().mods.some((mod) => mod.id === outgoingId);
+  },
+
   importCustomMods: async (items) => {
     const tagScope = getInstallationScope(get().settings);
     try {
-      const { mods, results } = await api.importCustomMods(items.map(({ customTagIds: _tags, ...item }) => item));
+      const { mods, results } = await api.importCustomMods(items.map(({ customTagIds: _tags, replaceModId, ...item }) =>
+        // The old file's own on/off state decides, so the new one waits for the swap.
+        replaceModId ? { ...item, keepDisabled: true } : item));
       // Same generation bump as the single import: whatever landed must not be
       // overwritten by a scan taken before the copies finished.
       const sameInstallation = tagScope === getInstallationScope(get().settings);
@@ -1663,6 +1692,13 @@ export const useAppStore = create<AppState>((set, get) => ({
             useInstalledTagsStore.getState().setForMods(tagScope, tagId, imported, true);
           }
         });
+      }
+      for (const [index, result] of results.entries()) {
+        const outgoingId = items[index]?.replaceModId;
+        if (!outgoingId || !result.ok) continue;
+        const [incomingId, ...rest] = result.importedModIds ?? [];
+        if (incomingId && rest.length === 0 && await get().replaceLocalMod(outgoingId, incomingId)) continue;
+        showToast(i18n.t('installed.batchImport.replaceKept', { name: items[index].name }), { tone: 'warning', duration: 9000 });
       }
       // Per-source failures come back in `results`, not as a throw, so the cap
       // check runs over them. The dialog shows each failed row inline; the

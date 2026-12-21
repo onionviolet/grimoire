@@ -16,6 +16,7 @@ import {
     clearPerformanceConvars,
     setPerformanceConvarOverride,
     setPerformanceConvarOverrideEnabled,
+    setPerformanceKeepObjectDetail,
 } from '../services/performanceConfig';
 import { CONFIG_KEY_INDEX } from '../services/configKeyIndex';
 import { getGameConvarAvailability } from '../services/gameConvarAvailability';
@@ -147,6 +148,11 @@ ipcMain.handle(
     (_event, key: string, enabled: boolean): PerformanceConfigStatus => {
         return setPerformanceConvarOverrideEnabled(getActiveDeadlockPath(), String(key), enabled === true);
     }
+);
+
+// set-performance-keep-object-detail (leave distant object detail to the game)
+ipcMain.handle('set-performance-keep-object-detail', (_event, keep: boolean): PerformanceConfigStatus =>
+    setPerformanceKeepObjectDetail(getActiveDeadlockPath(), keep === true)
 );
 
 // get-performance-latest-info (what the track-latest cache already knows; no

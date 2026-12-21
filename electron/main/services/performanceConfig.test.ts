@@ -29,6 +29,7 @@ import {
     setExtraPresetResolver,
     setPerformanceConvarOverride,
     setPerformanceConvarOverrideEnabled,
+    setPerformanceKeepObjectDetail,
 } from './performanceConfig';
 import { CLASSIFICATION, getFamily, getPreset } from './performanceConfigData';
 import { pathExcluded } from './performancePresetGen';
@@ -1806,5 +1807,55 @@ describe('global convar pins', () => {
         } finally {
             setExtraPresetResolver(null);
         }
+    });
+});
+
+describe('object detail switch', () => {
+    const KEY = 'sc_screen_size_lod_scale_override';
+    const status = () => getPerformanceConfigStatus(gameRoot);
+    const keep = (on: boolean) => {
+        expect(setPerformanceKeepObjectDetail(gameRoot, on).state).toBe('applied');
+        return status();
+    };
+    const line = () => read().split('\n').find((l) => l.trim().startsWith(KEY));
+
+    it('leaves the line out across reapplies and preset switches, then gives it back', () => {
+        applyPerformanceConfig(gameRoot, { presetId: 'sqooky-default' });
+        expect(status().objectDetail).toBe('reduced');
+        expect(line()).toBeTruthy();
+
+        expect(keep(true).objectDetail).toBe('kept');
+        expect(line()).toBeUndefined();
+        applyPerformanceConfig(gameRoot, { presetId: 'sqooky-default' });
+        expect(line()).toBeUndefined();
+        applyPerformanceConfig(gameRoot, { presetId: 'eskay' });
+        expect(line()).toBeUndefined();
+
+        // The reapply above must not have recorded the missing line as a hand edit.
+        expect(keep(false).objectDetail).toBe('reduced');
+        expect(line()).toBeTruthy();
+        applyPerformanceConfig(gameRoot, { presetId: 'sqooky-default' });
+        expect(line()).toBeTruthy();
+        expect(status().overrideCount).toBe(0);
+    });
+
+    it('adopts a line the user already deleted by hand, and can restore it', () => {
+        applyPerformanceConfig(gameRoot, { presetId: 'sqooky-default' });
+        write(read().split('\n').filter((l) => !l.trim().startsWith(KEY)).join('\n'));
+        expect(status().objectDetail).toBe('kept');
+        expect(keep(false).objectDetail).toBe('reduced');
+    });
+
+    it('lets the latest of the switch and a pin win', () => {
+        applyPerformanceConfig(gameRoot, { presetId: 'sqooky-default' });
+        setPerformanceConvarOverride(gameRoot, KEY, '0.9');
+        expect(keep(true).pinnedConvars?.[KEY]).toEqual({ value: '0.9', enabled: false });
+        expect(line()).toBeUndefined();
+        setPerformanceConvarOverrideEnabled(gameRoot, KEY, true);
+        expect(line()).toContain('0.9');
+    });
+
+    it('needs an applied preset', () => {
+        expect(setPerformanceKeepObjectDetail(gameRoot, true).state).toBe('error');
     });
 });

@@ -644,6 +644,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
         ipcRenderer.invoke('set-performance-convar-override', key, value),
     setPerformanceConvarOverrideEnabled: (key: string, enabled: boolean) =>
         ipcRenderer.invoke('set-performance-convar-override-enabled', key, enabled),
+    setPerformanceKeepObjectDetail: (keep: boolean) => ipcRenderer.invoke('set-performance-keep-object-detail', keep),
     reapplyWipedPerformanceConfig: () => ipcRenderer.invoke('reapply-wiped-performance-config'),
     restorePerformanceConfigBackup: () => ipcRenderer.invoke('restore-performance-config-backup'),
     getPerformanceLatestInfo: (presetId: string) =>

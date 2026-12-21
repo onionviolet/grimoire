@@ -55,6 +55,7 @@ const MOD_COLUMNS_SQL = `
     download_count INTEGER,
     date_added INTEGER,
     date_modified INTEGER,
+    date_updated INTEGER,
     has_files INTEGER DEFAULT 1,
     is_nsfw INTEGER DEFAULT 0,
     thumbnail_url TEXT,
@@ -335,12 +336,12 @@ export function upsertMod(mod: CachedMod): void {
         INSERT INTO mods (
             id, name, section, category_id, category_name, sub_category_id,
             submitter_name, submitter_id, like_count, view_count,
-            date_added, date_modified, has_files, is_nsfw,
+            date_added, date_modified, date_updated, has_files, is_nsfw,
             thumbnail_url, audio_url, profile_url, cached_at
         ) VALUES (
             @id, @name, @section, @categoryId, @categoryName, @subCategoryId,
             @submitterName, @submitterId, @likeCount, @viewCount,
-            @dateAdded, @dateModified, @hasFiles, @isNsfw,
+            @dateAdded, @dateModified, @dateUpdated, @hasFiles, @isNsfw,
             @thumbnailUrl, @audioUrl, @profileUrl, @cachedAt
         )
         ON CONFLICT(section, id) DO UPDATE SET
@@ -355,6 +356,7 @@ export function upsertMod(mod: CachedMod): void {
             view_count = excluded.view_count,
             date_added = excluded.date_added,
             date_modified = excluded.date_modified,
+            date_updated = excluded.date_updated,
             has_files = excluded.has_files,
             is_nsfw = excluded.is_nsfw,
             thumbnail_url = excluded.thumbnail_url,
@@ -364,6 +366,7 @@ export function upsertMod(mod: CachedMod): void {
     `);
     stmt.run({
         ...mod,
+        dateUpdated: mod.dateUpdated ?? null,
         hasFiles: mod.hasFiles ? 1 : 0,
         isNsfw: mod.isNsfw ? 1 : 0,
     });
@@ -378,12 +381,12 @@ export function upsertMods(mods: CachedMod[]): void {
         INSERT INTO mods (
             id, name, section, category_id, category_name, sub_category_id,
             submitter_name, submitter_id, like_count, view_count,
-            date_added, date_modified, has_files, is_nsfw,
+            date_added, date_modified, date_updated, has_files, is_nsfw,
             thumbnail_url, audio_url, profile_url, cached_at
         ) VALUES (
             @id, @name, @section, @categoryId, @categoryName, @subCategoryId,
             @submitterName, @submitterId, @likeCount, @viewCount,
-            @dateAdded, @dateModified, @hasFiles, @isNsfw,
+            @dateAdded, @dateModified, @dateUpdated, @hasFiles, @isNsfw,
             @thumbnailUrl, @audioUrl, @profileUrl, @cachedAt
         )
         ON CONFLICT(section, id) DO UPDATE SET
@@ -398,6 +401,7 @@ export function upsertMods(mods: CachedMod[]): void {
             view_count = excluded.view_count,
             date_added = excluded.date_added,
             date_modified = excluded.date_modified,
+            date_updated = excluded.date_updated,
             has_files = excluded.has_files,
             is_nsfw = excluded.is_nsfw,
             thumbnail_url = excluded.thumbnail_url,
@@ -410,6 +414,7 @@ export function upsertMods(mods: CachedMod[]): void {
         for (const mod of items) {
             upsertStmt.run({
                 ...mod,
+                dateUpdated: mod.dateUpdated ?? null,
                 hasFiles: mod.hasFiles ? 1 : 0,
                 isNsfw: mod.isNsfw ? 1 : 0,
             });
@@ -759,6 +764,7 @@ export function mapRowToMod(row: Record<string, unknown>): CachedMod {
         downloadCount: row.download_count as number | null,
         dateAdded: (row.date_added as number) ?? 0,
         dateModified: (row.date_modified as number) ?? 0,
+        ...(row.date_updated ? { dateUpdated: row.date_updated as number } : {}),
         hasFiles: row.has_files != null ? (row.has_files as number) === 1 : true,
         isNsfw: row.is_nsfw != null ? (row.is_nsfw as number) === 1 : false,
         thumbnailUrl: row.thumbnail_url as string | null,
@@ -865,6 +871,12 @@ function runMigrations(database: Database.Database): void {
         database.exec('ALTER TABLE mods ADD COLUMN sub_category_id INTEGER');
         // Only a re-sync can fill it. Zeroing last_sync makes needsSync() true,
         // so the next launch refills it without a manual cache wipe.
+        database.exec('UPDATE sync_state SET last_sync = 0');
+    }
+
+    if (!tableInfo.includes('date_updated')) {
+        console.log('[ModDatabase] Running migration: adding date_updated column');
+        database.exec('ALTER TABLE mods ADD COLUMN date_updated INTEGER');
         database.exec('UPDATE sync_state SET last_sync = 0');
     }
 

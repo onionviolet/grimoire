@@ -33,18 +33,31 @@ switch ...") pins all three on a disposable game with a fake launcher. Negative
 controls: a no-op `reorderPriorityMods` fails the reorder case, and mounting the
 priority folder last fails the masking and profile cases.
 
-## Later slices (not taken)
+## Slice 2, taken 2026-12-21
+
+Source intake checked against upstream `e3d60e9a`.
+
+| Upstream | Decision | Note |
+|---|---|---|
+| `79cfbd8e` | Merge | Performance half only. The fork already ensures the priority mount. The fork's standing control choices also count when deciding whether the saved settings are still live. |
+| `53b20b48` | Take upstream | Fork card layout and busy hints kept. |
+| `d9348189`, `9ffe222b` | Merge | Fork availability badge and offline/busy notices re-added to the new page. |
+| `2d822a59` | Adapt | Recorded as fork ADR-020. |
+| Open PR 631, head as of 2026-12-21 | Adapt | Throttle reconnect ported onto the fork's durable checkpoint transfer. It never reconnects once the whole body has arrived. |
+
+Already present: `3e4a9499`, `5f445e7d`, `f80c1ef8`, `9e27b819`, `9a32947c` and
+the dependency versions from `8750591b`.
+
+## Not taken
 
 | Upstream | Area | Note |
 |---|---|---|
-| `79cfbd8e` | False gameinfo warnings | Touches `mods.ts`, `system.ts`, `performanceConfig.ts`; check against the fork preflight. |
-| `53b20b48` | Profile reorder by drag | |
 | `3649b863` | Performance preset comments and order | Fork has `userConvars` plus `pinnedConvars`. |
-| `d9348189`, `9ffe222b`, `2d822a59` | Discover | |
 | `2e833115` | Spanish translations | |
-| `d1ca843c`, `3e4a9499`, `f80c1ef8`, `5f445e7d` | Installed UI | `5f445e7d` mod-safety selector may interact with the fork double-load check. |
-| `8750591b`, `9a32947c`, `f83e9d03`, `78e0c4f0`, `316703b4` | Dependencies and packaging | Engine pin and fork workflows stay. |
-| `13194dbd`, `a6bec1ae`, `a31896fb` | Release | Likely skip. |
+| `d1ca843c` | Locker hero layout | Fork Locker differs. Not compared in detail. |
+| `e3d60e9a`, `f83e9d03`, `78e0c4f0`, `316703b4` | Nightly channel, packaging | Fork has no nightly workflow. |
+| `13194dbd`, `a6bec1ae`, `a31896fb` | Release | Skip. |
+| Open PRs 630 and 632 | Download server choice, large-library speed | Wait for upstream to merge. |
 
 ## Open gates
 
