@@ -17,7 +17,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Choose the ad/tracker list revision once. Every platform then ships the same
+  # lists, and rerunning a failed build keeps the revision already chosen.
+  filter-revision:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      revision: ${{ steps.resolve.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: resolve
+        shell: bash
+        run: |
+          set -euo pipefail
+          REVISION="$(node scripts/fetch-filter-lists.mjs --print-revision)"
+          echo "Filter lists: ghostery/adblocker $REVISION"
+          echo "revision=$REVISION" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: filter-revision
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -130,6 +150,8 @@ jobs:
       # stale or truncated lists.
       - name: Fetch bundled filter lists
         working-directory: grimoire
+        env:
+          GRIMOIRE_FILTER_REVISION: ${{ needs.filter-revision.outputs.revision }}
         run: node scripts/fetch-filter-lists.mjs --refresh
 
       - name: Clean previous builds

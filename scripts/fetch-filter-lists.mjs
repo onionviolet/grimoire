@@ -9,6 +9,10 @@
 //
 // Runs on postinstall when the files are missing and with `--refresh` as part
 // of packaging: resolve the current asset commit once, then fetch immutable URLs.
+// The commit is looked up over git, not api.github.com: anonymous API calls share
+// a small hourly limit per address, which hosted build machines often exhaust.
+// `--print-revision` prints that commit, and GRIMOIRE_FILTER_REVISION supplies it,
+// so every platform in one release ships the same lists.
 //
 // Deliberately dependency-free: it runs from postinstall, before/without a
 // guaranteed resolution of transitive packages in every pnpm layout, so rule
@@ -24,6 +28,8 @@ import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { get as httpsGet } from 'node:https';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 
 // Keep in sync with the installed @ghostery/adblocker version: bump both
 // together so the runtime engine and the bundled lists come from the same
@@ -62,11 +68,41 @@ const refresh = process.argv.includes('--refresh');
 const LIST_MIN_BYTES = 2_000;
 const MIN_TOTAL_BYTES = 1_500_000;
 
-function download(url) {
+const SOURCE_REPO = 'https://github.com/ghostery/adblocker.git';
+const REQUEST_TIMEOUT_MS = 30_000;
+const RETRY_DELAYS_MS = [2_000, 8_000, 20_000];
+const MAX_RETRY_AFTER_MS = 60_000;
+const RETRYABLE_STATUS = new Set([403, 408, 429, 500, 502, 503, 504]);
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/** Runs `task` again after temporary failures. Errors marked `permanent` stop at once. */
+export async function withRetries(label, task, { delays = RETRY_DELAYS_MS, wait = sleep } = {}) {
+    for (let attempt = 0; ; attempt += 1) {
+        try {
+            return await task();
+        } catch (error) {
+            if (error.permanent || attempt >= delays.length) throw error;
+            const delay = Math.min(Math.max(delays[attempt], error.retryAfterMs ?? 0), MAX_RETRY_AFTER_MS);
+            console.warn(`[filter-lists] ${label}: ${error.message} Retrying in ${delay / 1000}s.`);
+            await wait(delay);
+        }
+    }
+}
+
+export function httpError(url, status, retryAfter) {
+    const error = new Error(`GET ${url} failed: HTTP ${status}.`);
+    error.permanent = !RETRYABLE_STATUS.has(status);
+    const seconds = Number(retryAfter);
+    if (retryAfter && Number.isFinite(seconds)) error.retryAfterMs = seconds * 1000;
+    return error;
+}
+
+function downloadOnce(url) {
     return new Promise((resolvePromise, reject) => {
         const req = httpsGet(
             url,
-            { headers: { 'User-Agent': 'grimoire-fetch-filter-lists' } },
+            { headers: { 'User-Agent': 'grimoire-fetch-filter-lists' }, timeout: REQUEST_TIMEOUT_MS },
             (res) => {
                 if (res.statusCode && [301, 302, 303, 307, 308].includes(res.statusCode)) {
                     const next = res.headers.location;
@@ -75,12 +111,12 @@ function download(url) {
                         reject(new Error(`Redirect without Location from ${url}`));
                         return;
                     }
-                    resolvePromise(download(new URL(next, url).href));
+                    resolvePromise(downloadOnce(new URL(next, url).href));
                     return;
                 }
                 if (res.statusCode !== 200) {
                     res.resume();
-                    reject(new Error(`GET ${url} failed: HTTP ${res.statusCode}`));
+                    reject(httpError(url, res.statusCode, res.headers['retry-after']));
                     return;
                 }
                 const chunks = [];
@@ -89,8 +125,32 @@ function download(url) {
                 res.on('error', reject);
             }
         );
+        req.on('timeout', () => req.destroy(new Error(`GET ${url} timed out.`)));
         req.on('error', reject);
     });
+}
+
+const download = (url) => withRetries('download', () => downloadOnce(url));
+
+const gitLsRemote = async () =>
+    (await promisify(execFile)('git', ['ls-remote', SOURCE_REPO, 'refs/heads/master'], {
+        timeout: REQUEST_TIMEOUT_MS,
+        env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    })).stdout;
+
+/** The commit to bundle: the one the release already chose, else the newest. */
+export async function resolveRevision({ pinned = process.env.GRIMOIRE_FILTER_REVISION, lsRemote = gitLsRemote, retry } = {}) {
+    if (pinned) {
+        if (!/^[a-f0-9]{40}$/.test(pinned)) throw new Error('GRIMOIRE_FILTER_REVISION is not a full commit hash.');
+        return pinned;
+    }
+    return withRetries('revision lookup', async () => {
+        const [sha, ref] = (await lsRemote()).trim().split(/\s+/);
+        if (ref !== 'refs/heads/master' || !/^[a-f0-9]{40}$/.test(sha)) {
+            throw new Error('Filter source returned no immutable revision.');
+        }
+        return sha;
+    }, retry);
 }
 
 async function exists(path) {
@@ -139,6 +199,10 @@ function countFilterRules(filtersText) {
 }
 
 async function main() {
+    if (process.argv.includes('--print-revision')) {
+        console.log(await resolveRevision());
+        return;
+    }
     const filtersPath = join(OUT_DIR, 'filters.txt');
     const resourcesPath = join(OUT_DIR, 'resources.json');
     const metaPath = join(OUT_DIR, 'meta.json');
@@ -150,9 +214,7 @@ async function main() {
 
     let revision = GHOSTERY_TAG;
     if (refresh) {
-        const commit = JSON.parse(await download('https://api.github.com/repos/ghostery/adblocker/commits/master'));
-        if (!/^[a-f0-9]{40}$/.test(commit.sha)) throw new Error('Filter source returned no immutable revision.');
-        revision = commit.sha;
+        revision = await resolveRevision();
         PREFIX = `https://raw.githubusercontent.com/ghostery/adblocker/${revision}/packages/adblocker/assets`;
     }
     await mkdir(OUT_DIR, { recursive: true });
@@ -214,7 +276,9 @@ async function main() {
     );
 }
 
-main().catch((err) => {
-    console.error('[filter-lists] Failed to fetch bundled filter lists:', err);
-    process.exit(1);
-});
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+    main().catch((err) => {
+        console.error('[filter-lists] Failed to fetch bundled filter lists:', err);
+        process.exit(1);
+    });
+}
