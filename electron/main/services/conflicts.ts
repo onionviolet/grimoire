@@ -2,7 +2,7 @@ import { scanMods, scanModsReadOnly, type Mod } from './mods';
 import { isReservedPriorityVpkPath } from './deadlock';
 import { parseVpkDirectoriesAsync, type VpkParseStats } from './vpk';
 import { loadSettings } from './settings';
-import { getModMetadata } from './metadata';
+import { getModMetadata, withMetadataSnapshot } from './metadata';
 
 /**
  * Build a stable order-independent key for a pair of mod ids or identities.
@@ -180,10 +180,7 @@ export function modConflictIdentity(mod: Mod): string {
 }
 
 export function migrateIgnoredConflictKeysForMods(keys: string[], mods: Mod[]): string[] {
-    const idToIdentity = new Map<string, string>();
-    for (const mod of mods) {
-        idToIdentity.set(mod.id, modConflictIdentity(mod));
-    }
+    const idToIdentity = withMetadataSnapshot(() => new Map(mods.map((mod) => [mod.id, modConflictIdentity(mod)])));
 
     const migrated = keys.map((key) => {
         const parts = key.split('::');
@@ -204,10 +201,11 @@ function createConflict(
     modB: Mod,
     conflictType: ModConflict['conflictType'],
     details: string,
+    identityById: ReadonlyMap<string, string>,
     files?: string[]
 ): ModConflict {
-    const modAIdentity = modConflictIdentity(modA);
-    const modBIdentity = modConflictIdentity(modB);
+    const modAIdentity = identityById.get(modA.id)!;
+    const modBIdentity = identityById.get(modB.id)!;
     return {
         modA: modA.id,
         modAName: modA.name,
@@ -245,10 +243,14 @@ export async function detectConflicts(
     // the paths of the mods they pulled from (that's how a chosen card / sound
     // wins), so they would otherwise report a file conflict against every
     // source. Exclude them.
-    const enabledMods = mods.filter(m => {
+    const enabledMods = withMetadataSnapshot(() => mods.filter(m => {
+        if (!m.enabled || m.mountOrder === -1) return false;
         const meta = getModMetadata(m.metaKey);
-        return m.enabled && m.mountOrder !== -1 && !meta?.lockerCosmetics && !meta?.lockerSounds;
-    });
+        return !meta?.lockerCosmetics && !meta?.lockerSounds;
+    }));
+    // Each mod's identity is needed once per pair it is in, so resolve it once.
+    const identityById = withMetadataSnapshot(() =>
+        new Map(enabledMods.map((mod) => [mod.id, modConflictIdentity(mod)])));
     const conflicts: ModConflict[] = [];
 
     if (enabledMods.length < 2) {
@@ -283,7 +285,7 @@ export async function detectConflicts(
                 for (let j = i + 1; j < modsWithPriority.length; j++) {
                     const a = modsWithPriority[i];
                     const b = modsWithPriority[j];
-                    conflicts.push(createConflict(a, b, 'priority', priorityConflictDetail(a)));
+                    conflicts.push(createConflict(a, b, 'priority', priorityConflictDetail(a), identityById));
                     markReported(a, b);
                 }
             }
@@ -319,10 +321,6 @@ export async function detectConflicts(
     // Globally ignored paths: never count as a conflict for any pair (the
     // user-curated companion to the built-in IGNORED_CONFLICT_PATHS filter).
     const globalIgnored = new Set(settings.ignoredConflictFilesGlobal ?? []);
-    const identityById = new Map<string, string>();
-    for (const mod of enabledMods) {
-        identityById.set(mod.id, modConflictIdentity(mod));
-    }
 
     // Index file owners instead of walking every file for every possible pair.
     // Emit pairs in the original mod order, and paths in mod A's directory
@@ -367,6 +365,7 @@ export async function detectConflicts(
                         modB,
                         'file',
                         fileConflictDetail(remaining),
+                        identityById,
                         remaining
                     ));
                     markReported(modA, modB);

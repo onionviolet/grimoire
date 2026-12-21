@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'crypto';
 import { createReadStream, readFileSync, writeFileSync, existsSync, renameSync, unlinkSync, statSync, mkdirSync, copyFileSync, readdirSync } from 'fs';
+import type { Stats } from 'fs';
 import { join, dirname, basename } from 'path';
 import { metaKeyFor } from './deadlock';
 import { listInstalledUserVpks } from './modLibrary';
@@ -252,7 +253,32 @@ interface MetadataCacheEntry {
 }
 let metadataCache: MetadataCacheEntry | null = null;
 
+/** The pass in progress. `path` and `checked` are filled in by its first lookup. */
+let snapshot: { path?: string; checked: boolean } | null = null;
+
+/**
+ * Run one synchronous pass over many mods against a single metadata check.
+ *
+ * Every lookup outside a pass stats the settings file and the sidecar, so an
+ * edit made by another program is seen at once. Repeating that per mod made a
+ * large library spend nearly all of its load time on those two stats. Nothing
+ * else in this process can run during a synchronous pass, so the first check
+ * covers the rest, and writes made inside it still update the cache.
+ *
+ * Synchronous only: an await would let other work change the files.
+ */
+export function withMetadataSnapshot<T>(pass: () => T extends PromiseLike<unknown> ? never : T): T {
+    if (snapshot) return pass();
+    snapshot = { checked: false };
+    try {
+        return pass();
+    } finally {
+        snapshot = null;
+    }
+}
+
 export function getMetadataPath(): string {
+    if (snapshot) return (snapshot.path ??= metadataPathForMode(isDevModeEnabled()));
     return metadataPathForMode(isDevModeEnabled());
 }
 
@@ -265,23 +291,25 @@ export function metadataBackupDirectory(path = getMetadataPath()): string {
  * Only changed data is written; unavailable categories retain their saved values.
  */
 export function loadMetadata(resolveCategory?: CategoryMetadataResolver): ModMetadataMap {
+    if (snapshot?.checked && metadataCache && !resolveCategory) return metadataCache.data;
     const path = getMetadataPath();
 
-    if (!existsSync(path)) {
-        metadataCache = null;
-        return {};
-    }
-
-    let stat: ReturnType<typeof statSync>;
+    let stat: Stats;
     let data: ModMetadataMap;
     try {
-        stat = statSync(path);
+        const found = statSync(path, { throwIfNoEntry: false });
+        if (!found) {
+            metadataCache = null;
+            return {};
+        }
+        stat = found;
         if (
             metadataCache &&
             metadataCache.path === path &&
             metadataCache.mtimeMs === stat.mtimeMs &&
             metadataCache.size === stat.size
         ) {
+            if (snapshot) snapshot.checked = true;
             if (!resolveCategory) return metadataCache.data;
             data = metadataCache.data;
         } else {
@@ -315,6 +343,7 @@ export function loadMetadata(resolveCategory?: CategoryMetadataResolver): ModMet
         return sanitized;
     }
     metadataCache = { path, mtimeMs: stat.mtimeMs, size: stat.size, data };
+    if (snapshot) snapshot.checked = true;
     return data;
 }
 

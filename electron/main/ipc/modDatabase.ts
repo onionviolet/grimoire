@@ -1,5 +1,6 @@
 import { dialog, ipcMain } from 'electron';
 import fs from 'fs';
+import { catalogCheckpointIdle } from '../services/catalogCheckpoint';
 import { initDatabase, getModById, getModCount, wipeDatabase, getModsNsfwStatus, updateModNsfw, getModsDownloadCounts, updateModDownloadCount, getHiddenContentPreviews, getFavoriteMods, setFavoriteMod, getFavoriteModIds, getSavedMods, saveMod, removeSavedMod, updateSavedModMetadata, updateSavedModCheck, exportSavedModsJson, importSavedModsJson } from '../services/modDatabase';
 import { searchMods, getCategories, getSectionStats, type SearchOptions } from '../services/searchService';
 import { syncAllSections, syncSingleSection, syncCatalogHead, getSyncStatus, needsSync, isSyncInProgress } from '../services/syncService';
@@ -24,7 +25,9 @@ ipcMain.handle('refresh-catalog-head', async (_, sections?: string[]) => {
     return { success: true };
 });
 
-ipcMain.handle('wipe-mod-cache', () => {
+ipcMain.handle('wipe-mod-cache', async () => {
+    // Windows cannot delete the file while the background merge has it open.
+    await catalogCheckpointIdle();
     if (isSyncInProgress()) {
         throw new Error('Cannot wipe cache while sync is in progress.');
     }

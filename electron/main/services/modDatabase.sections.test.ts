@@ -167,6 +167,19 @@ describe('section-aware catalog identity', () => {
   });
 });
 
+describe('search index after a catalog refresh', () => {
+  it('follows changed names and keeps matching rows whose counts changed', () => {
+    directory();
+    upsertMods([{ ...row('Mod', 'Neon Haze'), id: 1 }, { ...row('Mod', 'Winter Ivy'), id: 2 }]);
+    upsertMods([{ ...row('Mod', 'Neon Haze'), id: 1, likeCount: 99 }, { ...row('Mod', 'Golden Ivy'), id: 2 }]);
+    const ids = (query: string) => searchMods({ query }).mods.map(mod => mod.id);
+    expect(ids('neon')).toEqual([1]);
+    expect(getModById(1)?.likeCount).toBe(99);
+    expect(ids('golden')).toEqual([2]);
+    expect(ids('winter')).toEqual([]);
+  });
+});
+
 describe('previews for the hidden creator and hidden mod lists', () => {
   const upload = (id: number, likeCount: number, extra: Partial<CachedMod> = {}): CachedMod =>
     ({ ...row('Mod', `Upload ${id}`), id, submitterId: 7, submitterName: 'Krak4n', likeCount, thumbnailUrl: `https://images.example/${id}.jpg`, ...extra });

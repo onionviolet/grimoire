@@ -11,7 +11,7 @@ vi.mock('../utils/paths', () => ({ getUserDataPath: () => h.userData }));
 vi.mock('./settings', () => ({ getActiveDeadlockPath: () => h.gamePath }));
 vi.mock('./steamRoots', () => ({ getSteamRoots: () => [h.steamRoot] }));
 vi.mock('./mods', () => ({ scanModsReadOnly: async () => h.mods.map(mod => ({ ...mod })) }));
-vi.mock('./metadata', () => ({ getModMetadata: () => ({ modName: 'Crash test mod', sha256: 'a'.repeat(64) }) }));
+vi.mock('./metadata', () => ({ getModMetadata: () => ({ modName: 'Crash test mod', sha256: 'a'.repeat(64) }), withMetadataSnapshot: (pass: () => unknown) => pass() }));
 vi.mock('./vpk', async importOriginal => {
     const original = await importOriginal<typeof import('./vpk')>();
     return { ...original, parseVpkDirectoriesAsync: async (paths: string[]) => {

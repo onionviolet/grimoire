@@ -20,7 +20,7 @@ const h = vi.hoisted(() => ({
   >,
 }));
 
-vi.mock('./metadata', () => ({ getModMetadata: (k: string) => h.metaMap[k] }));
+vi.mock('./metadata', () => ({ getModMetadata: (k: string) => h.metaMap[k], withMetadataSnapshot: (pass: () => unknown) => pass() }));
 vi.mock('./mods', () => ({ scanMods: vi.fn() }));
 vi.mock('./vpk', () => ({ parseVpkDirectoriesAsync: vi.fn() }));
 vi.mock('./settings', async importOriginal => ({

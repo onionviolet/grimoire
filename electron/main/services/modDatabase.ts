@@ -1,4 +1,5 @@
 import type { GameBananaRemoval } from '../../../src/types/gamebanana';
+import { checkpointCatalog } from './catalogCheckpoint';
 import Database from 'better-sqlite3';
 import { app } from 'electron';
 import path from 'path';
@@ -100,7 +101,14 @@ const SEARCH_SCHEMA_SQL = `
         VALUES ('delete', old.row_id, old.name, old.category_name, old.submitter_name);
     END;
 
-    CREATE TRIGGER IF NOT EXISTS mods_au AFTER UPDATE ON mods BEGIN
+    -- A catalog refresh updates every row, mostly for new like and view counts.
+    -- Reindex only when searchable text changed. Dropped first so databases
+    -- made before this condition get it too.
+    DROP TRIGGER IF EXISTS mods_au;
+    CREATE TRIGGER mods_au AFTER UPDATE ON mods
+    WHEN old.row_id IS NOT new.row_id OR old.name IS NOT new.name
+        OR old.category_name IS NOT new.category_name OR old.submitter_name IS NOT new.submitter_name
+    BEGIN
         INSERT INTO mods_fts(mods_fts, rowid, name, category_name, submitter_name)
         VALUES ('delete', old.row_id, old.name, old.category_name, old.submitter_name);
         INSERT INTO mods_fts(rowid, name, category_name, submitter_name)
@@ -135,6 +143,12 @@ export function initDatabase(): Database.Database {
 
         db = new Database(dbPath);
         db.pragma('journal_mode = WAL');
+        // FULL waits for the disk after every catalog page, on the main thread.
+        // In WAL mode NORMAL cannot corrupt the file. A power cut can only lose
+        // the newest commits.
+        db.pragma('synchronous = NORMAL');
+        // mergeCatalogJournal does this in a worker. The limit is a backstop.
+        db.pragma('wal_autocheckpoint = 16000');
         db.pragma('foreign_keys = ON');
         db.function('hero_name_match', { deterministic: true }, (name, hero) =>
             nameMentionsHero(String(name), String(hero)) ? 1 : 0
@@ -260,6 +274,11 @@ export function initDatabase(): Database.Database {
 /**
  * Close the database connection
  */
+export async function mergeCatalogJournal(): Promise<void> {
+    if (!db || await checkpointCatalog(getDbPath())) return;
+    db?.pragma('wal_autocheckpoint = 1000');
+}
+
 export function closeDatabase(): void {
     if (db) {
         db.close();
@@ -503,9 +522,16 @@ export function getModCount(section?: string): number {
 /**
  * Get mod by ID
  */
+/** Loading the library looks up every linked mod, so compile this query once per connection. */
+const modByIdStatements = new WeakMap<Database.Database, Database.Statement>();
+
 export function getModById(id: number, section = 'Mod'): CachedMod | null {
     const database = initDatabase();
-    const stmt = database.prepare('SELECT * FROM mods WHERE id = ? AND section = ?');
+    let stmt = modByIdStatements.get(database);
+    if (!stmt) {
+        stmt = database.prepare('SELECT * FROM mods WHERE id = ? AND section = ?');
+        modByIdStatements.set(database, stmt);
+    }
     const row = stmt.get(id, section) as Record<string, unknown> | undefined;
     if (!row) return null;
     return mapRowToMod(row);

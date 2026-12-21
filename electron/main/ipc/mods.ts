@@ -45,7 +45,7 @@ import {
     type Mod,
 } from '../services/mods';
 import { metaKeyFor } from '../services/deadlock';
-import { getModMetadata, loadMetadata, setModMetadata, setModMetadataWithHash, removeModMetadata, type ModMetadata } from '../services/metadata';
+import { getModMetadata, loadMetadata, saveMetadata, withMetadataSnapshot, setModMetadata, setModMetadataWithHash, removeModMetadata, type ModMetadata } from '../services/metadata';
 import { parseVpkDirectory, parseVpkDirectoryCached, parseVpkDirectoriesAsync, checkVpkFile, invalidateVpkParseCache } from '../services/vpk';
 import {
     reconcileInstalledVpks,
@@ -202,7 +202,12 @@ function hasBodyModelDetection(mod: Mod, metadata: ModMetadata | undefined): boo
         && previous.modifiedAt === mod.installedAt && previous.sha256 === metadata?.sha256;
 }
 
-function enrichMod(mod: Mod, categoryPaths = new Map<string, CategoryPaths | undefined>(), sharedNsfw?: ReadonlySet<string>): WireMod {
+function enrichMod(
+    mod: Mod,
+    categoryPaths = new Map<string, CategoryPaths | undefined>(),
+    sharedNsfw?: ReadonlySet<string>,
+    savePatch: (metaKey: string, patch: ModMetadata) => void = setModMetadata,
+): WireMod {
     const metadata = getModMetadata(mod.metaKey) ?? {};
     const galleryOwned = isLocalMod(metadata) && !!metadata.localGroupId && hasLocalModGallery(metadata.localGroupId);
     const nsfw = metadata.nsfw || galleryOwned && (sharedNsfw
@@ -248,7 +253,7 @@ function enrichMod(mod: Mod, categoryPaths = new Map<string, CategoryPaths | und
             sha256: metadata.sha256, heroes: bodyModelHeroes(paths), hasAnimationClips: animationModClips(paths) !== null } : undefined;
         if (bodyModels) patch.bodyModelDetection = bodyModels;
     }
-    if (Object.keys(patch).length > 0) setModMetadata(mod.metaKey, patch);
+    if (Object.keys(patch).length > 0) savePatch(mod.metaKey, patch);
     return {
         ...mod,
         safety: modSafetySnapshot(mod.path),
@@ -305,8 +310,21 @@ function enrichMod(mod: Mod, categoryPaths = new Map<string, CategoryPaths | und
 }
 
 function enrichMods(mods: readonly Mod[], categoryPaths = new Map<string, CategoryPaths | undefined>()): WireMod[] {
-    const sharedNsfw = new Set(Object.values(loadMetadata()).filter(meta => meta.localGroupId && meta.nsfw).map(meta => meta.localGroupId!));
-    return mods.map(mod => enrichMod(mod, categoryPaths, sharedNsfw));
+    return withMetadataSnapshot(() => {
+        const sharedNsfw = new Set(Object.values(loadMetadata()).filter(meta => meta.localGroupId && meta.nsfw).map(meta => meta.localGroupId!));
+        // Classifying a new library patches every mod. Saving rewrites the whole
+        // sidecar, so collect the patches and write it once.
+        const patches: [string, ModMetadata][] = [];
+        try {
+            return mods.map(mod => enrichMod(mod, categoryPaths, sharedNsfw, (key, patch) => patches.push([key, patch])));
+        } finally {
+            if (patches.length) {
+                const metadata = loadMetadata();
+                for (const [key, patch] of patches) metadata[key] = { ...metadata[key], ...patch };
+                saveMetadata(metadata);
+            }
+        }
+    });
 }
 
 /**
@@ -452,12 +470,12 @@ ipcMain.handle('get-mods', async (): Promise<Mod[]> => {
     // the Installed list would only let the user disable or reorder them and
     // silently break their applied cosmetics.
     const isVisible = (m: Mod): boolean => !isLockerManaged(m.metaKey);
-    let visible = mods.filter(isVisible);
-    const categoryModels = new Set(visible.flatMap((mod) => {
+    let visible = withMetadataSnapshot(() => mods.filter(isVisible));
+    const categoryModels = withMetadataSnapshot(() => new Set(visible.flatMap((mod) => {
         const metadata = getModMetadata(mod.metaKey);
         return metadata?.categoryId !== undefined || metadata?.gameBananaId
             ? [categoryModelForSection(metadata.sourceSection)] : [];
-    }));
+    })));
     // Cold/offline trees must not delay the library. A changed cached tree
     // notifies the renderer to refresh these derived identities when ready.
     void Promise.allSettled([...categoryModels].map(model => fetchCategoryTreeCached(model)));
@@ -468,7 +486,7 @@ ipcMain.handle('get-mods', async (): Promise<Mod[]> => {
     // importing a large collection).
     // A cold tree may have completed while scanning the inventory.
     categoryPaths.clear();
-    const warmPaths = visible.filter(mod => needsVpkParseForEnrich(mod, categoryPaths)).map((m) => m.path);
+    const warmPaths = withMetadataSnapshot(() => visible.filter(mod => needsVpkParseForEnrich(mod, categoryPaths)).map((m) => m.path));
     if (warmPaths.length > 0) {
         await parseVpkDirectoriesAsync(warmPaths);
         // A mutation can rename slots during the parse. enrichMod persists
@@ -476,7 +494,7 @@ ipcMain.handle('get-mods', async (): Promise<Mod[]> => {
         assertActiveModInstallation(deadlockPath, devMode);
         mods = await scanModsAfterMutations(deadlockPath);
         assertActiveModInstallation(deadlockPath, devMode);
-        visible = mods.filter(isVisible);
+        visible = withMetadataSnapshot(() => mods.filter(isVisible));
         categoryPaths.clear();
     }
     ensureMetadataRecoveryResolved(deadlockPath);

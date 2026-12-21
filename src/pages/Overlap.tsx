@@ -4,6 +4,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { focusModPath } from '../lib/provenance';
 import { useScrollRestore } from '../lib/useScrollRestore';
+import { useRevealOnScroll } from '../lib/useRevealOnScroll';
 import {
   getConflicts,
   disableMod,
@@ -167,6 +168,7 @@ export default function Overlap() {
       (a, b) => Number(b.conflict.conflictType === 'priority') - Number(a.conflict.conflictType === 'priority'),
     );
   }, [focusedConflicts, modsMap, searchNeedle]);
+  const { count: shownCount, sentinelRef } = useRevealOnScroll('overlap:list', searchResults.length, overlapScrollRef);
   const loadIndex = useMemo(() => new Map(orderedEnabledIds.map((id, i) => [id, i])), [orderedEnabledIds]);
 
   const load = async () => {
@@ -494,8 +496,9 @@ export default function Overlap() {
         />
       ) : (
         conflicts.length > 0 && (
+          <>
           <ul className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 2xl:grid-cols-3">
-            {searchResults.map(({ conflict, files, fileMatch }) => {
+            {searchResults.slice(0, shownCount).map(({ conflict, files, fileMatch }) => {
               const modA = modsMap.get(conflict.modA) ?? {
                 id: conflict.modA, name: conflict.modAName, fileName: '', identity: conflict.modAIdentity, variant: null,
               };
@@ -547,6 +550,8 @@ export default function Overlap() {
               );
             })}
           </ul>
+          {shownCount < searchResults.length && <div ref={sentinelRef} className="h-px" aria-hidden />}
+          </>
         )
       )}
 

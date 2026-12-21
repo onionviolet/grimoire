@@ -4,7 +4,7 @@ import { randomBytes } from 'crypto';
 import { getAddonsPath, getDisabledPath, getAddonFolderPaths, peekModFolders, isValidDeadlockPath, getGrimoirePath, createNextOverflowFolder, overflowAddonsPath, MAX_ADDON_FOLDERS, metaKeyFor, isPriorityFolderPath, isReservedPriorityVpkPath, PRIORITY_FIRST_SLOT, getGameinfoPath } from './deadlock';
 import { fixGameinfo, getGameinfoStatus } from './system';
 import { findSearchPathsBlock, managedMounts } from './gameinfoSearchPaths';
-import { getMetadataPath, getModMetadata, setModMetadata, removeModMetadata, migrateModMetadata, applyModMetadataBatch, ensureModUids, pruneOrphanMetadata, type ModMetadata } from './metadata';
+import { getMetadataPath, getModMetadata, withMetadataSnapshot, setModMetadata, removeModMetadata, migrateModMetadata, applyModMetadataBatch, ensureModUids, pruneOrphanMetadata, type ModMetadata } from './metadata';
 import { compareFileContents } from './fileMatch';
 import { resolveVpkIdentity, readEmbeddedAddonInfo, carryForwardOriginalIdentity } from './vpkIdentity';
 import { findChunkSiblingNames, invalidateVpkParseCache } from './vpk';
@@ -1110,10 +1110,12 @@ async function scanFolder(folder: string, enabled: boolean, diagnostics = false)
 async function withMounts(deadlockPath: string, mods: Mod[]): Promise<Mod[]> {
     const roots = managedMounts(await fs.readFile(join(deadlockPath, 'game/citadel/gameinfo.gi'), 'utf8').catch(() => null));
     if (roots.length) {
-        for (const mod of mods) {
-            if (mod.enabled) mod.mountOrder = roots.indexOf(`citadel/${basename(dirname(mod.path)).toLowerCase()}`);
-            else if (!roots.includes(getModMetadata(mod.metaKey)?.priorityMod ? 'citadel/grimoire' : 'citadel/addons')) mod.activationDormant = true;
-        }
+        withMetadataSnapshot(() => {
+            for (const mod of mods) {
+                if (mod.enabled) mod.mountOrder = roots.indexOf(`citadel/${basename(dirname(mod.path)).toLowerCase()}`);
+                else if (!roots.includes(getModMetadata(mod.metaKey)?.priorityMod ? 'citadel/grimoire' : 'citadel/addons')) mod.activationDormant = true;
+            }
+        });
     }
     return mods;
 }
@@ -1128,15 +1130,16 @@ export async function scanModsReadOnly(deadlockPath: string): Promise<Mod[]> {
         scanFolder(join(root, 'addons/.disabled'), false, true),
     ]);
     const inventory = await inventoryWithoutNewIds(deadlockPath, scanned.flat());
-    return inventory.map(mod => {
+    return withMetadataSnapshot(() => inventory.map(mod => {
         const meta = getModMetadata(mod.metaKey);
         return meta ? { ...mod, name: meta.modName || mod.name, variantLabel: meta.variantLabel, gameBananaId: meta.gameBananaId } : mod;
-    });
+    }));
 }
 
 function inventoryWithoutNewIds(deadlockPath: string, found: ScannedVpk[]): Promise<Mod[]> {
     // Read-only: never mint a uid. An unseen file falls back to its metaKey.
-    return withMounts(deadlockPath, found.map((m): Mod => ({ ...m, id: getModMetadata(m.metaKey)?.modUid ?? m.metaKey })).sort((a, b) => addonFolderIndex(a.path) * 100 + a.priority - (addonFolderIndex(b.path) * 100 + b.priority)));
+    const identified = withMetadataSnapshot(() => found.map((m): Mod => ({ ...m, id: getModMetadata(m.metaKey)?.modUid ?? m.metaKey })));
+    return withMounts(deadlockPath, identified.sort((a, b) => addonFolderIndex(a.path) * 100 + a.priority - (addonFolderIndex(b.path) * 100 + b.priority)));
 }
 
 /**
@@ -1173,14 +1176,13 @@ export async function scanMods(deadlockPath: string): Promise<Mod[]> {
     // would overwrite the identities that deferred recovery still needs.
     if (hasPendingMetadataRecovery(deadlockPath)) return inventoryWithoutNewIds(deadlockPath, found);
     const seeds = new Map<string, string>();
-    for (const m of found) {
+    const unhashed = withMetadataSnapshot(() => found.filter((m) => {
         const meta = getModMetadata(m.metaKey);
-        if (meta?.modUid) continue; // already has an id; nothing to seed
-        const known = meta?.sha256;
-        if (known) {
-            seeds.set(m.metaKey, known);
-            continue;
-        }
+        if (meta?.modUid) return false; // already has an id; nothing to seed
+        if (meta?.sha256) seeds.set(m.metaKey, meta.sha256);
+        return !meta?.sha256;
+    }));
+    for (const m of unhashed) {
         try {
             // Embed-aware: an imprinted VPK reports its ORIGINAL hash from the
             // embed instead of being re-hashed, so identity survives imprinting.

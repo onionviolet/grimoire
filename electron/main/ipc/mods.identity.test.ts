@@ -53,6 +53,11 @@ vi.mock('../services/metadata', () => ({
     getModMetadata: (key: string) => h.metadata.get(key),
     setModMetadataWithHash: h.write,
     setModMetadata: h.patch,
+    withMetadataSnapshot: (pass: () => unknown) => pass(),
+    // The library read saves every classification at once. Hand them on per mod.
+    saveMetadata: (next: Record<string, ModMetadata>) => {
+        for (const [key, meta] of Object.entries(next)) if (meta !== h.metadata.get(key)) h.patch(key, meta);
+    },
     removeModMetadata: (key: string) => h.metadata.delete(key),
 }));
 vi.mock('../services/modReplacement', async original => ({

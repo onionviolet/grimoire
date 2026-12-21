@@ -1,6 +1,6 @@
 import { BrowserWindow } from 'electron';
 import { fetchSubmissions } from './gamebanana';
-import { upsertMods, getSyncState, updateSyncState, getModCount, type CachedMod } from './modDatabase';
+import { mergeCatalogJournal, upsertMods, getSyncState, updateSyncState, getModCount, type CachedMod } from './modDatabase';
 import type { GameBananaMod } from '../../../src/types/gamebanana';
 
 const SYNC_PER_PAGE = 50;
@@ -156,6 +156,7 @@ async function syncSection(section: SectionType): Promise<void> {
             const mods = response.records.map(mod => mapToCache(mod, section));
             timedUpsert(section, page, mods);
             modsProcessed += mods.length;
+            if (page % 20 === 0) void mergeCatalogJournal();
 
             emitProgress({
                 section,
@@ -177,6 +178,7 @@ async function syncSection(section: SectionType): Promise<void> {
             totalCount,
             pagesSynced: totalPages,
         });
+        void mergeCatalogJournal();
 
         emitProgress({
             section,

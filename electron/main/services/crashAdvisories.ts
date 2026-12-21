@@ -1,4 +1,5 @@
 import { BrowserWindow } from 'electron';
+import { getModMetadata, withMetadataSnapshot } from './metadata';
 import { createHash } from 'crypto';
 import { promises as fs } from 'fs';
 import { join, dirname, relative, resolve } from 'path';
@@ -8,7 +9,6 @@ import { getActiveDeadlockPath } from './settings';
 import { getSteamRoots } from './steamRoots';
 import { scanModsReadOnly, type Mod } from './mods';
 import { isReservedPriorityVpkPath } from './deadlock';
-import { getModMetadata } from './metadata';
 import { parseVpkDirectoriesAsync, parseVpkEntryStats, readVpkEntryBytes } from './vpk';
 import { gameSearchPaths } from './gameinfoSearchPaths';
 import { observeModChanges } from './modChangeObservation';
@@ -81,9 +81,26 @@ function saveState(value: State): Promise<void> {
     return persistenceQueue;
 }
 
-async function modResources(mod: Mod): Promise<{ files: Record<string, string>; fingerprint: string }> {
-    const siblings = (await fs.readdir(dirname(mod.path))).filter(name => name === mod.fileName ||
-        name.startsWith(mod.fileName.replace(/_dir\.vpk$/i, '_')) && /_\d+\.vpk$/i.test(name)).sort();
+type ChunkIndex = Map<string, string[]>;
+
+/** Data files (`<name>_000.vpk`) per folder, keyed by the lowercase name before
+ *  the number. Built once per capture: listing the folder again for every mod
+ *  made each capture quadratic in library size. */
+async function indexChunks(dirs: Iterable<string>): Promise<Map<string, ChunkIndex>> {
+    return new Map(await Promise.all([...new Set(dirs)].map(async (dir): Promise<[string, ChunkIndex]> => {
+        const chunks: ChunkIndex = new Map();
+        for (const name of await fs.readdir(dir)) {
+            const stem = /^(.*)_\d+\.vpk$/i.exec(name)?.[1].toLowerCase();
+            if (stem === undefined) continue;
+            const list = chunks.get(stem);
+            if (list) list.push(name); else chunks.set(stem, [name]);
+        }
+        return [dir, chunks];
+    })));
+}
+
+async function modResources(mod: Mod, chunks: ChunkIndex | undefined): Promise<{ files: Record<string, string>; fingerprint: string }> {
+    const siblings = [mod.fileName, ...(chunks?.get(mod.fileName.replace(/_dir\.vpk$/i, '').toLowerCase()) ?? [])].sort();
     const signatureForFiles = async (): Promise<string> => JSON.stringify(await Promise.all(siblings.map(async name => {
         const stat = await fs.stat(join(dirname(mod.path), name));
         return [name, stat.size, stat.mtimeMs];
@@ -142,8 +159,9 @@ async function captureConfiguration(gamePath: string, value: State, launch?: { m
     const gameinfo = await readGameinfo(gamePath);
     const mounts = gameinfo === null ? null : gameSearchPaths(gameinfo);
     currentBuild = await readBuild(gamePath);
+    const names = withMetadataSnapshot(() => new Map(mods.map(mod => [mod, getModMetadata(mod.metaKey)?.modName ?? mod.name])));
     const signature = JSON.stringify([currentBuild, gameinfo, await Promise.all(mods.map(async mod => [mod.id, mod.path, mod.enabled,
-        mod.priority, mod.size, (await fs.stat(mod.path)).mtimeMs, getModMetadata(mod.metaKey)?.modName ?? mod.name]))]);
+        mod.priority, mod.size, (await fs.stat(mod.path)).mtimeMs, names.get(mod)]))]);
     if (captured?.signature !== signature) {
         // Warm indexes in the existing worker pool rather than parsing VPK trees
         // synchronously on the main thread.
@@ -151,12 +169,12 @@ async function captureConfiguration(gamePath: string, value: State, launch?: { m
         const paths = await parseVpkDirectoriesAsync([...mods.map(mod => mod.path), stockPath]);
         const next: CatalogMod[] = [];
         const slots: Record<string, CrashSlot> = {};
+        const chunks = await indexChunks(mods.map(mod => dirname(mod.path)));
         for (const mod of mods) {
-            const resources = await modResources(mod);
-            const metadata = getModMetadata(mod.metaKey);
+            const resources = await modResources(mod, chunks.get(dirname(mod.path)));
             const stat = await fs.stat(mod.path);
             const file = `${stat.size}:${stat.mtimeMs}`;
-            const name = (metadata?.modName ?? mod.name).slice(0, 300);
+            const name = names.get(mod)!.slice(0, 300);
             if (mod.enabled && !isReservedPriorityVpkPath(mod.path)) {
                 slots[relative(join(gamePath, 'game'), mod.path).replace(/\\/g, '/').replace(/_dir\.vpk$/i, '').toLowerCase()] = { signature: file, name };
             }
