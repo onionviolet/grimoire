@@ -49,11 +49,13 @@ Nothing about your mods is involved. See [player stats](./stats.md).
 
 ### Discover
 
-Signing in uses Steam's own login page. **Grimoire never sees your Steam password.**
+Signing in uses Steam's or Discord's own login page. **Grimoire never sees your password.** Discord shares your account id, display name and avatar, and Grimoire does not ask for your email. Opening Discover or its settings asks the service which sign-in options it offers.
+
+Searching or filtering sends the search text, hero and tags to the Discover service.
 
 Publishing a profile uploads its title, description, and the list of GameBanana mods it references, plus any console commands and crosshair the profile carries.
 
-One thing to know that the app does not spell out: **while Discover is enabled, Grimoire checks for new published profiles every couple of minutes for as long as it is open**, whether or not you have the tab open. That drives the sidebar badge. Turn the toggle off if you would rather it did not.
+**While Discover is enabled, Grimoire checks for new published profiles once when it starts**, even if you never open the tab. That drives the sidebar badge. Turn the toggle off if you would rather it did not.
 
 If you have ever signed in, Grimoire also checks your session at startup even with the toggle off, because the saved session still exists. **Sign out** to stop that. See [Discover](./discover.md).
 
@@ -91,7 +93,7 @@ Shows what you are doing in Grimoire on your Discord profile. It talks only to t
 
 ## Things worth being precise about
 
-**Images load from third parties.** Mod thumbnails come from GameBanana and avatars from Steam, so those services see your IP whenever a page showing them renders. That is unavoidable for any app that displays remote images.
+**Images load from third parties.** Mod thumbnails come from GameBanana and avatars from Steam or Discord, so those services see your IP whenever a page showing them renders. That is unavoidable for any app that displays remote images.
 
 **Grimoire cannot speak for anyone else's logging.** GameBanana, GitHub, Steam, and deadlock-api.com receive your IP address as part of any normal web request, and what they retain is their business, not something this project can promise anything about. What Grimoire can say is what it sends, and that is what this page lists.
 

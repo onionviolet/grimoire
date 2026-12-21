@@ -8,7 +8,7 @@ updated: 2026-07-29
 
 # Discover
 
-**Discover** is a feed of mod loadouts published by other Grimoire players. Importing one needs no account. Liking and publishing need you to sign in with Steam.
+**Discover** is a feed of mod loadouts published by other Grimoire players. Importing one needs no account. Liking and publishing need you to sign in with Steam or Discord.
 
 Turn it on in **Settings > Experimental Features > Grimoire Social**.
 
@@ -16,7 +16,7 @@ What gets shared is a **recipe, not the mods**. A published profile is a list of
 
 ## Browsing and importing
 
-**Top** and **New** sort the feed. Cards show thumbnails, title, who published it, how many mods, and likes.
+**Top**, **Trending** and **New** sort the feed. Search by text, or filter by hero and tags. The refresh button checks for new profiles. Cards show thumbnails, title, who published it, how many mods, and likes.
 
 Click any card to open it. Grimoire pulls the loadout, resolves each mod against GameBanana, and shows you what it found. Tick what you want and import.
 
@@ -26,11 +26,11 @@ Importing reports nothing back. Nobody is told you imported their profile, and t
 
 ## Signing in
 
-Click **Sign in with Steam**. Your browser opens to Steam's own login page.
+Click **Sign in with Steam** or **Sign in with Discord**. Your browser opens to that service's own login page. In **Settings > Grimoire Social** you can link both to one account.
 
-**Grimoire never sees your password.** You authenticate on Steam's site, and Grimoire receives only a session token afterward. That token is held by Grimoire's background process and is never exposed to the part of the app that renders the interface.
+**Grimoire never sees your password.** You authenticate on Steam's or Discord's site, and Grimoire receives only a session token afterward. That token is held by Grimoire's background process and is never exposed to the part of the app that renders the interface.
 
-What becomes public is your **Steam display name and avatar**, shown on anything you publish.
+What becomes public is your **display name and avatar** from the service you signed in with, shown on anything you publish.
 
 **On Linux without a keyring**, Grimoire refuses to store your session on disk rather than store it unencrypted. You will see a **Session only** badge and need to sign in again each launch. That is deliberate.
 
@@ -69,7 +69,7 @@ There are no comments anywhere in Discover, which removes an entire category of 
 
 ## Background activity
 
-Worth knowing, because it is not obvious: **while Grimoire Social is enabled, Grimoire checks for new published profiles every couple of minutes for as long as the app is open**, even if you never open the Discover tab. That is what puts the blue badge on the sidebar.
+**While Grimoire Social is enabled, Grimoire checks for new published profiles once when it starts**, even if you never open the Discover tab. That is what puts the blue badge on the sidebar.
 
 If you would rather it not, turn the **Grimoire Social** toggle off.
 
@@ -79,7 +79,7 @@ One related detail: if you have ever signed in, Grimoire checks your session at 
 
 **Settings > Grimoire Social > Delete account.**
 
-Hard deleted: your account, your Steam link, and every like you cast.
+Hard deleted: your account, your linked sign-ins, and every like you cast.
 
 Kept: your published profiles remain stored server-side but stop appearing anywhere, so that people who imported them keep working references. Any reports you filed are also kept.
 

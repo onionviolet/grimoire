@@ -416,6 +416,7 @@ A log of the load-bearing decisions made while planning Grimoire Social. Each en
 | ADR-017 | Coalesced view counts + paced revalidation cron (Phase 1.5) | Accepted |
 | ADR-018 | This fork points at the upstream Worker and its wave 3 features stay dormant | Accepted |
 | ADR-019 | Replace published profile contents while preserving ID and likes | Accepted |
+| ADR-020 | Optional Discord sign-in, account linking and Discover filters | Accepted |
 
 ---
 
@@ -444,3 +445,28 @@ silently ignoring an unfamiliar field on the text-only PATCH.
 **Alternatives considered.** Reset likes after each content change (loses the
 post's standing); create a new post for every revision (breaks the stable link);
 version history and automatic subscriber updates (outside this change's scope).
+
+---
+
+## ADR-020: Optional Discord sign-in, account linking and Discover filters
+
+**Date:** 2026-12-21
+**Status:** Accepted. Supersedes ADR-001's Steam-only requirement.
+
+**Context.** Upstream records this decision as its own ADR-018. The fork uses the
+upstream service (ADR-018 here), which already serves the new routes.
+
+**Decision.** Take upstream's client. The service lists its sign-in options at
+`GET /v1/auth/providers`, and the client falls back to Steam alone when that
+route is missing. Discord uses the `identify` scope only. The main process opens
+a linking URL only when it points at `steamcommunity.com` or `discord.com`, and
+accepts a callback only when its kind and nonce match the request in flight.
+Search, tags, trending and the hero filter are added query parameters.
+
+**Consequences.**
+- (+) Players without a Steam sign-in can like and publish
+- (+) The feed is read once at startup instead of every two minutes
+- (-) Discord avatars add `cdn.discordapp.com` as an image host
+
+**Alternatives considered.** Staying Steam-only, which leaves the fork without
+filters its own service already supports.
