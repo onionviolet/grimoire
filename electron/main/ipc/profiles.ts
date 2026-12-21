@@ -12,6 +12,7 @@ import {
     renameProfile,
     duplicateProfile,
     updateProfileNotes,
+    reorderProfiles,
     removeProfileCrosshair,
     type Profile,
     type ProfileCrosshairSettings,
@@ -125,6 +126,14 @@ ipcMain.handle('duplicate-profile', (_, profileId: string, copyName: string): Pr
 
 ipcMain.handle('update-profile-notes', (_, profileId: string, notes: string): Profile => {
     return updateProfileNotes(profileId, notes);
+});
+
+// reorder-profiles: saves the order the user dragged the profiles into.
+ipcMain.handle('reorder-profiles', (_, orderedIds: unknown): Profile[] => {
+    if (!Array.isArray(orderedIds) || !orderedIds.every(id => typeof id === 'string')) {
+        throw new Error('Invalid profile order');
+    }
+    return reorderProfiles(orderedIds);
 });
 
 // remove-profile-crosshair: drops the crosshair from a profile without

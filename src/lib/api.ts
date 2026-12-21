@@ -1451,6 +1451,10 @@ export async function updateProfileNotes(profileId: string, notes: string): Prom
   return window.electronAPI.updateProfileNotes(profileId, notes);
 }
 
+export async function reorderProfiles(orderedIds: string[]): Promise<Profile[]> {
+  return window.electronAPI.reorderProfiles(orderedIds);
+}
+
 export async function removeProfileCrosshair(profileId: string): Promise<Profile> {
   return window.electronAPI.removeProfileCrosshair(profileId);
 }

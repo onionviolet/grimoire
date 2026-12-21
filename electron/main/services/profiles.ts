@@ -35,6 +35,7 @@ import { fingerprintFile } from './fileMatch';
 import { findChunkSiblingNames } from './vpk';
 import { resolveVpkIdentity } from './vpkIdentity';
 import type { ProfileApplyEntry, ProfileApplyPreview, ProfileApplyMapping } from '../../../src/types/electron';
+import { applyProfileOrder } from '../../../src/lib/profileOrder';
 
 // The Profile wire types are single-sourced in src/types/electron.ts
 // (docstrings included); re-exported because portableProfile.ts and the
@@ -776,6 +777,16 @@ export function deleteProfile(profileId: string): void {
     }
 
     saveProfiles(filtered);
+}
+
+/**
+ * Save the order profiles are listed in. profiles.json is an array, and every
+ * list of profiles in the app shows it as stored.
+ */
+export function reorderProfiles(orderedIds: readonly string[]): Profile[] {
+    const profiles = applyProfileOrder(loadProfiles(), orderedIds);
+    saveProfiles(profiles);
+    return profiles;
 }
 
 /**

@@ -328,7 +328,9 @@ export interface PerformancePresetSummary {
 export type GameConvarAvailability = 'client' | 'server' | 'missing';
 
 export interface PerformanceConfigStatus {
-    state: 'not-applied' | 'applied' | 'wiped' | 'error';
+    state: 'not-applied' | 'applied' | 'unmanaged' | 'wiped' | 'error';
+    /** The unmarked file still contains the last preset’s expected ConVars. */
+    unmanagedConvarsMatch?: boolean;
     /** Which preset the file's marker names; null when nothing is applied. */
     appliedPresetId?: string | null;
     appliedVersion: string | null;
@@ -1722,6 +1724,8 @@ export interface ElectronAPI {
     renameProfile: (profileId: string, newName: string) => Promise<Profile>;
     duplicateProfile: (profileId: string, copyName: string) => Promise<Profile>;
     updateProfileNotes: (profileId: string, notes: string) => Promise<Profile>;
+    /** Saves the listing order and returns the profiles in it. */
+    reorderProfiles: (orderedIds: string[]) => Promise<Profile[]>;
     removeProfileCrosshair: (profileId: string) => Promise<Profile>;
     exportPortableProfile: (profileId: string) => Promise<import('./portableProfile').PortableExportResult>;
     parsePortableProfile: (input: string) => Promise<import('./portableProfile').PortableProfile>;
