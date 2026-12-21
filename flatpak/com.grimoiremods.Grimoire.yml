@@ -43,7 +43,7 @@ modules:
   - name: grimoire
     buildsystem: simple
     build-commands:
-      - ar x grimoire_1.36.67_amd64.deb
+      - ar x grimoire_1.36.68_amd64.deb
       - tar xf data.tar.xz
       - cp -a opt/Grimoire /app/grimoire
       - install -Dm755 grimoire.sh /app/bin/grimoire
@@ -58,8 +58,8 @@ modules:
         done
     sources:
       - type: file
-        url: https://github.com/onionviolet/grimoire/releases/download/v1.36.67/grimoire_1.36.67_amd64.deb
-        sha256: a96ba7dd3b6bb2c54c4919b2f911faff1a24b3cf9b24df5a0d5c3330e9af1fb8
+        url: https://github.com/onionviolet/grimoire/releases/download/v1.36.68/grimoire_1.36.68_amd64.deb
+        sha256: 4ad825433d56248e4fdc90e2e6db110c07b4fb0f068524fa9ba6e989abc00d51
       - type: file
         path: grimoire.sh
       - type: file
