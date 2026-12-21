@@ -2,7 +2,7 @@
 // types (ProfileSummary, LikeResponse, etc.) come from @grimoire/social-types
 // — this file holds only the IPC-only shapes that don't cross the network.
 
-import type { ProfileDetail, UserPublic } from '@grimoire/social-types';
+import type { AuthProvider, ProfileDetail, UserPublic } from '@grimoire/social-types';
 
 /**
  * Forward-declaration of wire fields this fork's service may not serve.
@@ -38,6 +38,7 @@ export type SocialPersistenceMode = 'os-keychain' | 'session-only';
 export interface SocialSessionStatus {
     signedIn: boolean;
     user: UserPublic | null;
+    linkedProviders: AuthProvider[];
     persistenceMode: SocialPersistenceMode;
     /** Unix seconds when the session expires, or null when signed out. */
     expiresAt: number | null;
