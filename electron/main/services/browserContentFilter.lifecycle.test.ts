@@ -62,6 +62,18 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(context.root, { recursive: true, force: true }));
 describe('Browser filter lifecycle', () => {
+    it('leaves the full engine unloaded until the Browser needs it, with basic blocking meanwhile', async () => {
+        service = await import('./browserContentFilter');
+        service.configureFilter({ enabled: true });
+        service.attachBrowserFilter(session());
+        await new Promise(resolve => setTimeout(resolve, 20));
+        expect(service.filterStats()).toMatchObject({ status: 'loading', list: null });
+        expect(blocked('doubleclick.net')).toBe(true);
+        expect(blocked('bundled.test')).toBe(false);
+        await service.prepareBrowserFilter();
+        expect(service.filterStats().status).toBe('active');
+        expect(blocked('bundled.test')).toBe(true);
+    });
     it('counts real supported rules on cold and serialized-cache startup', async () => {
         await start();
         const cold = service.filterStats();

@@ -11,6 +11,7 @@ import path from 'node:path';
 import { app, webContents, type Session } from 'electron';
 import { getBundledResourcesPath } from '../utils/paths';
 import { randomUUID } from 'node:crypto';
+import { buildFilterEngineInWorker } from './browserFilterEngine';
 import { readFilterUpdate, fetchFilterUpdate, saveFilterUpdate, removeFilterUpdate, filterBundleHash, type BrowserFilterBundle } from './browserFilterUpdates';
 import type { BrowserFilterListInfo, BrowserCustomListInfo, BrowserFilterUpdateReview } from '../../../src/types/browserFilter';
 import { ElectronBlocker, parseFilters } from '@ghostery/adblocker-electron';
@@ -122,6 +123,9 @@ let activeBundle: BrowserFilterBundle | null = null;
 let baseNetworkIds = new Set<number>();
 let baseCosmeticIds = new Set<number>();
 let syncQueue: Promise<void> = Promise.resolve();
+/** Until something needs the full engine, only the settings and the built-in domain list are active. */
+let engineWanted = false;
+let prepared: Promise<unknown> | null = null;
 let pendingUpdate: { review: BrowserFilterUpdateReview; bundle: BrowserFilterBundle; base: string } | null = null;
 let checkingUpdate = false;
 
@@ -163,11 +167,23 @@ function prepareBlocker(blocker: ElectronBlocker): ElectronBlocker {
     return blocker;
 }
 function scheduleSync(): Promise<void> {
+    if (!engineWanted) {
+        state.status = state.enabled ? 'loading' : 'off';
+        return Promise.resolve();
+    }
     const operation = syncQueue.then(syncBlockerState);
     syncQueue = operation.catch(error => { state.engineError = String(error); state.status = 'error'; });
     return operation;
 }
+/** Load the full engine the first time the Browser page or its settings need it.
+ *  Resolves when filtering is attached. Never rejects: on failure the built-in
+ *  domain list stays active and `filterStats` reports the error. */
+export async function prepareBrowserFilter(): Promise<void> {
+    prepared ??= reloadBrowserFilter().catch(error => console.warn('[Adblocker] Initialization failed:', error));
+    await prepared;
+}
 export async function reloadBrowserFilter(): Promise<BrowserFilterStats> {
+    engineWanted = true;
     configureFilter({ enabled: state.enabled, userListPath: state.userListPath, exceptions: state.exceptions });
     await syncQueue;
     // A resource fetched while filtering was paused must be checked again on
@@ -298,6 +314,17 @@ async function getOrLoadBlocker(): Promise<ElectronBlocker | null> {
                 blockerInstance = ElectronBlocker.deserialize(readFileSync(cachePath));
             } catch (err) {
                 console.warn('[Adblocker] Failed to deserialize cached engine, rebuilding:', err);
+            }
+        }
+
+        if (!blockerInstance && bundled) {
+            try {
+                const bytes = await buildFilterEngineInWorker({ filters: bundled.filters, resources: bundled.resources, cachePath });
+                blockerInstance = ElectronBlocker.deserialize(bytes);
+                state.bundledError = null;
+                if (cachePath) pruneStaleEngineCaches(cachePath);
+            } catch (err) {
+                console.warn('[Adblocker] Background engine build failed, building on the main thread:', err);
             }
         }
 

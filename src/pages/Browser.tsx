@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowRight, RotateCw, Home, ExternalLink, Globe, X, Download
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '../stores/appStore';
-import { EmptyState, PageLayout } from '../components/common/PageComponents';
+import { EmptyState, LoadingState, PageLayout } from '../components/common/PageComponents';
 import { Button, IconButton } from '../components/common/ui';
 import { Input } from '../components/common/forms';
 import { BrowserReaderControls } from '../components/browser/BrowserReaderControls';
@@ -29,7 +29,24 @@ const GROUP_LABEL_KEYS: Record<BrowserDestinationKind, string> = {
     'community-feed': 'browser.catalog.groups.communityFeed',
 };
 
+/** The guest is created only once filtering is attached, so its first page is already filtered. */
 export default function Browser() {
+    const enabled = useAppStore((s) => !!s.settings?.experimentalBrowser);
+    const [filterReady, setFilterReady] = useState(false);
+    useEffect(() => {
+        if (!enabled) return;
+        let cancelled = false;
+        const done = () => { if (!cancelled) setFilterReady(true); };
+        window.electronAPI.browser.prepareFilter().then(done, done);
+        return () => { cancelled = true; };
+    }, [enabled]);
+    if (enabled && !filterReady) {
+        return <PageLayout variant="fill"><LoadingState /></PageLayout>;
+    }
+    return <BrowserView />;
+}
+
+function BrowserView() {
     const { t } = useTranslation();
     const navigate = useNavigate();
     const settings = useAppStore((s) => s.settings);

@@ -5,7 +5,7 @@ import { syncWindowBackgroundWithSettings } from '../services/windowBackground';
 import { syncTaskbarGameIndicatorWithSettings } from '../services/taskbarGameIndicator';
 import { detectDeadlockPath, looksLikeDeadlockPath } from '../services/deadlock';
 import { ensureDevDeadlockPath } from '../services/dev';
-import { configureFilter, filterStats, reloadBrowserFilter, checkBrowserFilterUpdate, applyBrowserFilterUpdate } from '../services/browserContentFilter';
+import { configureFilter, filterStats, prepareBrowserFilter, reloadBrowserFilter, checkBrowserFilterUpdate, applyBrowserFilterUpdate } from '../services/browserContentFilter';
 import type { BrowserFilterStats } from '../../../src/types/foundry';
 import { copyModsToDev } from '../services/devMods';
 import { syncForgeBridgeWithSettings } from '../services/forgeBridge';
@@ -100,10 +100,12 @@ ipcMain.handle('set-settings', async (_, patch: Partial<AppSettings>): Promise<A
 // requests blocked this session, and any error from a bad user list). Without
 // it the blocking is invisible and a broken custom list would fail silently.
 ipcMain.handle('browser:filterStats', (): BrowserFilterStats => {
+    void prepareBrowserFilter();
     return filterStats();
 });
 
 // Main process owns file reads, update source selection and review validation.
+ipcMain.handle('browser:prepare-filter', () => prepareBrowserFilter());
 ipcMain.handle('browser:reload-filter', () => reloadBrowserFilter());
 ipcMain.handle('browser:check-filter-update', () => checkBrowserFilterUpdate());
 ipcMain.handle('browser:apply-filter-update', (_event, reviewId: unknown) => {

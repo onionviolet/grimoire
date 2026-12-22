@@ -1102,6 +1102,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
             return () => ipcRenderer.removeListener('browser:shortcut', listener);
         },
         filterStats: () => ipcRenderer.invoke('browser:filterStats'),
+        prepareFilter: () => ipcRenderer.invoke('browser:prepare-filter'),
         reloadFilter: () => ipcRenderer.invoke('browser:reload-filter'),
         checkFilterUpdate: () => ipcRenderer.invoke('browser:check-filter-update'),
         applyFilterUpdate: (reviewId: string) => ipcRenderer.invoke('browser:apply-filter-update', reviewId),

@@ -180,7 +180,7 @@ import { initUpdater, checkForUpdates, getInstallSource } from './services/updat
 import { runStartupRecovery } from './ipc/launch';
 import './ipc/modSafety';
 import { loadSettings, saveSettings } from './services/settings';
-import { attachBrowserFilter, configureFilter, reloadBrowserFilter } from './services/browserContentFilter';
+import { attachBrowserFilter, configureFilter, prepareBrowserFilter } from './services/browserContentFilter';
 import { attachBrowserDownloadCapture, sweepToolDownloadTempRoot, toolDownloadTempRoot } from './services/browserDownloadCapture';
 import { hardenGuestWebPreferences } from './services/webviewHardening';
 import { prebuildHideoutScene } from './services/hideoutScene';
@@ -315,7 +315,6 @@ function createWindow(): void {
     configureFilter({ enabled: settings.browserBlockTrackers !== false, userListPath: settings.browserBlockListPath,
         exceptions: settings.browserFilterExceptions });
     attachBrowserFilter(session.fromPartition('persist:grimoire-browser'));
-    const filtering = reloadBrowserFilter().catch(error => console.warn('[Adblocker] Startup initialization failed:', error));
     nativeTheme.themeSource = nativeThemeSource(settings.theme);
     const displays = screen.getAllDisplays();
     const initial = resolveInitialBounds(settings.windowBounds, displays.map((d) => d.workArea));
@@ -481,6 +480,7 @@ function createWindow(): void {
             exceptions: settings.browserFilterExceptions,
         });
         attachBrowserFilter(guest.session);
+        void prepareBrowserFilter();
         const host = mainWindow?.webContents;
         guest.on('before-input-event', (event, input) => {
             if (!host || host.isDestroyed() || input.type !== 'keyDown' || input.isAutoRepeat || input.alt) return;
@@ -569,15 +569,12 @@ function createWindow(): void {
         persistZoom(next);
     });
 
-    // Register and load filtering before a guest's first navigation, including
-    // its cosmetic preload. This uses local files only and does not fetch lists.
-    void filtering.then(() => {
-        if (!mainWindow || mainWindow.isDestroyed()) return;
-        if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-            return mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL']);
-        }
-        return mainWindow.loadFile(join(__dirname, '../renderer/index.html'));
-    }).catch(error => console.error('[Main] Failed to load renderer:', error));
+    // The full ad-block engine is not loaded here: the Browser page asks for it
+    // and waits before creating its guest, so startup does not pay for it.
+    const rendererLoad = is.dev && process.env['ELECTRON_RENDERER_URL']
+        ? mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
+        : mainWindow.loadFile(join(__dirname, '../renderer/index.html'));
+    rendererLoad.catch(error => console.error('[Main] Failed to load renderer:', error));
 
     // Open DevTools in development only
     if (is.dev) {

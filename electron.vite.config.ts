@@ -37,6 +37,17 @@ export default defineConfig(({ mode }) => {
     const SOCIAL_BASE_URL = resolveSocialBaseUrl(mode);
     return {
     main: {
+        plugins: [{
+            // The Electron wrapper imports 'electron', which workers cannot load.
+            // Give the engine worker the plain package the wrapper is built on.
+            name: 'filter-engine-worker-without-electron',
+            enforce: 'pre' as const,
+            async resolveId(source: string, importer: string | undefined) {
+                if (source !== '@ghostery/adblocker-electron' || !importer?.endsWith('browserFilterEngineWorker.ts')) return null;
+                const wrapper = await this.resolve(source, importer, { skipSelf: true });
+                return wrapper && this.resolve('@ghostery/adblocker', wrapper.id, { skipSelf: true });
+            },
+        }],
         define: {
             'process.env.GRIMOIRE_SOCIAL_BASE_URL': JSON.stringify(SOCIAL_BASE_URL),
             // LOCAL FORK BUILD MARKER. Baked at build time so the packaged app
@@ -83,6 +94,7 @@ export default defineConfig(({ mode }) => {
                     vpkSafetyWorker: resolve(__dirname, 'electron/main/services/vpkSafetyWorker.ts'),
                     heroParticleWorker: resolve(__dirname, 'electron/main/services/heroParticleWorker.ts'),
                     hideoutBundleWorker: resolve(__dirname, 'electron/main/services/hideoutBundleWorker.ts'),
+                    browserFilterEngineWorker: resolve(__dirname, 'electron/main/services/browserFilterEngineWorker.ts'),
                 },
             },
         },

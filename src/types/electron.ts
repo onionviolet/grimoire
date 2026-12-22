@@ -2038,6 +2038,8 @@ export interface ElectronAPI {
     browser: {
         onShortcut: (callback: (shortcut: 'address' | 'bookmark' | 'bar') => void) => () => void;
         filterStats: () => Promise<import('./foundry').BrowserFilterStats>;
+        /** Load the ad-block engine. The Browser page waits for this before creating its guest. */
+        prepareFilter: () => Promise<void>;
         reloadFilter: () => Promise<import('./foundry').BrowserFilterStats>;
         checkFilterUpdate: () => Promise<import('./browserFilter').BrowserFilterUpdateReview>;
         applyFilterUpdate: (reviewId: string) => Promise<import('./foundry').BrowserFilterStats>;

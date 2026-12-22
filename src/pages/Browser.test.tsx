@@ -13,7 +13,7 @@ import type { BrowserWebview } from '../components/browser/webview';
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const mock = vi.hoisted(() => ({
     state: { settings: null as null | { experimentalBrowser: boolean; nsfwContentMode: 'hide' } },
-    grant: vi.fn(),
+    grant: vi.fn(), prepareFilter: vi.fn<() => Promise<void>>(),
 }));
 vi.mock('../stores/appStore', () => ({ useAppStore: (select: (state: typeof mock.state) => unknown) => select(mock.state) }));
 vi.mock('../lib/browserToolDownload', () => ({ setActiveBrowserDestination: mock.grant }));
@@ -49,13 +49,15 @@ function attachGuest() {
         getZoomFactor: vi.fn(() => zoom), setZoomFactor: vi.fn((value: number) => { zoom = value; }),
     });
 }
-beforeEach(() => {
+beforeEach(async () => {
     vi.clearAllMocks();
+    mock.prepareFilter.mockResolvedValue(undefined);
+    Object.assign(window, { electronAPI: { browser: { prepareFilter: mock.prepareFilter } } });
     mock.state.settings = { experimentalBrowser: true, nsfwContentMode: 'hide' };
     url = HOME_DESTINATION_URL;
     searchId = 0;
     host = document.createElement('div'); document.body.append(host); root = createRoot(host);
-    render(); attachGuest();
+    await act(async () => root.render(<MemoryRouter><Browser /></MemoryRouter>)); attachGuest();
 });
 afterEach(async () => {
     act(() => root.unmount()); host.remove();
@@ -65,6 +67,18 @@ afterEach(async () => {
 });
 
 describe('Browser navigation lifecycle', () => {
+    it.each(['resolves', 'fails'])('creates the guest only after filter preparation %s', async outcome => {
+        act(() => root.unmount());
+        root = createRoot(host);
+        let settle = () => {};
+        mock.prepareFilter.mockReturnValue(new Promise((resolve, reject) => {
+            settle = () => outcome === 'resolves' ? resolve() : reject(new Error('no filter'));
+        }));
+        render();
+        expect(host.querySelector('webview')).toBeNull();
+        await act(async () => settle());
+        expect(host.querySelector('webview')).not.toBeNull();
+    });
     it('binds the guest when settings arrive after the first render and waits for readiness', () => {
         mock.state.settings = null; render();
         expect(host.querySelector('webview')).toBeNull();
@@ -143,7 +157,7 @@ describe('Browser bookmarks', () => {
         expect(button, label).toBeDefined();
         button!.click();
     });
-    it('bookmarks a committed page by title, persists it and opens it from the bar', () => {
+    it('bookmarks a committed page by title, persists it and opens it from the bar', async () => {
         url = 'https://example.com/guide#mods';
         event('dom-ready');
         shortcut('d');
@@ -154,18 +168,18 @@ describe('Browser bookmarks', () => {
         ]);
         expect(host.querySelector('[aria-label="Edit bookmark"]')?.getAttribute('aria-pressed')).toBe('true');
         shortcut('B', true);
-        act(() => root.unmount()); root = createRoot(host); render(); attachGuest();
+        act(() => root.unmount()); root = createRoot(host); await act(async () => render()); attachGuest();
         expect(host.querySelector('[aria-label="Bookmarks bar"]')).not.toBeNull();
         click('Modding reference');
         expect(guest.src).toBe(url);
     });
 
-    it('filters the manager by folder and removes an edited bookmark with confirmation', () => {
+    it('filters the manager by folder and removes an edited bookmark with confirmation', async () => {
         localStorage.setItem(BROWSER_BOOKMARKS_KEY, JSON.stringify([
             { title: 'Modding reference', url: 'https://example.com/guide', folder: 'Guides', onBar: true },
             { title: 'Build tool', url: 'https://example.com/tool', folder: 'Tools', onBar: false },
         ]));
-        act(() => root.unmount()); root = createRoot(host); render(); attachGuest();
+        act(() => root.unmount()); root = createRoot(host); await act(async () => render()); attachGuest();
         click('Bookmarks');
         const search = document.querySelector<HTMLInputElement>('[aria-label="Search bookmarks"]')!;
         act(() => {
