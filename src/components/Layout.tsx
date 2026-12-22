@@ -27,6 +27,7 @@ import DiscordPresence from './DiscordPresence';
 import DownloadQueueIndicator from './DownloadQueueIndicator';
 import ForgeInstallModal from './ForgeInstallModal';
 import GameinfoBanner from './GameinfoBanner';
+import { PanoramaUpdateBanner } from './launch/PanoramaUpdateBanner';
 import ImportCustomModsModal from './ImportCustomModsModal';
 import { ModSafetyBanner } from './ModSafety';
 import { ModUpdateNotices,ModUpdateReplacementHost } from './mods/ModUpdatesHost';
@@ -360,6 +361,7 @@ export default function Layout() {
       <Sidebar />
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <GameinfoBanner />
+        <PanoramaUpdateBanner />
         <AppUpdateBanner />
         <VpkImpostorBanner />
         <ModSafetyBanner />

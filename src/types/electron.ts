@@ -1538,6 +1538,8 @@ export interface ElectronAPI {
     // Launch
     launchModded: () => Promise<void>;
     getLaunchPreflight: () => Promise<import('./launchPreflight').LaunchPreflight>;
+    /** Mods the latest game update probably broke. Null while that cannot be told yet (Steam is updating). */
+    getPanoramaUpdateNotice: () => Promise<import('./launchPreflight').PanoramaUpdateNotice | null>;
     acknowledgeLaunchPreflight: (selection: { crashSuspectIds: string[]; patchRiskKeys: string[] }) => Promise<import('./launchPreflight').LaunchPreflight>;
     launchModTrial: (id: string, replaceIds: string[]) => Promise<void>;
     reviewModTrial: (id: string, replaceIds: string[]) => Promise<{ names: string[]; total: number; incomplete: boolean; global: boolean; folder: string; examples: string[]; files: number; masked: number } | null>;

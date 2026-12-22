@@ -21,7 +21,7 @@ import { clearTaskbarGameStatus, taskbarGameStatusRevision, updateTaskbarGameSta
 import { scanMods, scanModsReadOnly } from '../services/mods';
 import { CHAT_WHEEL_UNBIND_REQUIRED, mayHaveCustomChatWheelBindings } from '../services/chatWheel';
 import { recordCrashLaunchConfiguration, recordVanillaCrashLaunch } from '../services/crashAdvisories';
-import { acknowledgeLaunchPreflight, assertLaunchPreflightClear, assertNoConfirmedBreak, getLaunchPreflight } from '../services/launchPreflight';
+import { acknowledgeLaunchPreflight, assertLaunchPreflightClear, assertNoConfirmedBreak, getLaunchPreflight, getPanoramaUpdateNotice } from '../services/launchPreflight';
 import { auditInstalledSafety } from '../services/modSafetyAudit';
 import { pruneModQuarantine, pruneModSafetyPathCache } from '../services/modSafety';
 import { keepModTrial, assertNoModTrial, launchModTrial, resumeModTrial, reviewModTrial } from '../services/modTrial';
@@ -83,6 +83,11 @@ ipcMain.handle('launch-preflight', async () => {
     const path = getActiveDeadlockPath();
     if (!path) throw new Error('No Deadlock path configured');
     return getLaunchPreflight(path);
+});
+
+ipcMain.handle('panorama-update-notice', async () => {
+    const path = getActiveDeadlockPath();
+    return path ? getPanoramaUpdateNotice(path) : null;
 });
 
 ipcMain.handle('acknowledge-launch-preflight', async (_event, selection: unknown) => {

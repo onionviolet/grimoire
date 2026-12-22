@@ -83,6 +83,14 @@ export interface LaunchUnverified {
   detail?: string;
 }
 
+/** Enabled mods whose Panorama files the latest game update probably broke, for the notice shown before any launch. */
+export interface PanoramaUpdateNotice {
+  /** Fingerprint of the game build the findings are about. */
+  build: string;
+  /** Their Panorama files load something the game no longer provides, or replace files the update changed. */
+  mods: { modId: string; modName: string }[];
+}
+
 export interface LaunchPreflight {
   crashSuspects: LaunchCrashSuspect[];
   patchRisks: LaunchPatchRisk[];

@@ -11,12 +11,13 @@ import { showToast } from '../../stores/toastStore';
 
 const PATHS_SHOWN = 3;
 
-/** Mounted once. Opens only when a modded launch asks for review. */
+/** Mounted once. Opens when a modded launch asks for review, or read-only from the game update notice. */
 export function LaunchPreflightHost() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const review = useLaunchPreflightStore(state => state.review);
   const close = useLaunchPreflightStore(state => state.close);
+  const launching = useLaunchPreflightStore(state => state.settle !== null);
   const [busy, setBusy] = useState<'disable' | 'launch' | null>(null);
   const crashes = review?.crashSuspects ?? [];
   const risks = review?.patchRisks ?? [];
@@ -131,18 +132,18 @@ export function LaunchPreflightHost() {
           })}
         </ul>
       </section>}
-      {!blocked && <p className="text-xs text-text-secondary">{t('launchPreflight.verifyNote')}</p>}
+      {launching && !blocked && <p className="text-xs text-text-secondary">{t('launchPreflight.verifyNote')}</p>}
       <div className="flex flex-wrap justify-end gap-2">
         <Button variant="ghost" disabled={!!busy} onClick={() => finish(false)}>{t('common.actions.cancel')}</Button>
         <Button variant="secondary" disabled={!!busy} onClick={() => {
           finish(false);
           navigate('/recovery?focus=isolation');
         }}>{t('recovery.tools.isolationTitle')}</Button>
-        {!blocked && <Button variant="secondary" disabled={!!busy} isLoading={busy === 'launch'} onClick={() => void launchAnyway()}>
+        {launching && !blocked && <Button variant="secondary" disabled={!!busy} isLoading={busy === 'launch'} onClick={() => void launchAnyway()}>
           {t('launchPreflight.launchAnyway')}
         </Button>}
         {canDisable && modIds.length > 0 && <Button variant="primary" disabled={!!busy} isLoading={busy === 'disable'} onClick={() => void disableAndLaunch()}>
-          {t('launchPreflight.disableAndLaunch', { count: modIds.length })}
+          {t(launching ? 'launchPreflight.disableAndLaunch' : 'launchPreflight.disableOnly', { count: modIds.length })}
         </Button>}
       </div>
     </div>}

@@ -547,6 +547,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     // Launch
     launchModded: () => ipcRenderer.invoke('launch-modded'),
     getLaunchPreflight: () => ipcRenderer.invoke('launch-preflight'),
+    getPanoramaUpdateNotice: () => ipcRenderer.invoke('panorama-update-notice'),
     acknowledgeLaunchPreflight: (selection) => ipcRenderer.invoke('acknowledge-launch-preflight', selection),
     launchModTrial: (id: string, replaceIds: string[]) => ipcRenderer.invoke('launch-mod-trial', id, replaceIds),
     reviewModTrial: (id: string, replaceIds: string[]) => ipcRenderer.invoke('review-mod-trial', id, replaceIds),

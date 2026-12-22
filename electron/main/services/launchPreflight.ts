@@ -3,7 +3,7 @@ import { existsSync, promises as fs } from 'fs';
 import { basename, dirname, join } from 'path';
 import { setImmediate as yieldToEventLoop } from 'timers/promises';
 import { buildAssetClaimsIndex, type AssetClaimsIndex } from '../../../src/lib/assetClaims';
-import type { LaunchBrokenDependency, LaunchCrashSuspect, LaunchPatchRisk, LaunchPreflight, LaunchUnverified } from '../../../src/types/launchPreflight';
+import type { LaunchBrokenDependency, LaunchCrashSuspect, LaunchPatchRisk, LaunchPreflight, LaunchUnverified, PanoramaUpdateNotice } from '../../../src/types/launchPreflight';
 import { getUserDataPath } from '../utils/paths';
 import { dismissCrashAdvisory, getCrashAdvisories, refreshCrashAdvisories } from './crashAdvisories';
 import { indexPatchChanges, reviewPatchChanges } from './compatibility';
@@ -459,6 +459,48 @@ export async function getLaunchPreflight(deadlockPath: string): Promise<LaunchPr
     };
 }
 
+/** The promise is kept, so callers that overlap share one review. */
+let updateNotice: { signature: string; notice: Promise<PanoramaUpdateNotice> } | undefined;
+
+async function reviewPanoramaUpdate(deadlockPath: string, build: string, older: Set<string>): Promise<PanoramaUpdateNotice> {
+    const review = await getLaunchPreflight(deadlockPath);
+    const found = new Map<string, string>();
+    for (const { modId, modName } of [...review.brokenDependencies, ...review.patchRisks.filter(risk => risk.panoramaPaths.length)]) {
+        if (older.has(modId)) found.set(modId, modName);
+    }
+    return { build, mods: [...found].map(([modId, modName]) => ({ modId, modName })) };
+}
+
+/**
+ * The gate's Panorama findings for players who have not pressed Launch Modded,
+ * or who start the game from Steam and never meet the gate. Limited to mod
+ * files older than the installed game pak: a mod installed or updated after the
+ * game update is not something that update broke, and the gate still reviews it.
+ * Null means "ask again later": Steam is still writing the update, or the build
+ * cannot be read. The renderer asks on every focus, so an unchanged setup
+ * answers from the last result.
+ */
+export async function getPanoramaUpdateNotice(deadlockPath: string): Promise<PanoramaUpdateNotice | null> {
+    if (await steamInstallPending(deadlockPath)) return null;
+    const build = await foundryBuildFingerprintKey(deadlockPath).catch(() => '');
+    if (!build) return null;
+    // Nothing to compare until Grimoire has seen two builds.
+    if (!await currentPatchIndex(deadlockPath, build)) return { build, mods: [] };
+    const citadel = getCitadelPath(deadlockPath);
+    const modified = (path: string) => fs.stat(path).then(stat => stat.mtimeMs, () => 0);
+    // An unreadable date must not hide every mod.
+    const updatedAt = await modified(join(citadel, 'pak01_dir.vpk')) || Infinity;
+    const mods = await scanModsReadOnly(deadlockPath);
+    const signature = JSON.stringify([deadlockPath, build, await modified(join(citadel, 'gameinfo.gi')),
+        mods.map(mod => [mod.id, mod.path, mod.size, mod.installedAt, mod.enabled, mod.priority])]);
+    if (updateNotice?.signature === signature) return updateNotice.notice;
+    const older = new Set(mods.filter(mod => !(Date.parse(mod.installedAt) > updatedAt)).map(mod => mod.id));
+    const notice = reviewPanoramaUpdate(deadlockPath, build, older);
+    updateNotice = { signature, notice };
+    notice.catch(() => { if (updateNotice?.notice === notice) updateNotice = undefined; });
+    return notice;
+}
+
 /** Launch anyway. Only findings the gate reports right now can be acknowledged. */
 export async function acknowledgeLaunchPreflight(
     deadlockPath: string,
@@ -474,6 +516,7 @@ export async function acknowledgeLaunchPreflight(
         const buildKey = await foundryBuildFingerprintKey(deadlockPath);
         const state = await loadAcks(buildKey);
         state.keys = [...new Set([...state.keys, ...keys])].slice(-MAX_ACKNOWLEDGED);
+        updateNotice = undefined;
         await saveAcks(state).catch(error => console.warn('[launch-preflight] Could not save acknowledgement:', error));
     }
     return getLaunchPreflight(deadlockPath);
@@ -502,6 +545,7 @@ export async function assertNoConfirmedBreak(deadlockPath: string): Promise<void
 
 export function resetLaunchPreflightForTests(): void {
     patchIndex = undefined;
+    updateNotice = undefined;
     acks = undefined;
     stock = undefined;
     gameBinaries = undefined;

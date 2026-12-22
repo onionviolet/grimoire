@@ -5433,6 +5433,12 @@
     "openSettings": "Open settings",
     "hideGameinfoBanner": "Hide gameinfo banner until next launch",
     "hideGameinfoBannerShort": "Hide until next launch",
+    "panoramaUpdate": {
+      "message_one": "Deadlock updated. This HUD or menu mod may be broken: {{names}}",
+      "message_other": "Deadlock updated. {{count}} HUD or menu mods may be broken: {{names}}",
+      "review": "Review",
+      "hide": "Hide until the next game update"
+    },
     "modDrop": {
       "indicator": "Drop VPKs or archives to import",
       "busy": "An import is already running. Wait for it to finish, then drop those files again."
@@ -6524,6 +6530,8 @@
     "brokenOutranks": "This copy loads ahead of {{names}}, so it is the one the game uses.",
     "modelReason": "Its hero model predates the current camera setup, so that hero's camera may break. The game still starts.",
     "launchAnyway": "Launch anyway",
+    "disableOnly_one": "Disable it",
+    "disableOnly_other": "Disable {{count}} mods",
     "disableAndLaunch_one": "Disable it and launch",
     "disableAndLaunch_other": "Disable {{count}} mods and launch",
     "disableFailed": "Couldn't disable the flagged mods: {{error}}"

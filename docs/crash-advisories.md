@@ -61,6 +61,19 @@ another slot keeps the finding. Updating it or a new game build retires it.
 Setups recorded before this feature have no slots, so old errors stay quiet.
 Dismissing covers the same error from the same file in later sessions too.
 
+## Game update notice
+
+The launch review runs only on Launch Modded, so a player who starts Deadlock
+from Steam never sees it. After a game update, a banner names enabled mods whose
+Panorama files load something the game no longer has or replace files the update
+changed (`getPanoramaUpdateNotice`). It uses the launch review's findings, checks
+on startup, focus and mod changes, and waits while Steam is updating. Review
+opens the same dialog without a launch. Hiding lasts until the next game update.
+
+It needs two builds seen by Grimoire. Mod files newer than the installed game
+pak are left out: the update cannot have broken them. The launch review still
+covers those.
+
 ## Manual test
 
 Generate the intentionally broken HUD outside the game:

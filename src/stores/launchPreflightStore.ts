@@ -4,6 +4,7 @@ import { getLaunchPreflight } from '../lib/api';
 
 interface LaunchPreflightState {
   review: LaunchPreflight | null;
+  /** Null when the review was opened to read, not by a launch. The dialog then offers no launch. */
   settle: ((launch: boolean) => void) | null;
   close: (launch: boolean) => void;
 }
@@ -40,6 +41,27 @@ export async function confirmModdedLaunch(): Promise<boolean> {
   // A second launch click while the dialog is open replaces the first request.
   useLaunchPreflightStore.getState().settle?.(false);
   return new Promise<boolean>(settle => useLaunchPreflightStore.setState({ review, settle }));
+}
+
+/**
+ * Show what was found about these mods, without launching. Findings on other
+ * mods stay out, so Disable touches only the mods the player was told about.
+ * Resolves false when there is nothing to show.
+ */
+export async function openLaunchReview(modIds: string[]): Promise<boolean> {
+  const all = await getLaunchPreflight();
+  const about = (item: { modId?: string }) => item.modId !== undefined && modIds.includes(item.modId);
+  const review: LaunchPreflight = {
+    crashSuspects: all.crashSuspects.filter(about),
+    patchRisks: all.patchRisks.filter(about),
+    brokenDependencies: all.brokenDependencies.filter(about),
+    unverified: all.unverified.filter(about),
+  };
+  // A launch that asked meanwhile owns the dialog.
+  if (useLaunchPreflightStore.getState().settle) return true;
+  if (!hasLaunchFindings(review)) return false;
+  useLaunchPreflightStore.setState({ review });
+  return true;
 }
 
 /**

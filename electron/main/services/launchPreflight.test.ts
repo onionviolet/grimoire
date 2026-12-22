@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -37,6 +37,7 @@ import {
     acknowledgeLaunchPreflight,
     assertLaunchPreflightClear,
     getLaunchPreflight,
+    getPanoramaUpdateNotice,
     resetLaunchPreflightForTests,
 } from './launchPreflight';
 
@@ -201,5 +202,61 @@ describe('panel type lookups', () => {
         ticking = false;
         expect(seen).toHaveLength(types.length);
         expect(new Set(seen).size).toBe(types.length);
+    });
+});
+
+describe('panorama update notice', () => {
+    const layout = 'panorama/layout/hud/hud.vxml_c';
+    const updatedAt = new Date('2026-12-22T16:00:00Z');
+    let game: string;
+
+    beforeEach(() => {
+        const library = join(userData.dir, 'steamapps');
+        game = join(library, 'common', 'Deadlock');
+        mkdirSync(join(game, 'game', 'citadel'), { recursive: true });
+        const pak = join(game, 'game', 'citadel', 'pak01_dir.vpk');
+        writeFileSync(pak, '');
+        utimesSync(pak, updatedAt, updatedAt);
+        writeFileSync(join(library, 'appmanifest_1422450.acf'), '"StateFlags" "4"');
+        vi.mocked(foundryBuildDiff).mockResolvedValue({ fingerprint: 'build-a', baseline: false, changes: [{ path: layout, kind: 'changed' }] });
+        vi.mocked(parseVpkDirectoryCached).mockImplementation(path => path.includes('art') ? ['models/a.vmdl_c'] : [layout]);
+    });
+
+    const dated = (id: string, installedAt: string, enabled = true) => ({ ...mod(id, enabled), installedAt });
+
+    it('names enabled mods the update hit, not unrelated, disabled or newer ones', async () => {
+        vi.mocked(scanModsReadOnly).mockResolvedValue([dated('hud', '2026-12-01T00:00:00Z'), dated('art', '2026-12-01T00:00:00Z'),
+            dated('off', '2026-12-01T00:00:00Z', false)]);
+        expect(await getPanoramaUpdateNotice(game)).toEqual({ build: 'build-a', mods: [{ modId: 'hud', modName: 'hud' }] });
+        // The author's fix, installed after the update.
+        vi.mocked(scanModsReadOnly).mockResolvedValue([dated('hud', '2026-12-23T00:00:00Z')]);
+        expect((await getPanoramaUpdateNotice(game))?.mods).toEqual([]);
+    });
+
+    it('stays quiet until a second build was seen, and for game data findings', async () => {
+        vi.mocked(scanModsReadOnly).mockResolvedValue([dated('art', '2026-12-01T00:00:00Z')]);
+        vi.mocked(outdatedVdataSnapshot).mockReturnValue([{ entry: 'scripts/heroes.vdata_c', missing: 3, sample: ['a'] }]);
+        expect((await getPanoramaUpdateNotice(game))?.mods).toEqual([]);
+        resetLaunchPreflightForTests();
+        vi.mocked(foundryBuildDiff).mockResolvedValue({ fingerprint: 'build-a', baseline: true, changes: [] });
+        vi.mocked(scanModsReadOnly).mockResolvedValue([dated('hud', '2026-12-01T00:00:00Z')]);
+        expect((await getPanoramaUpdateNotice(game))?.mods).toEqual([]);
+    });
+
+    it('asks to be called again while Steam is updating', async () => {
+        writeFileSync(join(game, '..', '..', 'appmanifest_1422450.acf'), '"StateFlags" "1026"');
+        vi.mocked(scanModsReadOnly).mockResolvedValue([dated('hud', '2026-12-01T00:00:00Z')]);
+        expect(await getPanoramaUpdateNotice(game)).toBeNull();
+    });
+
+    it('reviews an unchanged setup once and drops a mod after Launch anyway', async () => {
+        vi.mocked(scanModsReadOnly).mockResolvedValue([dated('hud', '2026-12-01T00:00:00Z')]);
+        await Promise.all([getPanoramaUpdateNotice(game), getPanoramaUpdateNotice(game)]);
+        await getPanoramaUpdateNotice(game);
+        // One scan per call, plus one for the single shared review.
+        expect(vi.mocked(scanModsReadOnly)).toHaveBeenCalledTimes(4);
+        const { patchRisks } = await getLaunchPreflight(game);
+        await acknowledgeLaunchPreflight(game, { crashSuspectIds: [], patchRiskKeys: patchRisks.map(risk => risk.key) });
+        expect((await getPanoramaUpdateNotice(game))?.mods).toEqual([]);
     });
 });

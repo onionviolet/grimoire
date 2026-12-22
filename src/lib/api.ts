@@ -977,6 +977,10 @@ export function getLaunchPreflight(): Promise<import('../types/launchPreflight')
   return window.electronAPI.getLaunchPreflight();
 }
 
+export function getPanoramaUpdateNotice(): Promise<import('../types/launchPreflight').PanoramaUpdateNotice | null> {
+  return window.electronAPI.getPanoramaUpdateNotice();
+}
+
 export function acknowledgeLaunchPreflight(selection: { crashSuspectIds: string[]; patchRiskKeys: string[] }): Promise<import('../types/launchPreflight').LaunchPreflight> {
   return window.electronAPI.acknowledgeLaunchPreflight(selection);
 }
