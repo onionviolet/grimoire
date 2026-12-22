@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync } from 'fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const userData = { dir: '' };
@@ -24,13 +24,14 @@ vi.mock('./vdataCheck', () => ({
     vdataCheckState: vi.fn(() => 'done'),
 }));
 vi.mock('./vpk', () => ({ parseVpkDirectoryCached: vi.fn(() => []), parseVpkEntryIndex: vi.fn(() => []) }));
-vi.mock('./panoramaDependencies', () => ({ panoramaPanelUses: vi.fn(async () => []), panoramaReferences: vi.fn(async () => []), vpkmergeProblem: vi.fn(async () => null), doubleStyleLoads: vi.fn(() => []) }));
+vi.mock('./panoramaDependencies', () => ({ panelTypeNamedIn: vi.fn(() => true), panoramaPanelUses: vi.fn(async () => []), panoramaReferences: vi.fn(async () => []), vpkmergeProblem: vi.fn(async () => null), doubleStyleLoads: vi.fn(() => []) }));
 
 import { dismissCrashAdvisory, getCrashAdvisories } from './crashAdvisories';
 import { foundryBuildDiff, foundryBuildFingerprintKey } from './foundryCatalog';
 import { scanModsReadOnly } from './mods';
 import { outdatedVdataSnapshot } from './vdataCheck';
-import { parseVpkDirectoryCached } from './vpk';
+import { panelTypeNamedIn, panoramaPanelUses } from './panoramaDependencies';
+import { parseVpkDirectoryCached, parseVpkEntryIndex } from './vpk';
 import {
     LAUNCH_PREFLIGHT_REQUIRED,
     acknowledgeLaunchPreflight,
@@ -150,5 +151,55 @@ describe('launch preflight', () => {
     it('lets the launch through when nothing is flagged', async () => {
         vi.mocked(scanModsReadOnly).mockResolvedValue([mod('fine')]);
         await expect(assertLaunchPreflightClear('/game')).resolves.toBeUndefined();
+    });
+});
+
+describe('panel type lookups', () => {
+    const LAYOUT = 'panorama/layout/hud.vxml_c';
+    const types = ['Panel', 'Label', 'CitadelGone', 'Image', 'Button'];
+    let game: string;
+
+    beforeEach(() => {
+        game = join(userData.dir, 'game-root');
+        for (const file of ['game/citadel/bin/win64/client.dll', 'game/bin/win64/panorama.dll', 'game/bin/win64/panoramauiclient.dll']) {
+            mkdirSync(dirname(join(game, file)), { recursive: true });
+            writeFileSync(join(game, file), 'binary');
+        }
+        vi.mocked(scanModsReadOnly).mockResolvedValue([mod('hud')]);
+        vi.mocked(parseVpkDirectoryCached).mockReturnValue([LAYOUT]);
+        vi.mocked(parseVpkEntryIndex).mockReturnValue([{ path: LAYOUT, crc: 1, size: 1 }] as ReturnType<typeof parseVpkEntryIndex>);
+        vi.mocked(panoramaPanelUses).mockResolvedValue(types.map((type, line) => ({ from: LAYOUT, type, root: false, line })));
+        vi.mocked(panelTypeNamedIn).mockReset().mockImplementation(type => type !== 'CitadelGone');
+    });
+
+    afterEach(() => {
+        vi.mocked(parseVpkEntryIndex).mockReturnValue([]);
+        vi.mocked(panoramaPanelUses).mockResolvedValue([]);
+    });
+
+    it('searches the game binaries once per type and build, not once per review', async () => {
+        const first = await getLaunchPreflight(game);
+        expect(first.brokenDependencies.map(item => item.missing)).toEqual(['CitadelGone']);
+        expect(panelTypeNamedIn).toHaveBeenCalledTimes(types.length);
+        expect(await getLaunchPreflight(game)).toEqual(first);
+        expect(panelTypeNamedIn).toHaveBeenCalledTimes(types.length);
+
+        vi.mocked(foundryBuildFingerprintKey).mockResolvedValue('build-b');
+        vi.mocked(panelTypeNamedIn).mockReturnValue(true);
+        expect((await getLaunchPreflight(game)).brokenDependencies).toEqual([]);
+        expect(panelTypeNamedIn).toHaveBeenCalledTimes(types.length * 2);
+    });
+
+    it('lets the event loop run between lookups', async () => {
+        let turns = 0;
+        let ticking = true;
+        const tick = () => { turns++; if (ticking) setImmediate(tick); };
+        setImmediate(tick);
+        const seen: number[] = [];
+        vi.mocked(panelTypeNamedIn).mockImplementation(() => { seen.push(turns); return true; });
+        await getLaunchPreflight(game);
+        ticking = false;
+        expect(seen).toHaveLength(types.length);
+        expect(new Set(seen).size).toBe(types.length);
     });
 });

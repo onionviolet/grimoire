@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
-import { existsSync, promises as fs, readFileSync } from 'fs';
+import { existsSync, promises as fs } from 'fs';
 import { basename, dirname, join } from 'path';
+import { setImmediate as yieldToEventLoop } from 'timers/promises';
 import { buildAssetClaimsIndex, type AssetClaimsIndex } from '../../../src/lib/assetClaims';
 import type { LaunchBrokenDependency, LaunchCrashSuspect, LaunchPatchRisk, LaunchPreflight, LaunchUnverified } from '../../../src/types/launchPreflight';
 import { getUserDataPath } from '../utils/paths';
@@ -171,23 +172,37 @@ function stockPaths(deadlockPath: string, buildKey: string): StockIndex | null {
     return stock.index;
 }
 
-let gameBinaries: { buildKey: string; root: string; binaries: Buffer[] } | undefined;
+interface GameBinaries { buildKey: string; root: string; binaries: Buffer[]; named: Map<string, boolean> }
+let gameBinaries: GameBinaries | undefined;
 
 /**
  * The binaries that register Panorama panel types, cached per build. Null when
  * the registration files are unavailable. Retry failures on the next review.
  */
-function panelTypeBinaries(deadlockPath: string, buildKey: string): Buffer[] | null {
-    if (gameBinaries?.buildKey === buildKey && gameBinaries.root === deadlockPath) return gameBinaries.binaries;
+async function panelTypeBinaries(deadlockPath: string, buildKey: string): Promise<GameBinaries | null> {
+    if (gameBinaries?.buildKey === buildKey && gameBinaries.root === deadlockPath) return gameBinaries;
     const paths = [join(getCitadelPath(deadlockPath), 'bin', 'win64', 'client.dll'),
         join(deadlockPath, 'game', 'bin', 'win64', 'panorama.dll'), join(deadlockPath, 'game', 'bin', 'win64', 'panoramauiclient.dll')];
-    let binaries: Buffer[] | null;
     try {
-        binaries = paths.map(path => readFileSync(path));
+        const binaries = await Promise.all(paths.map(path => fs.readFile(path)));
         if (binaries.some(binary => !binary.length)) return null;
-    } catch { binaries = null; }
-    if (binaries) gameBinaries = { buildKey, root: deadlockPath, binaries };
-    return binaries;
+        return gameBinaries = { buildKey, root: deadlockPath, binaries, named: new Map() };
+    } catch { return null; }
+}
+
+/**
+ * Whether the game names each type. One lookup scans about 70 MB and a HUD mod
+ * uses over a hundred types, so searching them in one go froze the app for more
+ * than a second on each of a launch's three reviews. Answers are kept for the
+ * build, and the event loop runs between lookups.
+ */
+async function lookUpPanelTypes(types: Iterable<string>, { binaries, named }: GameBinaries): Promise<ReadonlyMap<string, boolean>> {
+    for (const type of new Set(types)) {
+        if (named.has(type)) continue;
+        named.set(type, panelTypeNamedIn(type, binaries));
+        await yieldToEventLoop();
+    }
+    return named;
 }
 
 // Steam AppState bits (appmanifest StateFlags). 4 alone is a ready install; 64 (running) is not a problem.
@@ -342,12 +357,12 @@ async function reviewDependencies(deadlockPath: string, scan: Scan, buildKey: st
         for (const use of panels) if (!masked(scan, mod, use.from)) uses.push([mod, use]);
     }
     const needsTypes = uses.some(([, use]) => !use.root && base.has(use.from));
-    const binaries = needsTypes ? panelTypeBinaries(deadlockPath, buildKey) : null;
+    const binaries = needsTypes ? await panelTypeBinaries(deadlockPath, buildKey) : null;
     if (needsTypes && !binaries) review.unverified.push({ reason: 'panels-incomplete' });
     if (binaries) {
         const defined = new Set(uses.filter(([, use]) => use.root).map(([, use]) => use.type));
-        const named = new Map<string, boolean>();
-        const known = (type: string) => defined.has(type) || (named.get(type) ?? named.set(type, panelTypeNamedIn(type, binaries)).get(type)!);
+        const named = await lookUpPanelTypes(uses.filter(([, use]) => !use.root && base.has(use.from) && !defined.has(use.type)).map(([, use]) => use.type), binaries);
+        const known = (type: string) => defined.has(type) || named.get(type) === true;
         const reported = new Set<string>();
         for (const [mod, use] of uses) {
             if (use.root || !base.has(use.from) || known(use.type) || reported.has(`${use.from}|${use.type}`)) continue;
