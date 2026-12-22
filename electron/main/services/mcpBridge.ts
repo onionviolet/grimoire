@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
@@ -51,6 +51,34 @@ function refuse(res: ServerResponse, status: number): void {
     res.writeHead(status, { 'Connection': 'close', 'Cache-Control': 'no-store' }).end();
 }
 
+function listen(server: Server, port: number): Promise<void> {
+    return new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(port, HOST, () => {
+            server.removeListener('error', reject);
+            resolve();
+        });
+    });
+}
+
+/**
+ * Windows reserves blocks of ports out of the range it hands to outgoing
+ * connections, and picks different blocks after a restart. A port the system
+ * chose (0) comes from that range and can be reserved later. These sit above
+ * the range some PCs use (from 1024) and below the usual ones (from 32768).
+ */
+async function listenOnLastingPort(server: Server): Promise<void> {
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+        try {
+            return await listen(server, randomInt(20_000, 32_000));
+        } catch (error) {
+            const code = (error as NodeJS.ErrnoException).code;
+            if (code !== 'EACCES' && code !== 'EADDRINUSE') throw error;
+        }
+    }
+    await listen(server, 0);
+}
+
 function stop(server: Server): void {
     disconnectReviews();
     server.close();
@@ -95,17 +123,23 @@ async function start(): Promise<void> {
     server.maxConnections = 24;
 
     try {
-        await new Promise<void>((resolve, reject) => {
-            server.once('error', reject);
-            server.listen(credentials.port, HOST, () => {
-                server.removeListener('error', reject);
-                resolve();
-            });
-        });
+        let moved = false;
+        try {
+            if (stored) await listen(server, stored.port);
+            else await listenOnLastingPort(server);
+        } catch (error) {
+            // Windows (Hyper-V, WSL) can reserve the saved port, and binding it then fails with
+            // EACCES until the reservation goes away. Move to a free port and keep the token.
+            // EADDRINUSE is left alone: another program may only hold the port for a while.
+            if (!stored || (error as NodeJS.ErrnoException).code !== 'EACCES') throw error;
+            await listenOnLastingPort(server);
+            moved = true;
+        }
         const address = server.address();
         if (!address || typeof address === 'string') throw new Error('Local MCP listener has no address');
         credentials.port = address.port;
-        if (!stored) await saveCredentials(path, credentials);
+        if (!stored || moved) await saveCredentials(path, credentials);
+        if (moved) console.warn('[MCP] The saved port is reserved by the system. Moved to a new port: copy the client config again.');
         if (!enabled()) {
             stop(server);
             return;

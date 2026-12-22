@@ -1,4 +1,5 @@
-import { request } from 'node:http';
+import { createServer, request } from 'node:http';
+import { Server } from 'node:net';
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -104,6 +105,60 @@ describe('Grimoire MCP', () => {
         expect(reconnected.url).toBe(url);
         expect(reconnected.headers.Authorization === headers.Authorization).toBe(true);
         expect((await post(url, headers, 'initialize', params)).status).toBe(200);
+    });
+
+    it('moves to a new port when the system reserves the saved one, and stays there', async () => {
+        const before = await connect();
+        const savedPort = Number(new URL(before.url).port);
+        optedIn = false;
+        await syncMcpWithSettings();
+
+        const listen = Server.prototype.listen;
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const reserved = vi.spyOn(Server.prototype, 'listen').mockImplementation(function (this: Server, ...args: unknown[]) {
+            if (args[0] === savedPort) {
+                queueMicrotask(() => this.emit('error', Object.assign(new Error('reserved'), { code: 'EACCES' })));
+                return this;
+            }
+            return Reflect.apply(listen, this, args) as Server;
+        });
+        try {
+            const moved = await connect();
+            expect(moved.url).not.toBe(before.url);
+            const movedPort = Number(new URL(moved.url).port);
+            expect(movedPort).toBeGreaterThanOrEqual(20_000);
+            expect(movedPort).toBeLessThan(32_000);
+            expect(moved.headers).toEqual(before.headers);
+            expect((await post(moved.url, moved.headers, 'tools/list')).status).toBe(200);
+            expect(warn).toHaveBeenCalledWith(expect.stringContaining('copy the client config again'));
+
+            optedIn = false;
+            await syncMcpWithSettings();
+            expect((await connect()).url).toBe(moved.url);
+        } finally {
+            reserved.mockRestore();
+            warn.mockRestore();
+        }
+    });
+
+    it('keeps the saved port when another program holds it', async () => {
+        const { url } = await connect();
+        optedIn = false;
+        await syncMcpWithSettings();
+        const other = createServer();
+        await new Promise<void>(resolve => other.listen(Number(new URL(url).port), '127.0.0.1', resolve));
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            optedIn = true;
+            await syncMcpWithSettings();
+            expect(await getMcpStatus()).toEqual({ state: 'unavailable' });
+        } finally {
+            warn.mockRestore();
+            await new Promise(resolve => other.close(resolve));
+        }
+        optedIn = false;
+        await syncMcpWithSettings();
+        expect((await connect()).url).toBe(url);
     });
 
     it('only offers proposals, never remote approval, and validates arguments before reading mods', async () => {

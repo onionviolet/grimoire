@@ -13,6 +13,8 @@ Turn on **Settings > Experimental Features > AI integration (MCP)**. Grimoire op
 2. For Codex, paste the TOML into your user-level `~/.codex/config.toml`. For a client that accepts an `mcpServers` JSON object, add the `grimoire` entry to its user-level MCP settings. The connection requires a client that supports local Streamable HTTP with custom headers.
 3. Reload your client or start a new session. Keep Grimoire running. Try asking “Is my setup ready to play?”, “Why aren't my enabled mods loading?” or “Look at the latest Deadlock crash and tell me whether it mentions any installed mods.”
 
+If the client stops connecting after a restart, copy the config again. Windows sometimes reserves the saved port for itself, and Grimoire then moves to a new one. The access key stays the same.
+
 | Tool | What it can inspect |
 |---|---|
 | `get_grimoire_status` | App version, game configuration, search path status and pending metadata recovery |
