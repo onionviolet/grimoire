@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented here. Format is loosely based on [Keep a Changelog](https://keepachangelog.com/), and the project adheres to semantic versioning.
 
+## [1.36.69] - 2026-12-21
+
+### Speed
+- The first start after an update no longer freezes while the ad blocker is prepared. Grimoire prepares it when you open the Browser page, and no site loads there until it is ready.
+- The check before launching Deadlock no longer freezes Grimoire for over a second each time. The first check after starting can still pause briefly.
+
+### AI integration
+- The local MCP server starts again when Windows has reserved its saved port. It moves to a new port and keeps the same access key. If it moved, copy the client config from Settings into your AI app again.
+
+Close Deadlock and Grimoire before running the Windows installer.
+
 ## [1.36.68] - 2026-12-21
 
 ### Speed
