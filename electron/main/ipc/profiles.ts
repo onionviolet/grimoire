@@ -7,6 +7,7 @@ import {
     createProfileFromGameBananaIds,
     updateProfile,
     applyProfile,
+    compareProfileHud,
     previewProfile,
     deleteProfile,
     renameProfile,
@@ -81,6 +82,12 @@ ipcMain.handle('update-profile', async (_, profileId: string, crosshairSettings?
 });
 
 // apply-profile
+ipcMain.handle('compare-profile-hud', (_, id: string) => {
+    const path = getActiveDeadlockPath();
+    if (!path) throw new Error('No Deadlock path configured');
+    return compareProfileHud(path, id);
+});
+
 ipcMain.handle('preview-profile', async (_, profileId: string, mappings?: import('../../../src/types/electron').ProfileApplyMapping[]) => {
     const deadlockPath = getActiveDeadlockPath();
     if (!deadlockPath) throw new Error('No Deadlock path configured');

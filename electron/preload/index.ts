@@ -819,6 +819,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     createProfileFromGameBananaIds: (args: { name: string; gameBananaIds: number[] }) =>
         ipcRenderer.invoke('create-profile-from-gamebanana-ids', args),
     updateProfile: (profileId, crosshairSettings, shuffle, backupName) => ipcRenderer.invoke('update-profile', profileId, crosshairSettings, shuffle, backupName),
+    compareProfileHud: id => ipcRenderer.invoke('compare-profile-hud', id),
     previewProfile: (profileId, mappings) => ipcRenderer.invoke('preview-profile', profileId, mappings),
     applyProfile: (profileId, reviewToken, mappings) => ipcRenderer.invoke('apply-profile', profileId, reviewToken, mappings),
     listProfileRecoveryPoints: () => ipcRenderer.invoke('list-profile-recovery-points'),

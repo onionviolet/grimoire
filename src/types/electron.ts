@@ -1715,6 +1715,7 @@ export interface ElectronAPI {
     createProfile: (name: string, crosshairSettings?: ProfileCrosshairSettings, shuffle?: ProfileShuffle) => Promise<Profile>;
     createProfileFromGameBananaIds: (args: { name: string; gameBananaIds: number[] }) => Promise<Profile>;
     updateProfile: (profileId: string, crosshairSettings?: ProfileCrosshairSettings, shuffle?: ProfileShuffle, backupName?: string) => Promise<Profile & { previousName?: string }>;
+    compareProfileHud: (profileId: string) => Promise<HudComparison>;
     previewProfile: (profileId: string, mappings?: ProfileApplyMapping[]) => Promise<ProfileApplyPreview>;
     applyProfile: (profileId: string, reviewToken?: string, mappings?: ProfileApplyMapping[]) => Promise<ApplyProfileResult>;
     listProfileRecoveryPoints: () => Promise<import('./profileRecovery').ProfileRecoverySummary[]>;
@@ -2236,6 +2237,12 @@ export interface ProfileApplyEntry {
     status: 'matched' | 'changed' | 'missing' | 'replaced' | 'ambiguous' | 'mapped' | 'dormant';
     modName?: string;
     modId?: string;
+}
+
+export interface HudComparison {
+    unresolved: number;
+    total: number;
+    changes: { path: string; saved?: string; current?: string; changedFile: boolean }[];
 }
 
 export interface ProfileApplyPreview {

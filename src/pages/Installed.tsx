@@ -3921,7 +3921,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
         />
       )}
 
-      <InstalledIssuesModal open={issuesOpen} onClose={() => setIssuesOpen(false)} mods={mods}
+      <InstalledIssuesModal onIsolate={() => { setIssuesOpen(false); navigate('/recovery?focus=isolation'); }} open={issuesOpen} onClose={() => setIssuesOpen(false)} mods={mods}
         onIdentifyUnknown={targets => openBulkUnknownFix(targets)} />
 
       <DeleteModsModal

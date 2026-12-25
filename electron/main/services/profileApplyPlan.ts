@@ -71,7 +71,7 @@ export function buildProfileApplyPlan(profile: Profile, mods: Mod[], getMeta: Me
         toEnable: mods.filter(mod => !mod.enabled && matches.get(mod.id)?.enabled).map(mod => mod.name),
         toDisable: mods.filter(mod => mod.enabled && mod.mountOrder !== -1 && !matches.get(mod.id)?.enabled).map(mod => mod.name),
         localMods: mods.filter(mod => mod.mountOrder !== -1 && !mod.activationDormant).map(mod => ({ id: mod.id, name: mod.name, fileName: mod.fileName })) };
-    return { preview, matches };
+    return { preview, matches, rank };
 }
 
 export function assertProfileReview(preview: ProfileApplyPreview, reviewToken?: string): void {
