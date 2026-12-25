@@ -38,35 +38,66 @@ export async function patchReport(citadel: string, from = baseline, request = gi
         truncated:diff.files.length>=300, files, link:'https://github.com/'+repo+'/compare/'+from+'...'+sha };
 }
 
-// Off by default. Never send local build, paths or inventory to GitHub.
+type Dashboard=import('../../../src/types/patchIntel').PatchDashboard;
+
 export function startPatchWatch(folder:string, game:()=>string|null|undefined) {
-    let busy=false;
     const target=join(folder,'deadlock-patches.json');
-    async function check(){
-        const root=game();
-        if (!root || busy) return;
-        busy=true;
+    const preference=join(folder,'patch-checks.json');
+    let failed=false, automatic=true, active:Promise<void>|undefined;
+    let last:Dashboard['report'];
+    let lastRoot:string|undefined;
+    const ready=Promise.all([
+        readFile(preference,'utf8').then(s=>{automatic=JSON.parse(s)===true;}).catch((err)=>{automatic=err.code==='ENOENT';}),
+        readFile(target,'utf8').then(s=>{
+            const saved=JSON.parse(s);
+            if(saved.inventory?.snapshot && saved.root===game()){last=saved;lastRoot=saved.root;}
+        }).catch(()=>{})
+    ]);
+    async function run(root:string){
+        const old=lastRoot===root?last:undefined;
         try {
-            const old=await readFile(target,'utf8').then(s=>JSON.parse(s)).catch(()=>null);
-            const report=await patchReport(join(root,'game','citadel'),old?.aligned && !old.truncated ? old.sha : old?.from ?? baseline);
-            // Recheck installed providers even if the tracker did not move.
-            // A profile reorder or a restored mod can change the winner.
-            if (report.sha===old?.sha && old.inventory) {
+            const { inspectPatch } = await import('./patchInventory');
+            let report;
+            try {
+                report=await patchReport(join(root,'game','citadel'),old?.aligned && !old.truncated ? old.sha : old?.from ?? baseline);
+            }catch(error){
+                // Capture the installed resources even during a GitHub outage.
+                const { snapshot }=await import('./patchSnapshots');
+                await snapshot(folder,root);
+                throw error;
+            }
+            if (old && report.sha===old.sha) {
                 report.files=old.files;
                 report.from=old.from;
                 report.link=old.link;
                 report.truncated=old.truncated;
             }
-            const { inspectPatch } = await import('./patchInventory');
-            const inventory = await inspectPatch(root, report.files);
+            const inventory=await inspectPatch(root,report.files,folder);
             const version=await readFile(join(root,'game','citadel','steam.inf'),'utf8');
-            if (game()!==root || version.match(/^ClientVersion=(\d+)/m)?.[1]!==report.local) return;
-            await writeFile(target+'.tmp',JSON.stringify({...report,inventory},null,2));
+            if(game()!==root||version.match(/^ClientVersion=(\d+)/m)?.[1]!==report.local)throw Error('Game changed during check');
+            const result={...report,inventory};
+            await writeFile(target+'.tmp',JSON.stringify({...result,root}));
             await rename(target+'.tmp',target);
-            console.info('[patch-intel]', report.build, report.files.length, target);
-        } catch(err){console.warn('[patch-intel] retaining last successful report',err);}
-        finally { busy=false; }
+            last=result;lastRoot=root;failed=false;
+        }catch(error){failed=true;console.warn('[patch-intel] retaining last successful report',error);}
+    }
+    async function check(manual=false){
+        await ready;
+        const root=game();
+        if(!root){failed=true;return;}
+        if(!manual&&!automatic)return;
+        if(!active)active=run(root).finally(()=>{active=undefined;});
+        await active;
     }
     void check();
-    setInterval(()=>void check(), 3600000).unref();
+    setInterval(()=>void check(),3600000).unref();
+    return async (action:unknown):Promise<Dashboard>=>{
+        await ready;
+        if(typeof action==='boolean'){
+            await writeFile(preference,JSON.stringify(action));
+            automatic=action;
+            if(action)void check();
+        }else if(action==='refresh')await check(true);
+        return {automatic,busy:!!active,failed,report:lastRoot===game()?last:undefined};
+    };
 }

@@ -1,6 +1,6 @@
 # Deadlock patch intelligence
 
-Set `GRIMOIRE_PATCH_INTEL=1` before launching a Grimoire build containing this change to check SteamTracking at startup and hourly. The main process writes `deadlock-patches.json` to Electron userData. Each report records the tracker and installed versions, changed resources, mounted winners, unreadable inputs and shared event files. A version mismatch is a preview. A failed fetch leaves the previous timestamp intact. A comparison with 300 files is partial. The first comparison starts from build 6938.
+Grimoire checks SteamTracking at startup and hourly by default. Open Installed > Issues > Patch intelligence to pause checks, refresh, inspect conflicts and restore existing mod backups. Stock snapshots in userData/patch-stock retain ability, hero, mode, layout and sound event resources by build. The previous local build is a comparison point, not proof of the author’s base. The main process writes `deadlock-patches.json` to Electron userData. Each report records the tracker and installed versions, changed resources, mounted winners, unreadable inputs and shared event files. A version mismatch is a preview. A failed fetch leaves the previous timestamp intact. A comparison with 300 files is partial. The first comparison starts from build 6938.
 
 ## Local review
 

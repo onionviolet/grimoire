@@ -953,6 +953,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
     // Updater
     updater: {
+        patchIntel: (action) => ipcRenderer.invoke('patch-intel:status', action),
         getVersion: () => ipcRenderer.invoke('updater:getVersion'),
         getStatus: () => ipcRenderer.invoke('updater:getStatus'),
         getInstallSource: () => ipcRenderer.invoke('updater:getInstallSource'),

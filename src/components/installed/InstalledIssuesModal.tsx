@@ -1,3 +1,4 @@
+import { PatchDashboard } from './PatchDashboard';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Bone, Camera, CameraOff, CircleHelp, FileWarning, Info, PowerOff, Wrench } from 'lucide-react';
@@ -258,6 +259,7 @@ export function InstalledIssuesModal({ open, onClose, mods, onIdentifyUnknown }:
       <ProgressBar value={operation.done} max={operation.total} indeterminate={operation.total === 1} label={progressText} />
     </div>}
     <ModalBody>
+      {open && <PatchDashboard busy={busy} />}
       {(!ready || !currentReview || currentReview.kind === 'loading') && <p className="mb-3 text-xs text-text-secondary" role="status">{t('installed.repairs.checking')}</p>}
       {currentReview?.kind === 'failed' && <div className="mb-3 space-y-2">
         <p className="text-xs text-state-warning" role="alert">{t('installed.repairs.failed', { error: currentReview.error })}</p>
