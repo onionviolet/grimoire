@@ -27,6 +27,7 @@ import {
     setPerformanceAdvancedConvars,
     clearPerformanceConvars,
     setExtraPresetResolver,
+    setPersonalPresetReader,
     setPerformanceConvarOverride,
     setPerformanceConvarOverrideEnabled,
     setPerformanceKeepObjectDetail,
@@ -54,6 +55,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    setPersonalPresetReader(() => []);
     rmSync(gameRoot, { recursive: true, force: true });
 });
 
@@ -1962,5 +1964,27 @@ describe('object detail switch', () => {
 
     it('needs an applied preset', () => {
         expect(setPerformanceKeepObjectDetail(gameRoot, true).state).toBe('error');
+    });
+});
+
+describe('personal performance presets', () => {
+    const id = 'local-00000000-1111-2222-3333-444444444444';
+    it('applies only local values, reopens and restores the original file', () => {
+        setPersonalPresetReader(() => [{ id, name: 'Practice', text: 'fps_max 144\nmy_local_setting = 2' }]);
+        expect(listPerformancePresets().find(p => p.id === id)?.settingCount).toBe(2);
+        expect(applyPerformanceConfig(gameRoot, { presetId: id }).state).toBe('applied');
+        expect(read()).toMatch(/my_local_setting\s+"2"/);
+        expect(getPerformanceConfigStatus(gameRoot).appliedPresetId).toBe(id);
+        expect(getPerformanceConfigStatus(gameRoot).outdated).toBeFalsy();
+        removePerformanceConfig(gameRoot);
+        expect(read().trim()).toBe(STOCK.trim());
+    });
+
+    it('never substitutes a bundled preset for missing, duplicate or unsafe input', () => {
+        for (const text of ['', 'x 1\nX 2', 'x "1"}', '__proto__ 3', 'x 1;exec test', CLASSIFICATION.optInKeys[0].key + ' 1']) {
+            setPersonalPresetReader(() => [{ id, name: 'Practice', text }]);
+            expect(applyPerformanceConfig(gameRoot, { presetId: id }).state).toBe('error');
+            expect(read()).toBe(STOCK);
+        }
     });
 });

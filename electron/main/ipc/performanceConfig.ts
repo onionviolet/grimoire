@@ -5,6 +5,7 @@ import { getGameinfoPath } from '../services/deadlock';
 import { listEditorCandidates, openInEditor } from '../services/externalEditor';
 import {
     applyPerformanceConfig,
+    setPersonalPresetReader,
     getPerformanceConfigStatus,
     listPerformancePresets,
     reapplyWipedPerformanceConfig,
@@ -32,6 +33,8 @@ import type {
     PerformanceLatestInfo,
     PerformancePresetSummary,
 } from '../../../src/types/electron';
+
+setPersonalPresetReader(() => loadSettings().personalPerformancePresets ?? []);
 
 // The preset and opt-in selection the renderer passes in are only a request:
 // the service validates the preset id and drops opt-in keys the chosen preset

@@ -83,6 +83,9 @@ export default function PerformanceConfigCard() {
   const [latest, setLatest] = useState<PerformanceLatestInfo | null>(null);
   const [busy, setBusy] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [localName, setLocalName] = useState('');
+  const [localText, setLocalText] = useState('');
+  const [localError, setLocalError] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
   const settings = useAppStore((s) => s.settings);
@@ -124,7 +127,8 @@ export default function PerformanceConfigCard() {
 
   // Default on: these presets mirror living community configs. A deliberate
   // rollback to an older version still beats tracking.
-  const trackLatest = settings?.performanceTrackLatest !== false;
+  const personal = selectedId.startsWith('local-');
+  const trackLatest = !personal && settings?.performanceTrackLatest !== false;
   const pinned = !!selected && hasPinnedVersion(settings, selected);
   // The upstream release tracking writes, when no bundled release matches it.
   const trackedRelease =
@@ -234,7 +238,7 @@ export default function PerformanceConfigCard() {
   ) =>
     run(async () => {
       let target = version;
-      if (track && version === preset.versions[0].version) {
+      if (track && !preset.id.startsWith('local-') && version === preset.versions[0].version) {
         const info = await checkPerformanceLatest(preset.id).catch(() => null);
         if (info) setLatest(info);
         if (info?.version && !info.matchesBundled) target = 'latest';
@@ -266,7 +270,7 @@ export default function PerformanceConfigCard() {
     const version = savedVersion(next, preset);
     const result = await write(preset, version, savedOptIns(next, preset, version));
     if (result?.state !== 'applied') return;
-    showToast(t('performance.switched', { preset: t(`performance.preset.tier.${preset.tier}`) }), {
+    showToast(t('performance.switched', { preset: preset.id.startsWith('local-') ? preset.name : t(`performance.preset.tier.${preset.tier}`) }), {
       tone: 'success',
       actionLabel: t('common.actions.undo'),
       onAction: () => {
@@ -450,6 +454,29 @@ export default function PerformanceConfigCard() {
 
   const overrideCount = status?.overrideCount ?? 0;
   const sortedPresets = sortPresetsByTier(presets);
+  const personalPresets = Array.isArray(settings?.personalPerformancePresets)
+    ? settings.personalPerformancePresets.filter(p => p && typeof p.id === 'string' && typeof p.text === 'string' && typeof p.name === 'string')
+    : [];
+  const storeLocal = async (removeId?: string) => {
+    if (!settings || busy) return;
+    setLocalError(false);
+    const entry = { id: 'local-' + crypto.randomUUID(), name: localName.trim(), text: localText.trim() };
+    const next = removeId ? personalPresets.filter(p => p.id !== removeId) : [...personalPresets, entry];
+    setBusy(true);
+    try {
+      await saveSettings({ ...settings, personalPerformancePresets: next });
+      const updated = await listPerformancePresets();
+      if (removeId ? updated.some(p => p.id === removeId) : !updated.some(p => p.id === entry.id)) {
+        const current = useAppStore.getState().settings;
+        if (current && !removeId) await saveSettings({ ...current, personalPerformancePresets:
+          current.personalPerformancePresets?.filter(p => p.id !== entry.id) });
+        setLocalError(true);
+        return;
+      }
+      setPresets(updated);
+      if (!removeId) { setLocalName(''); setLocalText(''); }
+    } catch { setLocalError(true); } finally { setBusy(false); }
+  };
 
   return (
     <Card
@@ -521,7 +548,7 @@ export default function PerformanceConfigCard() {
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline justify-between gap-2">
                   <span className="text-sm font-medium text-text-primary">
-                    {t(`performance.preset.tier.${preset.tier}`)}
+                    {preset.id.startsWith('local-') ? preset.name : t(`performance.preset.tier.${preset.tier}`)}
                   </span>
                   {preset.isDefault && (
                     <span className="text-xs text-text-secondary">{t('performance.preset.recommended')}</span>
@@ -542,11 +569,11 @@ export default function PerformanceConfigCard() {
                     </span>
                   )}
                   <span className="min-w-0 truncate" title={preset.name}>
-                    {preset.author}
+                    {preset.id.startsWith('local-') ? t('performance.personal.local') : preset.author}
                   </span>
                 </span>
                 <span className="mt-2 block text-xs text-text-secondary">
-                  {t(`performance.preset.tierBlurb.${preset.tier}`)}
+                  {preset.id.startsWith('local-') ? t('performance.personal.count', { count: preset.settingCount }) : t(`performance.preset.tierBlurb.${preset.tier}`)}
                   {preset.writesDisplaySettings && <span className="mt-1 block font-medium text-text-primary">
                     {t('performance.video.displayNotice')}
                   </span>}
@@ -556,6 +583,37 @@ export default function PerformanceConfigCard() {
           );
         })}
       </div>
+
+      <details className="border-t border-border px-5 py-3 text-sm text-text-primary">
+        <summary className="cursor-pointer font-medium">{t('performance.personal.title')}</summary>
+        <div className="mt-3 grid gap-3">
+          <p className="text-xs text-text-secondary">{t('performance.personal.hint')}</p>
+          <label className="grid gap-1">{t('performance.personal.name')}
+            <input value={localName} maxLength={60} onChange={e => setLocalName(e.target.value)}
+              className="min-w-0 rounded-sm border border-border bg-bg-primary px-3 py-2" />
+          </label>
+          <label className="grid gap-1">{t('performance.personal.values')}
+            <textarea value={localText} maxLength={16384} rows={4} spellCheck={false}
+              onChange={e => setLocalText(e.target.value)}
+              className="min-w-0 rounded-sm border border-border bg-bg-primary px-3 py-2 font-mono text-sm" />
+          </label>
+          {localError && <p role="alert" className="text-state-warning">{t('performance.personal.invalid')}</p>}
+          <div><Button size="sm" disabled={busy || !settings || !localText.trim() || !localName.trim() ||
+            personalPresets.length >= 50 || personalPresets.some(p => p.name.toLowerCase() === localName.trim().toLowerCase())}
+            onClick={() => void storeLocal()}>{t('performance.personal.save')}</Button></div>
+          {localName.trim() && personalPresets.some(p => p.name.toLowerCase() === localName.trim().toLowerCase()) &&
+            <p className="text-xs text-text-secondary">{t('performance.personal.rename')}</p>}
+          {personalPresets.map(item => <div key={item.id} className="flex flex-wrap items-center gap-2">
+            <span className="min-w-0 flex-1 break-all">{item.name}</span>
+            <Button size="sm" variant="secondary" disabled={busy}
+              onClick={() => { setLocalName(item.name); setLocalText(item.text); setLocalError(false); }}>
+              {t('performance.personal.copy')}
+            </Button>
+            <Button size="sm" variant="ghost" disabled={busy || item.id === selectedId || item.id === status?.appliedPresetId}
+              onClick={() => void storeLocal(item.id)}>{t('performance.personal.remove')}</Button>
+          </div>)}
+        </div>
+      </details>
 
       {selectedVideoVariant && selectedRelease?.videoVariants && (
         <div className="border-t border-hl/5 px-5 py-4">
@@ -607,6 +665,7 @@ export default function PerformanceConfigCard() {
 
         {advancedOpen && selected && selectedRelease && (
           <div className="space-y-5 px-5 pb-5">
+            {!personal && <>
             <VersionPicker
               versions={selected.versions}
               selected={trackedRelease && !pinned ? null : selectedVersion}
@@ -623,6 +682,7 @@ export default function PerformanceConfigCard() {
               disabled={busy}
             />
 
+            </>}
             {videoCount > 0 && (
               <div>
                 <p className="text-xs text-text-secondary">
@@ -719,7 +779,7 @@ export default function PerformanceConfigCard() {
               </div>
             )}
 
-            <p className="ml-auto flex flex-wrap gap-x-3 gap-y-1 text-xs text-text-secondary">
+            {!personal && <p className="ml-auto flex flex-wrap gap-x-3 gap-y-1 text-xs text-text-secondary">
               <span>
                 {selected.upstream.credit} ({selected.upstream.license})
               </span>
@@ -741,7 +801,7 @@ export default function PerformanceConfigCard() {
                   </a>
                 </>
               )}
-            </p>
+            </p>}
             </div>
           </div>
         )}

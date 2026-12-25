@@ -45,6 +45,7 @@ import {
     hasVersion,
     PRESETS,
     type PerformancePreset,
+    type PerformancePresetFamily,
     type SectionOp,
     type VideoVariant,
 } from './performanceConfigData';
@@ -69,6 +70,43 @@ export function setExtraPresetResolver(resolver: ExtraPresetResolver | null): vo
     extraPresetResolver = resolver;
 }
 
+type Personal = { id: string; name: string; text: string };
+let readPersonal: () => Personal[] = () => [];
+export function setPersonalPresetReader(reader: () => Personal[]) {
+    readPersonal = reader;
+}
+
+function personalFamilies(): PerformancePresetFamily[] {
+    const stored = readPersonal();
+    if (!Array.isArray(stored)) return [];
+    const families: PerformancePresetFamily[] = [];
+    for (const item of stored.slice(0, 50)) {
+        if (!item || typeof item.id !== 'string' || !/^local-[a-f0-9-]{36}$/.test(item.id) ||
+            typeof item.name !== 'string' || !/^[\p{L}\p{N} ._()-]{1,60}$/u.test(item.name) || !item.name.trim() ||
+            typeof item.text !== 'string' || item.text.length > 16384 || families.some(f => f.id === item.id)) continue;
+        const values = new Map<string, string>();
+        const valid = item.text.split(/\r?\n/).every(line => {
+            if (!line.trim()) return true;
+            const parts = /^([a-z_][\w.]*)(?:\s*=\s*|\s+)([a-z0-9_.+-]+)$/i.exec(line.trim());
+            if (!parts) return false;
+            const key = parts[1].toLowerCase();
+            if (key in Object.prototype || values.has(key) || USER_FACING_KEYS.has(key) ||
+                keyExcluded(key, CLASSIFICATION) || CLASSIFICATION.optInKeys.some(control => control.key === key)) return false;
+            values.set(key, parts[2]);
+            return true;
+        });
+        if (!valid || !values.size || values.size > 256) continue;
+        const hash = sha256(JSON.stringify([...values]));
+        families.push({
+            id: item.id, name: item.name.trim(), author: 'Local', tier: 'light',
+            upstream: { repo: '', url: '', path: '', license: 'local', credit: 'user' },
+            releases: [{ version: '1', ref: '1', refKind: 'prose', commit: hash, date: '',
+                sha256: hash, videoSha256: null, sectionOps: [], optIn: [], video: [], convars: [...values] }],
+        });
+    }
+    return families;
+}
+
 /** Resolve a preset at a version: bundled releases first, then whatever the
  *  extra resolver knows (the track-latest cache), then the bundled fallback
  *  behavior getPreset already implements (newest release). The sentinel
@@ -79,6 +117,17 @@ function resolvePreset(
     version?: string | null
 ): PerformancePreset {
     const id = presetId ?? DEFAULT_PRESET_ID;
+    if (id.startsWith('local-')) {
+        const family = personalFamilies().find(item => item.id === id);
+        // Never fall back to a different preset if a local definition is missing.
+        const release = family?.releases[0];
+        return {
+            id, name: family?.name ?? id, version: '1', author: 'Local', tier: 'light',
+            upstream: { repo: '', url: '', path: '', credit: 'user', license: 'local',
+                ref: '1', refKind: 'prose', commit: release?.commit ?? '' },
+            convars: release?.convars ?? [], video: [], optIn: [], sectionOps: [],
+        };
+    }
     if (version && !hasVersion(id, version)) {
         const extra = extraPresetResolver?.(id, version);
         if (extra && extra.id === id) return extra;
@@ -886,6 +935,9 @@ export function applyPerformanceConfig(
     }
 
     const preset = resolvePreset(opts?.presetId ?? DEFAULT_PRESET_ID, opts?.version);
+    if (preset.id.startsWith('local-') && !preset.convars.length) {
+        return status('error', 'Local performance preset is missing or contains unsupported settings.');
+    }
     const optIns = (opts?.optIns ?? creatorDefaultOptIns(preset)).filter((key) =>
         preset.optIn.some((control) => control.key === key)
     );
@@ -893,6 +945,12 @@ export function applyPerformanceConfig(
 
     try {
         const original = readFileSync(gameinfoPath, 'utf-8');
+        if (preset.id.startsWith('local-')) {
+            const nested = nestedConvarNames(original);
+            if (preset.convars.some(([key]) => nested.has(key))) {
+                return status('error', 'Local presets cannot replace nested gameinfo blocks.');
+            }
+        }
         const crlf = original.includes('\r\n');
 
         // Work in LF-space (see header comment), restore the EOL style on write.
@@ -1805,13 +1863,13 @@ export function restorePerformanceConfigBackup(
 /** The selectable presets, flattened for the renderer (which must not import
  *  the generated data module: it lives in the main process). */
 export function listPerformancePresets(): PerformancePresetSummary[] {
-    return PRESETS.map((family) => {
+    return [...PRESETS, ...personalFamilies()].map((family) => {
         // Top-level fields describe the newest release, which is what a caller
         // that never touches the version picker gets. `versions` carries the
         // rest, newest first.
         const newest = family.releases[0];
         const summarize = (release: (typeof family.releases)[number]) => {
-            const variants = getPreset(family.id, release.version).videoVariants;
+            const variants = family.id.startsWith('local-') ? undefined : getPreset(family.id, release.version).videoVariants;
             return {
                 version: release.version,
                 ref: release.ref,
@@ -1884,7 +1942,7 @@ export function getPerformanceConfigStatus(deadlockPath: string | null): Perform
             // The marker is authoritative for which preset is in the file: the
             // sidecar can be stale or absent (hand-installed, restored backup).
             const appliedId = begin[1];
-            const known = PRESETS.find((p) => p.id === appliedId) ?? null;
+            const known = (appliedId.startsWith('local-') ? personalFamilies() : PRESETS).find(p => p.id === appliedId) ?? null;
             const appliedOverrides = allOverrides(sidecar)[appliedId] ?? {};
             const overrideCount = Object.keys(appliedOverrides).length;
             const savedConvarValues: Record<string, string> = {};
