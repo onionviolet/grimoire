@@ -52,6 +52,8 @@ vi.mock('./modBackups', () => backupMocks);
 const modMocks = vi.hoisted(() => ({
     scanMods: vi.fn(),
     disableModUnlocked: vi.fn(),
+    undoSourceEnableUnlocked: vi.fn(),
+    restoreDisabledModToSlotUnlocked: vi.fn(),
     enableModUnlocked: vi.fn(),
     allocateEnabledVpkPath: vi.fn(async () => '/game/addons/pak11_dir.vpk'),
     runExclusiveModMutation: vi.fn(<T,>(fn: () => Promise<T>) => fn()),
@@ -120,7 +122,9 @@ const snapshot = (mod: ReturnType<typeof source>, priority: number) => ({
 });
 const keptDisabled = new Error('MOD_SAFETY_TRUST_REQUIRED: This version must be trusted before activation.');
 
+const parked = { ...target, enabled: false, path: '/game/addons/.disabled/merged_dir.vpk', metaKey: 'merged_dir.vpk' };
 function useMerge(sources: Array<ReturnType<typeof source>>): void {
+    modMocks.disableModUnlocked.mockResolvedValue(parked);
     modMocks.scanMods.mockResolvedValue([target, ...sources]);
     metadataMocks.getModMetadata.mockImplementation((key: string) => {
         if (key === target.metaKey) {
@@ -164,8 +168,18 @@ describe('unmerge with a source the user keeps disabled', () => {
         const result = await unmergeMod('/game', target.id);
 
         expect(result.recovered).toEqual([enabled(a, 1), b, enabled(c, 3)]);
-        expect(fsMocks.unlink).toHaveBeenCalledWith(target.path);
-        expect(metadataMocks.removeModMetadata).toHaveBeenCalledWith(target.metaKey);
+        expect(fsMocks.unlink).toHaveBeenCalledWith(parked.path);
+        expect(metadataMocks.removeModMetadata).toHaveBeenCalledWith(parked.metaKey);
+    });
+
+    it('rolls back sources in reverse order and restores the merge if a later move fails', async () => {
+        useMerge([a, b, c]);
+        modMocks.enableModUnlocked.mockResolvedValueOnce(enabled(a, 1)).mockResolvedValueOnce(enabled(b, 2))
+            .mockRejectedValueOnce(new Error('move failed'));
+        await expect(unmergeMod('/game', target.id)).rejects.toThrow('move failed');
+        expect(modMocks.undoSourceEnableUnlocked.mock.calls.map(call => call[1].id)).toEqual([b.id, a.id]);
+        expect(modMocks.restoreDisabledModToSlotUnlocked).toHaveBeenCalledWith('/game', target, parked, undefined);
+        expect(fsMocks.unlink).not.toHaveBeenCalled();
     });
 
     it('collapses an extract even when the survivor stays disabled', async () => {
@@ -174,8 +188,8 @@ describe('unmerge with a source the user keeps disabled', () => {
         const result = await extractMergeSource('/game', target.id, a.fileName);
 
         expect(result).toEqual({ collapsed: true, merged: null, restored: [b, enabled(a, 1)] });
-        expect(fsMocks.unlink).toHaveBeenCalledWith(target.path);
-        expect(metadataMocks.removeModMetadata).toHaveBeenCalledWith(target.metaKey);
+        expect(fsMocks.unlink).toHaveBeenCalledWith(parked.path);
+        expect(metadataMocks.removeModMetadata).toHaveBeenCalledWith(parked.metaKey);
     });
 
     it('finishes a rebuild when the extracted source stays disabled', async () => {

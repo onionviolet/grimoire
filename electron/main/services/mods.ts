@@ -2234,6 +2234,11 @@ export function disableModUnlocked(deadlockPath: string, modId: string): Promise
     return disableModImpl(deadlockPath, modId);
 }
 
+/** Return a newly enabled merge source to its original disabled filename. */
+export async function undoSourceEnableUnlocked(game: string, original: Mod, enabled: Mod, lastPriority?: number) {
+    await moveModToFolderAs(game, enabled, dirname(original.path), original.fileName, false, undefined, { lastPriority });
+}
+
 /** Restore a just-disabled mod to its exact slot during transaction rollback. */
 export async function restoreDisabledModToSlotUnlocked(deadlockPath: string, original: Mod, disabled: Mod, lastPriority?: number): Promise<void> {
     if (existsSync(original.path)) throw new Error(`The original mod slot is occupied: ${original.fileName}`);

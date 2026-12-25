@@ -13,6 +13,8 @@ import { getBundledResourcesPath } from '../utils/paths';
 import {
     scanMods,
     disableModUnlocked,
+    restoreDisabledModToSlotUnlocked,
+    undoSourceEnableUnlocked,
     enableModUnlocked,
     allocateEnabledVpkPath,
     runExclusiveModMutation,
@@ -1206,6 +1208,39 @@ async function restoreMergeSource(deadlockPath: string, snapshot: MergedModSourc
     }
 }
 
+/** Free the merged slot before restoring any source. Parking through the mod
+ * service moves metadata too, so removing the merge never removes its successor. */
+async function finishUnmerge(game: string, target: Mod, sources: Array<{ snapshot: MergedModSource; onDisk: Mod }>) {
+    const previousPriority = getModMetadata(target.metaKey)?.lastPriority;
+    const parked = target.enabled ? await disableModUnlocked(game, target.id) : target;
+    const restored: Mod[] = [];
+    const undo: Array<() => Promise<void>> = [];
+    try {
+        for (const { snapshot, onDisk } of sources) {
+            const priority = getModMetadata(onDisk.metaKey)?.lastPriority;
+            const mod = await restoreMergeSource(game, snapshot, onDisk);
+            if (!onDisk.enabled && mod.enabled) {
+                undo.push(() => undoSourceEnableUnlocked(game, onDisk, mod, priority));
+            }
+            restored.push(mod);
+        }
+        await fs.unlink(parked.path);
+    } catch (error) {
+        const failures: unknown[] = [];
+        for (const rollback of undo.reverse()) {
+            try { await rollback(); } catch (cause) { failures.push(cause); }
+        }
+        if (target.enabled) {
+            try { await restoreDisabledModToSlotUnlocked(game, target, parked, previousPriority); }
+            catch (cause) { failures.push(cause); }
+        }
+        if (failures.length) throw new AggregateError([error, ...failures], 'Unmerge failed and some files could not return to their original slots. Check the backup before retrying.');
+        throw error;
+    }
+    removeModMetadata(parked.metaKey);
+    return restored;
+}
+
 /**
  * Reverse a merge: re-enable the source VPKs (if they're still on disk) and
  * delete the merged VPK. Sources that are missing are reported via
@@ -1241,7 +1276,7 @@ async function unmergeModLocked(
     // fileName, then a content-hash fallback, then the enabled folder). The
     // merged mod itself is excluded so it can't be misidentified as a source.
     const locator = makeSourceLocator(installed.filter((m) => m.id !== target.id));
-    const recovered: Mod[] = [];
+    const located: Array<{ snapshot: MergedModSource; onDisk: Mod }> = [];
     const missingSourceFileNames: string[] = [];
 
     for (const src of manifest.sources) {
@@ -1250,11 +1285,10 @@ async function unmergeModLocked(
             missingSourceFileNames.push(src.fileName);
             continue;
         }
-        recovered.push(await restoreMergeSource(deadlockPath, src, onDisk));
+        located.push({ snapshot: src, onDisk });
     }
 
-    await fs.unlink(target.path);
-    removeModMetadata(target.metaKey);
+    const recovered = await finishUnmerge(deadlockPath, target, located);
 
     return {
         recovered,
@@ -1878,14 +1912,14 @@ async function extractMergeSourceLocked(
     // ---- Collapse: fewer than two sources would remain, so fully unmerge. ----
     if (remainingSnapshots.length < 2) {
         await captureModBackup(target.path, meta, target.name);
+        const located = [];
         const survivor = remainingSnapshots[0];
         if (survivor) {
             const onDisk = await locator.locate(survivor);
-            if (onDisk) restored.push(await restoreMergeSource(deadlockPath, survivor, onDisk));
+            if (onDisk) located.push({ snapshot: survivor, onDisk });
         }
-        await fs.unlink(target.path);
-        removeModMetadata(target.metaKey);
-        await restoreExtracted();
+        if (removedOnDisk) located.push({ snapshot: removedSnapshot, onDisk: removedOnDisk });
+        restored.push(...await finishUnmerge(deadlockPath, target, located));
         return { collapsed: true, merged: null, restored };
     }
 

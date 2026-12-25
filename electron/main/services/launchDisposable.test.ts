@@ -1609,3 +1609,26 @@ describe('reinstalling a disabled mod between two neighbors', () => {
         }
     });
 });
+
+it.each([3, 7])('unmerge restores original priorities with the merge in slot %s', async slot => {
+    const game = newGame();
+    h.game = game.root;
+    stockBefore(game);
+    writeMod(game, 'pak02_dir.vpk', { [HUD]: 'first' });
+    writeMod(game, 'pak03_dir.vpk', { [HUD]: 'second' });
+    const originals = await scanMods(game.root);
+    const sources = [];
+    for (const priority of [2, 3]) {
+        const original = originals.find(m => m.priority === priority)!;
+        const parked = await disableMod(game.root, original.id);
+        sources.push({ fileName: parked.fileName, modName: original.name, enabledAtMergeTime: true, priorityAtMergeTime: priority });
+    }
+    const name = 'pak0' + slot + '_dir.vpk';
+    writeMod(game, name, { [HUD]: 'combined' });
+    const target = (await scanMods(game.root)).find(m => m.fileName === name)!;
+    setModMetadata(target.metaKey, { merged: { id: 'probe', createdAt: new Date().toISOString(), shareCode: 'mp1:probe', sources } });
+    const { unmergeMod } = await vi.importActual<typeof import('./modMerger')>('./modMerger');
+    const result = await unmergeMod(game.root, target.id);
+    expect(result.recovered.map(m => m.priority)).toEqual([2, 3]);
+    expect(readFileSync(join(game.addons, 'pak03_dir.vpk'))).toEqual(vpkBytes({ [HUD]: 'second' }, PAD));
+});
