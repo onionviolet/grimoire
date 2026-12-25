@@ -282,6 +282,7 @@ function emit(manifest, presets) {
     L.push(`    videoSha256: string | null;`);
     L.push(`    sectionOps: SectionOp[];`);
     L.push(`    convars: ReadonlyArray<readonly [string, string]>;`);
+    L.push(`    authorNotes?: Record<string, string[]>;`);
     L.push(`    optIn: OptInControl[];`);
     L.push(`    /** video.txt settings ([bare convar, value], written as \`setting.<convar>\`)`);
     L.push(`     *  from the video.txt upstream ships next to this release's gameinfo.gi`);
@@ -325,6 +326,7 @@ function emit(manifest, presets) {
     L.push(`    upstream: PresetUpstream;`);
     L.push(`    sectionOps: SectionOp[];`);
     L.push(`    convars: ReadonlyArray<readonly [string, string]>;`);
+    L.push(`    authorNotes?: Record<string, string[]>;`);
     L.push(`    optIn: OptInControl[];`);
     L.push(`    /** The default video.txt variant's settings. */`);
     L.push(`    video: ReadonlyArray<readonly [string, string]>;`);
@@ -411,6 +413,13 @@ function emit(manifest, presets) {
             }
             L.push(`            ],`);
 
+            if (r.authorNotes) {
+                L.push('            authorNotes: {');
+                for (const [key, notes] of Object.entries(r.authorNotes)) {
+                    L.push('                ' + q(key) + ': [' + notes.map(q).join(', ') + '],');
+                }
+                L.push('            },');
+            }
             L.push(`            convars: [`);
             for (const [k, v] of r.convars) L.push(`                [${q(k)}, ${q(v)}],`);
             L.push(`            ],`);
@@ -490,6 +499,7 @@ function emit(manifest, presets) {
     L.push(`        },`);
     L.push(`        sectionOps: release.sectionOps,`);
     L.push(`        convars: release.convars,`);
+    L.push(`        authorNotes: release.authorNotes,`);
     L.push(`        optIn: release.optIn,`);
     L.push(`        video: release.video,`);
     L.push(`        ...(release.videoVariants?.length && family.upstream.videoFiles`);
@@ -652,7 +662,7 @@ async function main() {
                 continue;
             }
 
-            const { sectionOps, convars, optIn } = diffAgainstBaseline(
+            const { sectionOps, convars, optIn, authorNotes } = diffAgainstBaseline(
                 baseline,
                 parseConfig(text),
                 classification,
@@ -683,6 +693,7 @@ async function main() {
                 supersedes: [],
                 sectionOps,
                 convars,
+                authorNotes,
                 optIn,
                 video,
                 videoVariants,

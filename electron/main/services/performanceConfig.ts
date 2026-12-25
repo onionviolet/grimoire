@@ -799,6 +799,18 @@ function videoStatus(
 // Apply
 // ---------------------------------------------------------------------------
 
+// Tracked releases can also supply these strings. Render only bounded,
+// single-line comments, never config syntax or our own control markers.
+function authorLines(preset: PerformancePreset, key: string, indent: string): string[] {
+    const notes = preset.authorNotes?.[key];
+    if (!Array.isArray(notes)) return [];
+    return notes.slice(0, 4).flatMap(note => {
+        if (typeof note !== 'string' || /grimoire-perf|Grimoire Performance Config|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/iu.test(note.replace(/\t/g, ' '))) return [];
+        const text = note.trim().slice(0, 360);
+        return text ? [indent + '// ' + text + ' [' + MARKER + ']'] : [];
+    });
+}
+
 // Apply one op inside its section: edit existing entries in place (tagging
 // the original value), or insert a new tagged line after the opening brace.
 // Every active occurrence is edited, not just the first: some files (e.g. a
@@ -807,7 +819,7 @@ function videoStatus(
 // ambiguity the edit-in-place strategy exists to avoid. Returns the updated
 // content, or null when the section doesn't exist (a game update may
 // restructure the file; we skip rather than guess).
-function applyOp(content: string, op: SectionOp): string | null {
+function applyOp(content: string, op: SectionOp, preset?: PerformancePreset): string | null {
     const range = findSectionByPath(content, op.path);
     if (!range) return null;
 
@@ -823,6 +835,10 @@ function applyOp(content: string, op: SectionOp): string | null {
             lines[i] = `${indent}// ${MARKER} removed: ${lines[i].trim()}`;
         } else {
             lines[i] = `${entry.prefix}${quote(op.value!)}${entry.suffix} // ${MARKER} was ${entry.value}`;
+        }
+        if (preset && !edited) {
+            const indent = /^[ \t]*/.exec(lines[i])![0];
+            lines[i] = [...authorLines(preset, op.key, indent), lines[i]].join('\n');
         }
         edited = true;
     }
@@ -1054,7 +1070,7 @@ export function applyPerformanceConfig(
             if (override?.omit) continue;
             const effective = override?.value ?? value;
             if (existingKeys.has(key)) {
-                content = applyOp(content, { path: ['ConVars'], key, value: effective })!;
+                content = applyOp(content, { path: ['ConVars'], key, value: effective }, preset)!;
             } else {
                 toInject.push([key, effective]);
             }
@@ -1087,7 +1103,7 @@ export function applyPerformanceConfig(
             `${indent}// ${preset.upstream.url} @ ${preset.upstream.commit.slice(0, 12)} [${MARKER}]`,
             ...(optInNote ? [optInNote] : []),
             `${indent}// remove or change preset via Grimoire Settings [${MARKER}]`,
-            ...toInject.map(([k, v]) => `${indent}${k.padEnd(width)}${quote(v)} // ${MARKER} added`),
+            ...toInject.flatMap(([k, v]) => [...authorLines(preset, k, indent), `${indent}${k.padEnd(width)}${quote(v)} // ${MARKER} added`]),
             `${indent}// ==== Grimoire Performance Config END ====`,
         ].join('\n');
         // Insert after the rest of the `ConVars {` line, not immediately after

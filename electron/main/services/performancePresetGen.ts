@@ -68,6 +68,7 @@ export interface GenProblem {
 }
 
 export interface GeneratedBody {
+    authorNotes?: Record<string, string[]>;
     sectionOps: GenSectionOp[];
     convars: Array<[string, string]>;
     optIn: GenOptIn[];
@@ -76,6 +77,7 @@ export interface GeneratedBody {
 }
 
 interface ParsedEntry {
+    notes?: string[];
     path: string[];
     key: string;
     value: string;
@@ -113,6 +115,7 @@ export function parseConfig(text: string): ParsedConfig {
     const stack: string[] = [];
     let pending: string | null = null;
     let order = 0;
+    let pendingNotes: string[] = [];
 
     const lines = text.split(/\r?\n/);
     for (const raw of lines) {
@@ -124,8 +127,15 @@ export function parseConfig(text: string): ParsedConfig {
         if (commentAt >= 0 && !line) {
             const m = COMMENTED_ENTRY_RE.exec(raw.slice(commentAt + 2).trim());
             if (m) commented.add([...stack.slice(1), m[1]].join('/'));
+            else if (stack.length === 2 && stack[1] === 'ConVars') {
+                const note = raw.slice(commentAt + 2).trim();
+                if (note && !/^[=*_/-]+$/.test(note)) pendingNotes.push(note);
+            }
         }
         if (!line) continue;
+        const notes = pendingNotes.slice(-3);
+        pendingNotes = [];
+        if (commentAt >= 0) notes.push(raw.slice(commentAt + 2).trim());
 
         // Braces can be alone on a line or trail the section name.
         let rest = line;
@@ -156,7 +166,7 @@ export function parseConfig(text: string): ParsedConfig {
                 const value = m[2].replace(/^"|"$/g, '');
                 const id = [...path, key].join('/');
                 // Later duplicates win: that is the last value the engine parses.
-                entries.set(id, { path, key, value, order: entries.get(id)?.order ?? order++ });
+                entries.set(id, { path, key, value, ...(notes.length ? { notes } : {}), order: entries.get(id)?.order ?? order++ });
             } else {
                 pending = chunk.replace(/^"|"$/g, '');
             }
@@ -279,7 +289,12 @@ export function generatePresetBody(
         return a.key < b.key ? -1 : 1;
     });
 
-    return { sectionOps, convars, optIn, problems };
+    const authorNotes: Record<string, string[]> = {};
+    for (const key of [...convars.map(([name]) => name), ...optIn.map(control => control.key)]) {
+        const notes = config.get('ConVars/' + key)?.notes;
+        if (notes?.length) authorNotes[key] = notes.map(note => note.slice(0, 360));
+    }
+    return { sectionOps, convars, optIn, problems, ...(Object.keys(authorNotes).length ? { authorNotes } : {}) };
 }
 
 // ---------------------------------------------------------------------------

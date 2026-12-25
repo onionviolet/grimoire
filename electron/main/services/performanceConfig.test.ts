@@ -149,6 +149,25 @@ describe('performance presets', () => {
         expect(read()).toBe(once);
     });
 
+    it('keeps author notes beside managed values and preserves local comments through reapply and removal', () => {
+        const original = STOCK.replace('    ConVars\n    {', '    ConVars\n    {\n        r_texture_stream_mip_bias "1" // local preference');
+        write(original);
+        const id = 'sqooky-default';
+        const notes = getPreset(id).authorNotes!;
+        for (let attempt = 0; attempt < 2; attempt++) {
+            applyPerformanceConfig(gameRoot, { presetId: id });
+            const text = read();
+            for (const key of ['sc_screen_size_lod_scale_override', 'r_texture_stream_mip_bias']) {
+                const note = notes[key].at(-1)!;
+                expect(text.split(note)).toHaveLength(2);
+                expect(text.split(note)[1].split('\n')[1].trimStart()).toMatch(new RegExp('^' + key + '\\s'));
+            }
+            expect(text).toContain('// local preference');
+        }
+        removePerformanceConfig(gameRoot);
+        expect(read()).toBe(original);
+    });
+
     it('ignores sample sections and unmatched braces in comments when locating the real ConVars', () => {
         const sample = '/* ConVars { example } */\n    // Only the next block is live\n    ';
         const original = STOCK.replace('    ConVars\n    {', '    ' + sample + 'ConVars\n    {\n        // { open for examples');

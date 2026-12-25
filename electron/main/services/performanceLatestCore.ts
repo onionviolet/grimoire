@@ -59,6 +59,7 @@ export interface LatestRelease {
     /** ISO timestamp of the fetch that produced this entry. */
     fetchedAt: string;
     sectionOps: SectionOp[];
+    authorNotes?: Record<string, string[]>;
     convars: Array<[string, string]>;
     optIn: Array<{ key: string; value: string; group: string }>;
     /** Classified settings from the video.txt upstream ships next to the
@@ -258,6 +259,7 @@ export function buildLatestRelease(input: BuildLatestInput): BuildLatestResult {
         sha256: configHash,
         fetchedAt: input.now.toISOString(),
         sectionOps: body.sectionOps,
+        authorNotes: body.authorNotes,
         convars: body.convars,
         optIn: body.optIn,
         video: video.settings,
@@ -311,6 +313,7 @@ export function latestAsPreset(release: LatestRelease): PerformancePreset {
         sectionOps: release.sectionOps.filter(
             (op) => !pathExcluded(op.path, CLASSIFICATION.excludeSections) && kept(op.key)
         ),
+        authorNotes: release.authorNotes,
         convars: release.convars.filter(([key]) => kept(key)),
         // Groups come from the same manifest tables the bundled data was
         // generated with, so the cast is between two views of one source.
