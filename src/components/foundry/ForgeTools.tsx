@@ -36,12 +36,20 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
     try {
       const response = await window.electronAPI.forge(args);
       if (args.action === 'review') return;
-      if (args.action === 'import') {
+      if (args.action === 'import' || args.action === 'tint') {
         if (response.file) {
           reset();
           setFiles(Array.from(new Set([response.file, ...response.files ?? []])));
           setFile(response.file);
         }
+        return;
+      }
+      if (args.action === 'rank') {
+        setResult(prev => ({ ...prev, ...response }));
+        return;
+      }
+      if (args.action === 'pack') {
+        setResult(prev => prev && { ...prev, saved: response.saved });
         return;
       }
       setResult(response);
@@ -106,7 +114,7 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
           <Toggle label={t('foundry.skin.doctor.autoFit')} checked={repair} onChange={on => { reset(); setRepair(on); }} />
         </>}
         {visual && file && <Suspense fallback={<p>{t('foundry.skin.doctor.working')}</p>}>
-          <ForgePreview key={file} file={file} />
+          <ForgePreview key={hero + file + mode} file={file} hero={hero} match={match} result={result} perform={perform} />
         </Suspense>}
         {!visual && !mix && file && <p>{t('foundry.skin.doctor.variantHint')}</p>}
         {!visual && <p>{t(mix ? 'foundry.skin.doctor.mixHint' : 'foundry.skin.doctor.autoHint')}</p>}
@@ -138,6 +146,7 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
               expected: result.status?.hash ?? null })}>{t('foundry.skin.doctor.installFit')}</Button>}
         </div>
       </div>}
+      {result?.saved && <p role="status">{t('foundry.skin.doctor.packSaved')}</p>}
       {error && <p role="alert" className="text-state-danger">{t(error.includes('running') ? 'foundry.skin.doctor.running'
         : error.includes('changed') ? 'foundry.skin.doctor.changed' : 'foundry.skin.doctor.failed')}</p>}
     </fieldset>

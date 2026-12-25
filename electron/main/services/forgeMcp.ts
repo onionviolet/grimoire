@@ -25,6 +25,11 @@ export const build = z.strictObject({
     part: z.enum(['body','gun','both']).optional(), nativeMaterials: z.boolean().optional(),
     clip: clip.optional(), corrections: z.array(z.strictObject({ joint, degrees: z.number().positive().max(15) })).min(1).max(19).optional(),
 });
+export const rank = z.strictObject({ file, heroes: z.array(source.hero).min(1).max(12) });
+export async function rankModels(game: string, args: z.infer<typeof rank>) {
+    const { rankRigs } = await import('./forgeCompatibility');
+    return rankRigs(game,await read(file.parse(args.file)),args.heroes);
+}
 export const job = z.strictObject({ id: z.uuid() });
 export const install = z.strictObject({ id: z.uuid(), sha256: sha, expected: sha.nullable() });
 export const undo = z.strictObject({ ...source, clip: clip.optional(), expected: sha });
@@ -32,6 +37,7 @@ type Work = z.infer<typeof build>;
 type Task = {
     game: string; id: string; created: number; state: 'running' | 'ready' | 'failed' | 'installing' | 'installed';
     batch?: { modId: string; review?: PoseResult['review']; flags?: number; error?: string }[];
+    recipe?: Work; inputHash?: string;
     output?: string; sha256?: string; report?: PoseResult; error?: string;
     apply?: Parameters<BackgroundForge['capture']>[2];
 };
@@ -151,6 +157,10 @@ async function produce(task: Task, args: Work, epoch: number, reviewOnly = false
     if (args.nativeRig && (!args.file || !args.modId || args.kind !== 'model' || args.part !== 'both'
         || !args.nativeMaterials || args.autoFit || args.weaponModId)) throw new Error('source');
     io.nativeRig = args.nativeRig;
+    if (args.file && io.input) {
+        task.recipe = args;
+        task.inputHash = digest(io.input);
+    }
     const [first, ...also] = args.corrections ?? [];
     const action = args.kind === 'model' ? 'modelInstall' : args.kind === 'pose' ? 'install' : args.kind === 'fit' ? 'fit' : 'template';
     const run = (trial: BackgroundForge) => runSkinDoctor(task.game, { ...input, action, part: args.part,
@@ -211,7 +221,12 @@ async function applyTask(task: Task, args: z.infer<typeof install>) {
 const desktopJobs = new Map<number, Task>();
 export function forgetDesktopForge(sender: number) { desktopJobs.delete(sender); }
 
+const level = z.number().min(0).max(100);
 const desktopRequest = z.discriminatedUnion('action', [
+    rank.extend({ action: z.literal('rank') }),
+    job.extend({ action: z.literal('pack'), sha256: sha, png: z.string().max(6000000),
+        motion: z.strictObject({ hair: level, accessory: level, skirt: level, stiffness: level, damping: level, wind: level, collision: z.boolean() }) }),
+    z.strictObject({ action: z.literal('tint'), file, material: z.number().int().min(0).max(999), color: z.string().regex(/^#[a-f0-9]{6}$/i) }),
     z.strictObject({ action: z.literal('files') }),
     z.strictObject({ action: z.literal('preview'), file }),
     z.strictObject({ action: z.literal('import') }),
@@ -226,6 +241,17 @@ const desktopRequest = z.discriminatedUnion('action', [
 export async function desktopForge(game: string, sender: number, input: unknown): Promise<ForgeResult> {
     const args = desktopRequest.parse(input);
     if (args.action === 'files') return workspace();
+    if (args.action === 'rank') return rankModels(game,args);
+    if (args.action === 'tint') {
+        const { tintGlb } = await import('./forgePack');
+        const data = tintGlb(await read(args.file),args.material,args.color);
+        const name = 'Tint-' + args.color.slice(1) + '-' + digest(data).slice(0,12) + '.glb';
+        try { await fs.writeFile(join(await directory(),name),data,{ flag: 'wx' }); }
+        catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || !(await read(name)).equals(data)) throw error;
+        }
+        return { ...await workspace(), file: name };
+    }
     if (args.action === 'preview') {
         const bytes = await read(args.file);
         const { inspectGlb } = await import('./skinTemplate');
@@ -260,6 +286,29 @@ export async function desktopForge(game: string, sender: number, input: unknown)
         return {};
     }
     const previous = desktopJobs.get(sender);
+    if (args.action === 'pack') {
+        if (!previous || previous.id !== args.id || previous.game !== game || Date.now()-previous.created > 1800000
+            || !['ready','installed'].includes(previous.state) || !previous.recipe?.file || previous.sha256 !== args.sha256
+            || !previous.output || !previous.report?.review?.image) throw new Error('expired');
+        const work = previous.recipe;
+        const image = previous.report.review.image;
+        const [model,inputData,comparison] = await Promise.all([read(previous.output),read(previous.recipe.file),read(image)]);
+        const portrait = Buffer.from(args.png,'base64');
+        if (digest(model) !== args.sha256 || digest(inputData) !== previous.inputHash || digest(comparison)+'.png' !== image
+            || portrait.subarray(0,8).toString('hex') !== '89504e470d0a1a0a') throw new Error('changed');
+        const { showSaveDialog } = await import('./dialogs');
+        const choice = await showSaveDialog({ defaultPath: work.hero + '-character.zip', filters: [{ name: 'ZIP', extensions: ['zip'] }] });
+        if (choice.canceled || !choice.filePath) return {};
+        if (!/\.zip$/i.test(choice.filePath) || desktopJobs.get(sender) !== previous) throw new Error('changed');
+        const { characterPack, materialPack } = await import('./forgePack');
+        const donor = work.nativeMaterials ? (await scanModsReadOnly(game)).find(m => m.id === work.modId) : undefined;
+        if (work.nativeMaterials && !donor) throw new Error('source');
+        const materials = donor ? await materialPack(donor.path) : undefined;
+        const archive = characterPack({ hero: work.hero, model, input: inputData, portrait, comparison, motion: args.motion,
+            report: previous.report, donor: donor?.name, materials, part: work.part ?? 'body' });
+        await fs.writeFile(choice.filePath, archive);
+        return { saved: true };
+    }
     if (args.action === 'review') {
         const bytes = await read(args.image);
         if (digest(bytes) + '.png' !== args.image || bytes.toString('ascii', 1, 4) !== 'PNG') throw new Error('image');

@@ -84,6 +84,7 @@ export default defineConfig(({ mode }) => {
                     'zod',
                     'yaml',
                     'meshoptimizer',
+                    'three',
                     '@xhayper/discord-rpc',
                     '@ghostery/adblocker-electron',
                 ],

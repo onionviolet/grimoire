@@ -166,7 +166,7 @@ describe('Grimoire MCP', () => {
         try {
             const { url, headers } = await connect();
             const catalog = await responseBody(await post(url, headers, 'tools/list'));
-            expect(catalog.tools.filter((t: { name: string }) => t.name.startsWith('model_forge_'))).toHaveLength(6);
+            expect(catalog.tools.filter((t: { name: string }) => t.name.startsWith('model_forge_'))).toHaveLength(7);
             const call = (name: string, args: object) => post(url, headers, 'tools/call', { name, arguments: args }).then(responseBody);
             expect((await call('model_forge_workspace', {})).structuredContent.files).toEqual([]);
             expect((await call('model_forge_build', { hero: 'Holliday', kind: 'model', file: '../external.glb' })).isError).toBe(true);

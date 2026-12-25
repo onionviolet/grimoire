@@ -247,6 +247,36 @@ describe.skipIf(!process.env.DOCTOR_GAME)('local game fixtures, isolated install
         expect((await model('modelStatus')).state).toBe('ready');
         expect((await fs.readFile(source)).equals(await fs.readFile(h.skin))).toBe(true);
     }, 180000);
+    it.skipIf(!process.env.FORGE_GLB || !process.env.FORGE_PNG)('exports a reviewed wardrobe pack with cancel and window isolation', async () => {
+        const { desktopForge, forgetDesktopForge } = await import('./forgeMcp');
+        const { defaultMotion } = await import('../../../src/lib/forgePhysics');
+        const settings = await import('./settings');
+        const game = vi.spyOn(settings, 'getActiveDeadlockPath').mockReturnValue(dl);
+        try {
+            const dir = join(dl,'game','citadel');
+            await fs.copyFile(join(process.env.DOCTOR_GAME!, 'gameinfo.gi'), join(dir,'gameinfo.gi'));
+            h.skin = join(process.env.DOCTOR_GAME!, 'addons', 'pak14_dir.vpk');
+            await fs.copyFile(h.skin, join(dir,'addons','pak02_dir.vpk'));
+            const { scanModsReadOnly } = await import('./mods');
+            const modId = (await scanModsReadOnly(dl)).find(m => m.metaKey === 'pak02_dir.vpk')!.id;
+            h.input = process.env.FORGE_GLB!;
+            const { file } = await desktopForge(dl,22,{ action: 'import' });
+            const staged = await desktopForge(dl,22,{ action:'stage',hero:'Holliday',modId,file,nativeMaterials:true,nativeRig:true,autoFit:false });
+            expect(staged.report?.physics?.hair).toBe(4);
+            const png = (await fs.readFile(process.env.FORGE_PNG!)).toString('base64');
+            const request = { action:'pack', id:staged.id, sha256:staged.sha256, png, motion:defaultMotion };
+            await expect(desktopForge(dl,23,request)).rejects.toThrow('expired');
+            h.output = '';
+            expect(await desktopForge(dl,22,request)).toEqual({});
+            h.output = join(h.root,'wardrobe.zip');
+            expect((await desktopForge(dl,22,request)).saved).toBe(true);
+            expect((await fs.stat(h.output)).size).toBeGreaterThan(1000000);
+        } finally {
+            h.input = h.output = '';
+            forgetDesktopForge(22);
+            game.mockRestore();
+        }
+    },180000);
     it('stages on the desktop with MCP off and isolates install rights by window', async () => {
         const { desktopForge, forgetDesktopForge } = await import('./forgeMcp');
         const settings = await import('./settings');

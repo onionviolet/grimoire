@@ -52,7 +52,11 @@ export interface PoseResult {
     };
 }
 
+export type ForgeScore = { hero: string; score: number; measured: number; weakest: number };
 export type ForgeRequest =
+    | { action: 'rank'; file: string; heroes: string[] }
+    | { action: 'pack'; id: string; sha256: string; png: string; motion: import('../lib/forgePhysics').Motion }
+    | { action: 'tint'; file: string; material: number; color: string }
     | { action: 'files' }
     | { action: 'preview'; file: string }
     | { action: 'import' }
@@ -62,6 +66,9 @@ export type ForgeRequest =
     | { action: 'install'; id: string; sha256: string; expected: string | null }
     | { action: 'review'; image: string };
 export interface ForgeResult {
+    scores?: ForgeScore[];
+    skipped?: string[];
+    saved?: boolean;
     files?: string[];
     file?: string;
     bytes?: Uint8Array;
