@@ -1541,3 +1541,71 @@ describe('ordinary Start: a restored conflict and a failed restore (fake launche
         expect(configured.indexOf('assertLaunchPreflightClear(deadlockPath)')).toBeLessThan(configured.indexOf('markTrialRequested?.()'));
     });
 });
+
+describe('reinstalling a disabled mod between two neighbors', () => {
+    it.each(['same', 'new download', 'game patch', 'occupied slot'])('restores after cancel and retry (%s)', async scenario => {
+        const game = newGame();
+        h.game = game.root;
+        stockBefore(game);
+        const left = writeMod(game, 'pak03_dir.vpk', { [ICON]: 'left' });
+        const middle = writeMod(game, 'pak04_dir.vpk', { [HUD]: 'repaired' });
+        const right = writeMod(game, 'pak05_dir.vpk', { [ICON]: 'right' });
+        const neighbors = [left, right].map(path => readFileSync(path));
+        const repaired = readFileSync(middle);
+        const original = vpkBytes({ [HUD]: 'original' }, PAD);
+        const hash = (data: Buffer) => createHash('sha256').update(data).digest('hex');
+        const identity = { gameBananaId: 72, gameBananaFileId: 14 };
+        const target = (await scanMods(game.root)).find(m => m.fileName === 'pak04_dir.vpk')!;
+        const stamp = statSync(join(game.citadel, 'pak01_dir.vpk'));
+        setModMetadata(target.metaKey, { ...identity, compatibilityRepair: {
+            original: hash(original), repaired: hash(repaired), gameSize: stamp.size, gameMtime: stamp.mtimeMs,
+        } });
+        await disableMod(game.root, target.id);
+        const { readReplacementMods, queueModReplacement } = await import('./modReplacement');
+        const download = await import('./download');
+        const find = async () => (await readReplacementMods(game.root)).filter(m => m.gameBananaId === 72);
+        const [source] = await find();
+        expect(source.enabled).toBe(false);
+        const enqueue = vi.spyOn(download, 'enqueueManagedDownload');
+        const retry = () => queueModReplacement(game.root, { modId: 72, fileId: 14, fileName: 'hero.zip' },
+            [source.id], null, { expectedSources: [source] });
+        try {
+            enqueue.mockImplementationOnce(async (_root, _args, _win, hooks) => {
+                await hooks.beforeStart?.();
+                throw new Error('CANCELLED_BY_USER');
+            });
+            await expect(retry()).rejects.toThrow('CANCELLED_BY_USER');
+            expect(readFileSync(source.path)).toEqual(repaired);
+            const incoming = scenario === 'new download' ? vpkBytes({ [HUD]: 'updated' }, PAD) : original;
+            if (scenario === 'game patch') stockAfter(game);
+            if (scenario === 'occupied slot') writeMod(game, 'pak04_dir.vpk', { [ICON]: 'new neighbor' });
+            enqueue.mockImplementationOnce(async (_root, _args, _win, hooks) => {
+                await hooks.beforeStart?.();
+                const fileName = 'new_download_dir.vpk';
+                writeFileSync(join(game.disabled, fileName), incoming);
+                const fresh = (await scanMods(game.root)).find(m => m.fileName === fileName)!;
+                setModMetadata(fresh.metaKey, identity);
+                const result = { installedVpks: [fileName] };
+                await hooks.afterInstall(result);
+                return result;
+            });
+            const result = await retry();
+            const remaining = await find();
+            expect(remaining).toHaveLength(1);
+            expect(remaining[0].enabled).toBe(false);
+            expect(result.installedVpks).toEqual([remaining[0].fileName]);
+            const enabled = await enableMod(game.root, remaining[0].id);
+            if (scenario === 'occupied slot') {
+                expect(enabled.fileName).not.toBe('pak04_dir.vpk');
+                expect(readFileSync(middle)).toEqual(vpkBytes({ [ICON]: 'new neighbor' }, PAD));
+            } else {
+                expect(enabled.fileName).toBe('pak04_dir.vpk');
+            }
+            const keepRepair = scenario === 'same' || scenario === 'occupied slot';
+            expect(readFileSync(enabled.path)).toEqual(keepRepair ? repaired : incoming);
+            expect([left, right].map(path => readFileSync(path))).toEqual(neighbors);
+        } finally {
+            enqueue.mockRestore();
+        }
+    });
+});
