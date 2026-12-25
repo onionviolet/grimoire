@@ -20,6 +20,7 @@ import { Canvas, events, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls as DreiOrbitControls } from '@react-three/drei';
 import { Leva, folder, useControls } from 'leva';
 import * as THREE from 'three';
+import { inspectHeadRoll, type PosePreview } from '../../lib/skinDoctor';
 import { HDRCubeTextureLoader } from 'three/examples/jsm/loaders/HDRCubeTextureLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { captureViewerAmbient, viewerAmbientCube, VIEWER_SKY_COLOR, VIEWER_GROUND_COLOR,
@@ -1648,6 +1649,7 @@ export interface HeroPoseViewerProps {
   /** Live Body + Gun trippy params to paint on the body in real time, or
    *  undefined for the plain skin. */
   trippyPreview?: TrippyPreview;
+  posePreview?: PosePreview;
   partEdits?: SkinPartEdit[];
   highlightedPart?: string | null;
   focusMaterial?: string | null;
@@ -1695,6 +1697,7 @@ export default function HeroPoseViewer({
   skinSources = [],
   fallbackSkinMetaKey,
   trippyPreview,
+  posePreview,
   partEdits = [],
   highlightedPart = null,
   focusMaterial = null,
@@ -1734,7 +1737,8 @@ export default function HeroPoseViewer({
   const viewKey = `${workspaceKey ?? `viewer:${heroName}`}:view`;
   // The model on screen and the hero and stack it was loaded for. A new hero leaves the previous
   // model on screen, playing as before, until its own model is ready to swap in behind a crossfade.
-  const loadKey = JSON.stringify([heroName, skinSources.map((source) => `${source.priority}:${source.metaKey}`),
+  const diagnosing = !!posePreview;
+  const loadKey = JSON.stringify([diagnosing, heroName, skinSources.map((source) => `${source.priority}:${source.metaKey}`),
     fallbackSkinMetaKey ?? null, clipOverride?.key ?? null, meshGroup ?? null]);
   const [loaded, setLoaded] = useState<{ key: string; heroName: string; skinSources: HeroPoseSkinSource[]; model: LoadedModel } | null>(null);
   const current = loaded?.key === loadKey;
@@ -1834,7 +1838,18 @@ export default function HeroPoseViewer({
   // The model on screen keeps its clip until the next hero's model replaces it.
   const [shownClip, setShownClip] = useState(clipName);
   if (current && shownClip !== clipName) setShownClip(clipName);
-  const playingClip = current ? clipName : shownClip;
+  const [doctorChoice, setDoctorChoice] = useState('');
+  const doctorClip = diagnosing && current
+    ? clips.find(c => c.name === doctorChoice) ?? clips.find(c => c.name === 'movement_cornerLean') ?? pickIdleClip(clips, shownHero)
+    : null;
+  const playingClip = doctorClip?.name ?? (current ? clipName : shownClip);
+  const limit = doctorClip?.name === posePreview?.clip ? posePreview?.limit ?? 0 : 0;
+  const diagnosis = useMemo(() => scene && doctorClip ? inspectHeadRoll(scene, doctorClip, limit) : null,
+    [scene, doctorClip, limit]);
+  const report = posePreview?.report;
+  useEffect(() => { report?.(diagnosis?.reading ?? null); }, [report, diagnosis]);
+  const previewClips = useMemo(() => diagnosis && diagnosis.preview !== doctorClip
+    ? clips.map(c => c === doctorClip ? diagnosis.preview : c) : clips, [clips, diagnosis, doctorClip]);
   const [seek, setSeek] = useState<HeroPlaybackSeek>({ time: 0, revision: 0 });
   const playbackProgressRef = useRef<HeroPlaybackProgress>({ time: 0, duration: 0 });
   const hideoutDefault = useAppStore((state) => state.settings?.experimentalHideoutDefault === true);
@@ -2279,7 +2294,7 @@ export default function HeroPoseViewer({
       try {
         // Physics opts into the animated rig. Missing clips or failed exports
         // fall back to the standard static menu pose.
-        if (features.riggedPreviewEnabled) {
+        if (features.riggedPreviewEnabled || diagnosing) {
           try {
             let rig = await getRiggedHeroPose(heroName, skinSources, meshGroup);
             if (cancelled) return;
@@ -2290,11 +2305,11 @@ export default function HeroPoseViewer({
               setGenerating(false);
             }
             if (rig.hasModel) {
-              const cacheKey = JSON.stringify(['rigged', rig.key, rig.mtimeMs, features.clothPreviewEnabled, !!movementKind, clipOverride?.key ?? null]);
+              const cacheKey = JSON.stringify(['rigged', rig.key, rig.mtimeMs, features.clothPreviewEnabled, !!movementKind || diagnosing, clipOverride?.key ?? null]);
               let model = recentModels.current.get(cacheKey);
               if (model) recentModels.current.delete(cacheKey);
               else {
-                const { gltf, clothModel } = await loadRiggedHeroPreview(rig, features.clothPreviewEnabled, !!movementKind);
+                const { gltf, clothModel } = await loadRiggedHeroPreview(rig, features.clothPreviewEnabled, !!movementKind || diagnosing);
                 if (cancelled) {
                   disposeScene(gltf.scene);
                   return;
@@ -2445,6 +2460,7 @@ export default function HeroPoseViewer({
     features.riggedPreviewEnabled,
     features.clothPreviewEnabled,
     !!movementKind,
+    diagnosing,
     clipOverride?.key,
     meshGroup,
   ]);
@@ -2571,8 +2587,9 @@ export default function HeroPoseViewer({
       hidden={!failed && (previewIncomplete || slowSwitch)}
       heroName={heroName}
       actionPreview={!!movementPreview}
-      animated={features.riggedPreviewEnabled} clips={clips.map((c) => c.name)}
-      clip={clips.some((c) => c.name === clipName) ? clipName : pickIdleClip(clips, shownHero)?.name ?? ''}
+      requireAnimation={diagnosing}
+      animated={features.riggedPreviewEnabled || diagnosing} clips={clips.map((c) => c.name)}
+      clip={clips.some((c) => c.name === playingClip) ? playingClip : pickIdleClip(clips, shownHero)?.name ?? ''}
       paused={playback.paused} speed={playback.speed} spinPaused={spinPaused}
       progressRef={playbackProgressRef} frozen={settling} onSeek={(time) => {
         setPlayback((p) => ({ ...p, paused: true }));
@@ -2598,7 +2615,8 @@ export default function HeroPoseViewer({
         setDevFlags((f) => ({ ...f, animated: v, cloth: v ? f.cloth : false, effects: v ? f.effects : false }));
       }}
       onClip={(name) => {
-        setClipName(name);
+        if (diagnosing) setDoctorChoice(name);
+        else setClipName(name);
         setSeek((s) => ({ time: 0, revision: s.revision + 1 }));
         playbackProgressRef.current = { time: 0, duration: clips.find((c) => c.name === name)?.duration ?? 0 };
       }} onPaused={(paused) => setPlayback((p) => ({ ...p, paused }))}
@@ -2709,7 +2727,7 @@ export default function HeroPoseViewer({
             seek={previewPlayback?.seek ?? seek}
             progressRef={previewPlayback?.progressRef ?? playbackProgressRef}
             scene={scene}
-            clips={clips}
+            clips={previewClips}
             interaction={interaction}
             clothModel={clothModel}
             clothEnabled={features.clothPreviewEnabled}

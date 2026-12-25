@@ -965,6 +965,17 @@
     },
     "skin": {
       "title": "Skin parts",
+      "doctor": {
+        "title": "Skin Doctor",
+        "scope": "Model Forge · Preview only",
+        "unavailable": "Choose an animation with head and neck tracks once the model loads.",
+        "lean": "Standing corner lean",
+        "peak": "Peak head tilt",
+        "amount": "Reduce tilt by up to",
+        "hint": "Use Original and Edited to compare. This affects only the selected animation and stays out of skin exports.",
+        "reset": "Reset pose correction",
+        "reference": "Stock reference pose. In-game blending may differ."
+      },
       "effects": "Global effects",
       "source": "Skin",
       "originalGame": "Default skin",

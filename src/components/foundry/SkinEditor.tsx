@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { ChevronDown, Eye, EyeOff, RotateCcw, Download, Focus, Undo2, Redo2 } from 'lucide-react';
 import { Button, IconButton, ProgressBar, SegmentedControl } from '../common/ui';
 import { Input, Select } from '../common/forms';
+import { SkinDoctor } from './SkinDoctor';
+import type { PoseReading } from '../../lib/skinDoctor';
 import { SharedHeroViewer } from '../locker/LockerViewerHost';
 import { SkinPatternPicker } from './SkinPatternPicker';
 import { SkinColorControls } from './SkinColorControls';
@@ -152,6 +154,9 @@ export function SkinEditorSession({ heroName, sources, draftKey = `skin:${heroNa
     onTravel: () => { setSaved(null); setComparison('edited'); } });
   const { edits, setEdits } = history;
   const [savedEdits, setSavedEdits] = useState(initialEdits);
+  const [doctorOpen, setDoctorOpen] = useState(false);
+  const [reading, setReading] = useState<PoseReading | null>(null);
+  const [correction, setCorrection] = useState({ clip: '', limit: 0 });
   const [comparison, setComparison] = useFoundryDraft(`${draftKey}:comparison`, z.enum(['original', 'edited']), 'edited');
   const [search, setSearch] = useFoundryDraft(`${draftKey}:search`, z.string().max(512), '');
   const [legacyMaterial] = useFoundryDraft(`${draftKey}:material`, z.string().max(512).nullable(), null);
@@ -372,6 +377,8 @@ export function SkinEditorSession({ heroName, sources, draftKey = `skin:${heroNa
     if (id === form.id) return;
     setHoveredMaterial(null); setPainting(false);
     await bakeRegionMasks(edits.filter((edit) => formParts.some((part) => part.material === edit.material)), false).catch(() => {});
+    setCorrection({ clip: '', limit: 0 });
+    setReading(null);
     setFormId(id);
   };
   const exportVpk = async () => {
@@ -428,6 +435,7 @@ export function SkinEditorSession({ heroName, sources, draftKey = `skin:${heroNa
         !formAvailable ? <p role="status" className="p-4 text-sm text-text-secondary">{t('foundry.skin.formUnavailable', { form: t(form.labelKey) })}</p>
         : <SharedHeroViewer heroName={form.previewHero} sceneSurface="doorStuck" skinSources={sources} partEdits={comparison === 'original' ? NO_EDITS : edits}
             focusMaterial={formParts.some((part) => part.material === focusMaterial) ? focusMaterial : null}
+            posePreview={doctorOpen ? { clip: correction.clip, limit: comparison === 'edited' && !exporting ? correction.limit : 0, report: setReading } : undefined}
             onPreviewCapture={receiveCapture}
             onRegionBaker={setBaker}
             regionSelection={paintingPart && !exporting ? { material: paintingPart.material, seeds: hoveredSeeds,
@@ -473,6 +481,10 @@ export function SkinEditorSession({ heroName, sources, draftKey = `skin:${heroNa
         {saved === 'enabled' && thumbnailFailed && <p role="status" className="text-xs text-state-warning">{t('foundry.skin.thumbnailFailed')}</p>}
         {error && <p role="alert" title={skinEditErrorDetail(error)} className="break-words text-xs text-state-danger">{skinEditErrorMessage(error, t)}</p>}
       </>}>
+      {formAvailable && <SkinDoctor open={doctorOpen} disabled={exporting} reading={reading}
+        limit={correction.clip === reading?.name ? correction.limit : 0}
+        onToggle={() => { setDoctorOpen(!doctorOpen); setReading(null); setCorrection({ clip: '', limit: 0 }); }}
+        onChange={limit => { if (reading) { setComparison('edited'); setCorrection({ clip: reading.name, limit }); } }} />}
       <fieldset disabled={exporting} className="min-w-0 space-y-2">
         <legend className="sr-only">{t('foundry.skin.parts')}</legend>
         <button type="button" aria-expanded={partsExpanded} aria-controls={partsId} onClick={() => setPartsExpanded(!partsExpanded)}

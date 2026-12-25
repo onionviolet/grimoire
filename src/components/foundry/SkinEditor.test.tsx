@@ -9,11 +9,14 @@ import type { SkinEditProgress, SkinPartEdit } from '../../types/skinEditor';
 import { SILVER_TRANSFORMED_MODEL } from '../../lib/skinModelForms';
 
 vi.mock('react-i18next', () => ({ initReactI18next: { type: '3rdParty', init: () => {} }, useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock('../locker/LockerViewerHost', () => ({ SharedHeroViewer: function Preview({ heroName, partEdits, highlightedPart, onPreviewCapture }: {
+vi.mock('../locker/LockerViewerHost', () => ({ SharedHeroViewer: function Preview({ heroName, partEdits, highlightedPart, onPreviewCapture, posePreview }: {
+  posePreview?: import('../../lib/skinDoctor').PosePreview;
   heroName: string; partEdits: SkinPartEdit[]; highlightedPart: string | null; onPreviewCapture: (capture: (() => Promise<string>) | null) => void;
 }) {
   useEffect(() => { onPreviewCapture(async () => 'data:image/webp;base64,UklGRg=='); return () => onPreviewCapture(null); }, [onPreviewCapture]);
-  return <output data-testid="preview" data-hero={heroName} data-highlight={highlightedPart ?? ''}>{JSON.stringify(partEdits)}</output>;
+  const report = posePreview?.report;
+  useEffect(() => { report?.({ name: 'movement_cornerLean', peak: 28.4, corrected: 28.4, frames: 40 }); }, [report]);
+  return <output data-limit={posePreview?.limit} data-testid="preview" data-hero={heroName} data-highlight={highlightedPart ?? ''}>{JSON.stringify(partEdits)}</output>;
 } }));
 
 const edits: SkinPartEdit[] = [{ material: 'body.vmat', hidden: false, tint: '#4080ff',
@@ -45,6 +48,11 @@ async function mount() { await act(async () => { root.render(<SkinEditor heroNam
 async function choose(value: string) {
   await act(async () => { const select = host.querySelector('select')!; select.value = value; select.dispatchEvent(new Event('change', { bubbles: true })); });
 }
+function openParts() {
+  const parts = [...host.querySelectorAll<HTMLButtonElement>('button[aria-expanded]')].find(button => button.textContent?.includes('foundry.skin.parts'));
+  expect(parts?.getAttribute('aria-expanded')).toBe('false');
+  parts!.click();
+}
 const previewEdits = () => JSON.parse(host.querySelector('[data-testid="preview"]')!.textContent!);
 async function historyKey(redo = false, target: Element = host.querySelector('section')!) {
   const event = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, shiftKey: redo, bubbles: true, cancelable: true });
@@ -53,6 +61,31 @@ async function historyKey(redo = false, target: Element = host.querySelector('se
 }
 
 describe('Door Stuck skin recovery', () => {
+  it('compares a pose without adding a surface edit and clears it on close', async () => {
+    await mount();
+    const click = async (key: string) => {
+      const button = [...host.querySelectorAll('button')].find(item => item.textContent?.includes('foundry.skin.' + key));
+      await act(async () => button!.click());
+    };
+    const limit = () => host.querySelector('[data-testid="preview"]')?.getAttribute('data-limit');
+    await click('doctor.title');
+    const slider = host.querySelector<HTMLInputElement>('input[aria-label="foundry.skin.doctor.amount"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(slider, '10');
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(limit()).toBe('10');
+    await click('original');
+    expect(limit()).toBe('0');
+    await click('edited');
+    expect(limit()).toBe('10');
+    expect(previewEdits()).toEqual([]);
+    await click('doctor.title');
+    expect(limit()).toBeNull();
+    await click('doctor.title');
+    expect(limit()).toBe('0');
+  });
+
   it('combines finish and transparency and resets both with undo support', async () => {
     await mount();
     const click = async (text: string) => {
@@ -272,7 +305,7 @@ describe('Door Stuck skin recovery', () => {
   });
   it('clears the hover tint when selecting a part collapses the part picker', async () => {
     await mount();
-    await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!.click(); });
+    await act(async () => { openParts(); });
     const pick = host.querySelector<HTMLButtonElement>('button[title="Head.vmat"]')!;
     await act(async () => { pick.dispatchEvent(new MouseEvent('pointerover', { bubbles: true })); });
     expect(host.querySelector('[data-testid="preview"]')?.getAttribute('data-highlight')).toBe('head.vmat');
@@ -289,7 +322,7 @@ describe('Door Stuck skin recovery', () => {
   });
   it('keeps edits across a skin switch and a full unmount', async () => {
     await mount();
-    await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!.click(); });
+    await act(async () => { openParts(); });
     await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-label="foundry.skin.hidePart"]')!.click(); });
     const pending = previewEdits(); expect(pending).toHaveLength(1);
     await choose('other.vpk'); expect(previewEdits()).toEqual([]);
@@ -299,7 +332,7 @@ describe('Door Stuck skin recovery', () => {
   });
   it('remembers a linked skin and follows its content identity after its slot changes', async () => {
     await act(async () => root.render(<SkinEditor heroName="Mina" initialSkinSources={[{ metaKey: 'other.vpk', priority: 1 }]} />));
-    await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!.click(); });
+    await act(async () => { openParts(); });
     await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-label="foundry.skin.hidePart"]')!.click(); });
     const pending = previewEdits();
     act(() => root.unmount()); root = createRoot(host);

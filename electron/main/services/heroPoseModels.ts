@@ -441,7 +441,7 @@ function versionFile(key: string): string {
 // 35: and the flinch a heavy melee's target plays.
 // 36: the parry clips are the ones the hero's parry graph plays (Mina's parry_to_idle), not found by name
 // 37: same alt albedo and empty root directory changes as POSE_PIPELINE_VERSION v18.
-const RIGGED_PIPELINE_VERSION = '37';
+const RIGGED_PIPELINE_VERSION = '38';
 /** `workshop motions` takes at most eight clips, so the standing actions are exported in parts of eight. */
 const MOTIONS_PER_PART = 8;
 /** The standing action bundle's parts: `movement.glb`, then `movement-2.glb` and on. */
@@ -815,8 +815,12 @@ async function runPoseCacheSweep(): Promise<void> {
         let bytes = 0;
         let lastUsedMs = 0;
         try {
-            if (!(await fs.stat(dir)).isDirectory()) continue;
-            for (const file of await fs.readdir(dir, { recursive: true })) {
+            const directory = await fs.stat(dir);
+            if (!directory.isDirectory()) continue;
+            const files = await fs.readdir(dir, { recursive: true });
+            // A rig export can still be listing clips before it writes the first file.
+            if (!files.length) lastUsedMs = directory.mtimeMs;
+            for (const file of files) {
                 const stat = await fs.stat(join(dir, file));
                 bytes += stat.size;
                 lastUsedMs = Math.max(lastUsedMs, stat.mtimeMs);

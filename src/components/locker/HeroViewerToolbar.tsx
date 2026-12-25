@@ -13,6 +13,7 @@ export type HeroViewerScene = 'midtown' | 'studio' | 'transparent' | 'hideout';
 interface Props {
   heroName?: string;
   animated: boolean;
+  requireAnimation?: boolean;
   actionPreview?: boolean;
   clips: string[];
   clip: string;
@@ -108,7 +109,7 @@ export function HeroViewerToolbar(p: Props) {
       {open && (
         <div id={panelId} className="pointer-events-auto max-h-80 w-64 max-w-full overflow-y-auto rounded-sm border border-hl/10 bg-bg-secondary/95 p-3 shadow-lg backdrop-blur-sm">
           <div className="space-y-3">
-            {!p.actionPreview && <Toggle label={t('locker.pose.animated')} checked={p.animated} onChange={p.onAnimated} />}
+            {!p.actionPreview && !p.requireAnimation && <Toggle label={t('locker.pose.animated')} checked={p.animated} onChange={p.onAnimated} />}
             {!p.actionPreview && p.clips.length > 0 && (
               <label className="block space-y-1 text-xs text-text-secondary">
                 <span>{t('locker.pose.animation')}</span>

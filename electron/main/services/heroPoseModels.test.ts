@@ -390,6 +390,17 @@ describe('rigged preview physics bundle', () => {
     expect(listings()).toBeGreaterThan(before);
   });
 
+  it('protects a new pose folder until its first file arrives but retires abandoned folders', async () => {
+    const dir = cacheDir('twin_vanilla');
+    await fs.mkdir(dir, { recursive: true });
+    await sweepHeroPoseCache();
+    expect(await fs.readdir(dir)).toEqual([]);
+    const past = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    await fs.utimes(dir, past, past);
+    await sweepHeroPoseCache();
+    await expect(fs.stat(dir)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
   it('preserves a current rigged-only cache when sweeping old static entries', async () => {
     const info = await exportRiggedHeroPose(game(), 'Yamato');
     await sweepHeroPoseCache();
