@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type RefCallback } from 'react';
 import { useShallow } from 'zustand/react/shallow';
+import { QueuedChanges, queueToggles } from '../components/installed/QueuedChanges';
 import { isModLoadedInGame, isReorderBlocked } from '../lib/modLocks';
 import { Trans, useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
@@ -2614,6 +2615,8 @@ function InstalledPage({ viewportRef, toolbarRef }: {
     }
   });
   const toggleEntry = useStableCallback((entry: ModEntry) => {
+    const targets = entry.kind === 'group' ? entry.enabledVariants : [entry.mod];
+    if (targets.length && queueToggles(targets)) return Promise.resolve(true);
     return entry.kind === 'group' ? handleGroupToggle(entry) : toggleMod(entry.mod.id);
   });
   const toggleEntryFavorite = useStableCallback((entry: ModEntry) => {
@@ -3646,6 +3649,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
 
   return (
     <div ref={attachViewport} className="h-full overflow-y-auto px-4 pb-5 sm:px-6 [scrollbar-gutter:stable]">
+      <QueuedChanges />
       <InstalledSkinPreview hideNsfw={installedHideNsfwPreviews} />
       <div
         ref={toolbarRef}

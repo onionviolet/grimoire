@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import type { ConfirmFn } from '../common/confirmContext';
 import { readPref } from '../../lib/uiPrefs';
+import { queueToggles } from './QueuedChanges';
 import { useAppStore } from '../../stores/appStore';
 import { showToast } from '../../stores/toastStore';
 import i18n from '../../i18n';
@@ -131,6 +132,7 @@ export function useInstalledModSwap(entries: readonly ModEntry[], taxonomy: Inst
 
   const toggleVariant = useStableCallback(async (variant: Mod, session?: RequirementToggleSession): Promise<boolean> => {
     if (picker?.swap && !variant.enabled) return performSwap(variant, picker.swap, session);
+    if (queueToggles([variant])) return true;
     return useAppStore.getState().toggleMod(variant.id, session);
   });
 

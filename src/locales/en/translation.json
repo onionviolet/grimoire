@@ -3410,6 +3410,17 @@
       "installedAt": "Installed {{date}}",
       "gridMetaTitle": "{{file}} | {{size}} | installed {{date}}"
     },
+    "queue": {
+      "start": "Queue mod switches",
+      "finish": "Stop queuing",
+      "hint": "Use card or variant switches to add changes for this session. Switch again to cancel. Swaps and bulk actions stay separate.",
+      "wait": "Waiting for game exit",
+      "apply": "Apply reviewed changes ({{count}})",
+      "enable": "Enable {{name}}",
+      "disable": "Disable {{name}}",
+      "cancel": "Remove",
+      "stopped": "Stopped before completing the queue. Check the remaining mods, remove changed entries or retry."
+    },
     "ignored": {
       "filter": "Updates ignored",
       "filterTitle": "Open a matching mod's details to resume update checks."
