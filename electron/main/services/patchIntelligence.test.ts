@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { startPatchWatch } from './patchIntelligence';
 
+vi.mock('./patchSnapshots',()=>({snapshot:vi.fn()}));
 const inspect = vi.hoisted(()=>vi.fn());
 vi.mock('./patchInventory',()=>({inspectPatch:inspect}));
 test('watch refreshes inventory on unchanged build and retains prior report offline',async()=>{

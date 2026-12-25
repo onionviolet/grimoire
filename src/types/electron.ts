@@ -1855,6 +1855,7 @@ export interface ElectronAPI {
 
     // Updater
     updater: {
+        patchIntel: (action?: boolean | 'refresh') => Promise<import('./patchIntel').PatchDashboard>;
         getVersion: () => Promise<string>;
         getStatus: () => Promise<UpdateStatus>;
         getInstallSource: () => Promise<'managed' | 'appimage' | 'standard' | 'fork' | 'manual'>;

@@ -119,4 +119,4 @@ Windows installers are not yet code-signed, so Windows will warn about an unknow
 
 ## Optional Deadlock patch intelligence
 
-With `GRIMOIRE_PATCH_INTEL=1`, Grimoire checks the public SteamTracking/GameTracking-Deadlock repository on GitHub at startup and hourly. Unset the variable to turn it off. The developer command also contacts GitHub on demand for commit comparisons and historical ability files. GitHub receives the requested public revisions and normal connection information including your IP address. Your mod list, paths and local game files stay on your machine.
+Grimoire checks the public SteamTracking/GameTracking-Deadlock repository on GitHub at startup and hourly. Turn automatic checks off in Installed > Issues > Patch intelligence. Check now makes one manual request sequence. Stock snapshots stay in the local userData folder. The developer command also contacts GitHub on demand for commit comparisons and historical ability files. GitHub receives the requested public revisions and normal connection information including your IP address. Your mod list, paths and local game files stay on your machine.

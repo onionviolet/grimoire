@@ -1,5 +1,5 @@
 import { devSlotSeeding } from './devUserData';
-import { app, BrowserWindow, shell, session, protocol, nativeTheme, screen } from 'electron';
+import { ipcMain, app, BrowserWindow, shell, session, protocol, nativeTheme, screen } from 'electron';
 import { cleanupExpiredModBackups } from './services/modBackups';
 import { THEME_ARGUMENT_PREFIX, nativeThemeSource, windowBackgroundColor } from '../../src/lib/theme';
 import { join, resolve } from 'path';
@@ -749,6 +749,9 @@ if (!gotTheLock) {
             });
         }
 
+        const watcher = import('./services/patchIntelligence').then(({ startPatchWatch }) =>
+            startPatchWatch(app.getPath('userData'), getConfiguredDeadlockPath));
+        ipcMain.handle('patch-intel:status', async (_event, action: unknown) => (await watcher)(action));
         createWindow();
         startCrashAdvisories();
         void cleanupExpiredModBackups().catch((error) => console.warn('[ModBackups] Startup cleanup failed:', error));
@@ -795,11 +798,6 @@ if (!gotTheLock) {
             const deadlockPath = getConfiguredDeadlockPath();
             if (deadlockPath) void prebuildHideoutScene(deadlockPath, { everyone: loadSettings().experimentalHideoutDefault }).catch((error: unknown) => console.warn('[hideout] Prebuild failed:', error));
         }, 30000);
-
-        if (process.env.GRIMOIRE_PATCH_INTEL === '1') {
-            void import('./services/patchIntelligence').then(({ startPatchWatch }) =>
-                startPatchWatch(app.getPath('userData'), getConfiguredDeadlockPath));
-        }
 
         // Resume the opt-in match-salt contributor across restarts.
         if (loadSettings().contributeMatchSalts) {

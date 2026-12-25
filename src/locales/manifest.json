@@ -1,6 +1,6 @@
 {
   "sourceLanguage": "en",
-  "totalKeys": 5726,
+  "totalKeys": 5758,
   "languages": [
     {
       "code": "bg",
@@ -11,14 +11,14 @@
     {
       "code": "en",
       "name": "English",
-      "translatedKeys": 5726,
+      "translatedKeys": 5758,
       "pct": 100
     },
     {
       "code": "fr",
       "name": "français",
       "translatedKeys": 2093,
-      "pct": 37
+      "pct": 36
     },
     {
       "code": "ru",
