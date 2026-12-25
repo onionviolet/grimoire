@@ -290,6 +290,7 @@ function FacetSheenDefs() {
 }
 
 export default function Locker() {
+  const pausedHeroes = useAppStore(s => s.pausedShuffleHeroes);
   const { t } = useTranslation();
   const { settings, mods, modsLoading, modsError, loadSettings, loadMods, toggleMod, reorderMods, reorderPriorityMods, deleteMods, setModPriorityFolder, setBrowseUi, setLockerHeroName, lockerModImages, lockerHideHeroName, lockerModThumbnails, lockerThumbHideHeroName, loadLockerModImages, shuffleOnLaunch, setShuffleOnLaunch, shuffleIncluded, toggleShuffleIncluded, setShuffleIncluded, shuffleVariants, setShuffleVariant, shuffleIncludeVanilla, setShuffleIncludeVanilla, soundShuffleIncluded, toggleSoundShuffleIncluded } =
     useAppStore(useShallow((s) => ({
@@ -1546,7 +1547,7 @@ export default function Locker() {
               key={hero.id}
               hero={hero}
               facets={galleryFacets.get(hero.id)!}
-              inShufflePool={shuffleOnLaunch && shufflePoolHeroes.has(hero.id)}
+              inShufflePool={shuffleOnLaunch && !pausedHeroes.has(hero.name) && shufflePoolHeroes.has(hero.id)}
               cardImage={heroCardImage(hero.id)}
               hideHeroName={heroHideName(hero.id)}
               isFavorite={favoriteHeroes.has(hero.id)}

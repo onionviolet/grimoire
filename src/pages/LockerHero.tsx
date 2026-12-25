@@ -14,6 +14,7 @@ import {
   AlertTriangle,
   RotateCw,
 } from 'lucide-react';
+import HeroShuffleToggle from '../components/locker/HeroShuffleToggle';
 import HeroDetailFrame, { type HeroDetailSection } from '../components/common/HeroDetailFrame';
 import { IconButton, SegmentedControl } from '../components/common/ui';
 import { useSegmentedTabs } from '../components/common/useSegmentedTabs';
@@ -349,6 +350,7 @@ export function LockerHeroView({
             <p className="text-2xs font-semibold uppercase tracking-wide text-text-secondary">
               {t('locker.hero.manageInstalled', 'Manage installed')}
             </p>
+            <HeroShuffleToggle heroName={hero.name} />
             {onEditInFoundry ? (
               <button
                 type="button"

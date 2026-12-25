@@ -987,6 +987,20 @@ describe('planLaunchShuffle', () => {
     expect(planLaunchShuffle({ mods, heroList, included: new Set() })).toEqual(EMPTY);
   });
 
+  it('keeps a paused hero equipped while others reroll and resumes with the same picks', () => {
+    const options = {
+      mods: [skin({ id: 'old', gameBananaId: 1, enabled: true }),
+        skin({ id: 'new', gameBananaId: 2, enabled: false }),
+        skin({ id: 'other', lockerHero: 'Ivy', gameBananaId: 3, enabled: false })],
+      heroList: [...heroList, { id: 2, name: 'Ivy' }],
+      included: new Set(['gamebanana:2', 'gamebanana:3']),
+    };
+    expect(planLaunchShuffle({ ...options, pausedHeroes: new Set(['Vindicta']) })).toEqual({
+      enableIds: ['other'], disableIds: [], changedHeroes: [2],
+    });
+    expect(planLaunchShuffle(options).enableIds).toContain('new');
+  });
+
   it('delegates to the randomizer for a hero with an opted-in skin', () => {
     const mods = [
       skin({ id: 'active', gameBananaId: 1, enabled: true, priority: 1 }), // enabled, NOT opted in

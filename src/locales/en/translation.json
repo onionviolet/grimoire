@@ -698,6 +698,17 @@
         "title": "No gameplay sounds",
         "description": "This hero has no gameplay sounds in your installed game files."
       },
+      "soundBatch": {
+        "title": "Use one recording for several clips",
+        "choose": "Choose replacement audio",
+        "search": "Search clips by event or path",
+        "more": "Show more clips",
+        "clear": "Clear selection",
+        "stage": "Add to build tray ({{count}})",
+        "invalid": "Choose a local MP3, WAV, OGG, FLAC, M4A, AAC or Opus file.",
+        "name": "{{hero}} sounds ({{file}})",
+        "staged": "Added {{name}} to the build tray."
+      },
       "voiceBatch": {
         "title": "Replace voice lines from a folder",
         "instructions": "Use exact clip or event names as audio filenames. Review the match for each file before staging. Choose up to {{max}} audio files in one folder.",
@@ -4357,6 +4368,8 @@
       "hero3dModel": "{{hero}} 3D model",
       "hero3dModelSkin": "{{hero}} 3D model: {{skin}}",
       "editInFoundry": "Edit in Foundry",
+      "pauseShuffle": "Pause shuffle for {{hero}}",
+      "resumeShuffle": "Resume shuffle for {{hero}}",
       "manageInstalled": "Manage installed",
       "allHeroes": "All heroes",
       "showStrip": "Show all heroes",

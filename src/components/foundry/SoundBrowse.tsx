@@ -31,6 +31,7 @@ import { Input, Select } from '../common/forms';
 import { EmptyState } from '../common/PageComponents';
 import Tx from '../translation/Tx';
 import { SoundImportEditor, type SoundImportEdits } from './SoundImportEditor';
+import SoundBatchStaging from './SoundBatchStaging';
 import VoiceBatchStaging from './VoiceBatchStaging';
 import AssetSourcesPanel from './AssetSourcesPanel';
 import ShuffleToggleButton from './ShuffleToggleButton';
@@ -294,6 +295,9 @@ export default function SoundBrowse({ heroes, heroNames, hero: scopedHero, only,
                 </button>}
             </div>
 
+            {showGameplay && sounds.length > 0 && onStage && (
+                <SoundBatchStaging key={hero} hero={hero} heroName={heroName} rows={sounds} onStage={onStage} />
+            )}
             {heroScoped && shuffleRows.length > 0 && (
                 <section className="rounded-sm border border-border bg-bg-secondary/40 p-4">
                     <div className="mb-2 flex items-center justify-between gap-2">
@@ -683,6 +687,7 @@ function VoiceLinesSection({
 
             {open && (
                 <div className="mt-3 space-y-3">
+                    {!!lines.length && swap && onStage && <SoundBatchStaging key={hero} hero={hero} heroName={swap.heroName} rows={lines} onStage={onStage} />}
                     {!!lines.length && swap && onStage && <VoiceBatchStaging hero={hero} heroName={swap.heroName} lines={lines} onStage={onStage} />}
                     {loading ? (
                         <div className="flex items-center justify-center gap-2 py-10 text-text-secondary">

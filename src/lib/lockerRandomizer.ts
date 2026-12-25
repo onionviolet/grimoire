@@ -18,6 +18,16 @@ import {
 
 /** localStorage key for the set of skin keys opted INTO the launch shuffle. */
 export const SHUFFLE_INCLUDED_KEY = 'lockerShuffleIncluded';
+/** Pausing a hero preserves all its Locker pool selections. */
+export const PAUSED_HEROES_KEY = 'lockerPausedShuffleHeroes';
+export function readPausedHeroes(): Set<string> {
+  try {
+    const names: unknown = JSON.parse(localStorage.getItem(PAUSED_HEROES_KEY) ?? '[]');
+    if (Array.isArray(names)) return new Set(names.filter(name => typeof name === 'string'));
+  } catch { /* Storage may be unavailable. */ }
+  return new Set();
+}
+
 /** localStorage key for the master "shuffle skins on launch" switch. */
 export const SHUFFLE_ON_LAUNCH_KEY = 'lockerShuffleOnLaunch';
 /** localStorage key for per-skin variant choices. */
@@ -704,6 +714,7 @@ export function planRandomization(options: RandomizePlanOptions): RandomizePlan 
 }
 
 export interface LaunchShufflePlanOptions {
+  pausedHeroes?: ReadonlySet<string>;
   /** The full installed mod list (appStore `mods`). */
   mods: Mod[];
   /** Hero categories used to group skins by hero (buildHeroList output). */
@@ -741,6 +752,7 @@ export function planLaunchShuffle(options: LaunchShufflePlanOptions): RandomizeP
   // below resolves heroes itself, and mods it cannot place land in `unassigned`
   // and are dropped there.
   const excludedSkinKeys = getManualOnlyShuffleKeys(mods);
+  const paused = new Set(heroList.filter(hero => options.pausedHeroes?.has(hero.name)).map(hero => hero.id));
   const lockerSkins = mods.filter((m) => homeGroupKind(m, undefined, excludedSkinKeys) === 'hero');
   const { map } = groupModsByCategory(lockerSkins, heroList);
   // Bucket over the full mod list, not lockerSkins: getEffectiveGlobalType is
@@ -752,7 +764,7 @@ export function planLaunchShuffle(options: LaunchShufflePlanOptions): RandomizeP
   );
   const skins = planRandomization({
     heroSkins: map,
-    heroIds: [...map.keys()],
+    heroIds: [...map.keys()].filter(id => !paused.has(id)),
     included,
     globalBuckets,
     variants,
@@ -766,6 +778,6 @@ export function planLaunchShuffle(options: LaunchShufflePlanOptions): RandomizeP
   // partition above.
   const lockerSounds = mods.filter((m) => isLockerManagedSound(m));
   const soundMap = groupModsByCategory(lockerSounds, heroList).map;
-  const sounds = planRandomization({ heroSkins: soundMap, heroIds: [...soundMap.keys()], included: soundIncluded, loadedFiles, rng, keyFor: shuffleSoundKey });
+  const sounds = planRandomization({ heroSkins: soundMap, heroIds: [...soundMap.keys()].filter(id => !paused.has(id)), included: soundIncluded, loadedFiles, rng, keyFor: shuffleSoundKey });
   return { enableIds: [...skins.enableIds, ...sounds.enableIds], disableIds: [...skins.disableIds, ...sounds.disableIds], changedHeroes: [...new Set([...skins.changedHeroes, ...sounds.changedHeroes])] };
 }
