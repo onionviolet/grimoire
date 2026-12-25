@@ -2,9 +2,11 @@ import { useId } from 'react';
 import { ChevronDown, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { PoseReading } from '../../lib/skinDoctor';
+import { DoctorActions, type DoctorSource } from './DoctorActions';
 import { IconButton } from '../common/ui';
 
 interface Props {
+  source?: DoctorSource;
   open: boolean;
   disabled: boolean;
   reading: PoseReading | null;
@@ -13,7 +15,7 @@ interface Props {
   onChange: (limit: number) => void;
 }
 
-export function SkinDoctor({ open, disabled, reading, limit, onToggle, onChange }: Props) {
+export function SkinDoctor({ source, open, disabled, reading, limit, onToggle, onChange }: Props) {
   const { t } = useTranslation();
   const id = useId();
   const lean = reading?.name === 'movement_cornerLean';
@@ -26,6 +28,15 @@ export function SkinDoctor({ open, disabled, reading, limit, onToggle, onChange 
     </button>
     <div id={id} hidden={!open} className="space-y-2 py-2 text-xs text-text-secondary">
       {!reading ? <p role="status">{t('foundry.skin.doctor.unavailable')}</p> : <>
+        {!!reading.samples?.length && <div className="space-y-1">
+          <p>{t('foundry.skin.doctor.scan', { count: reading.samples.length })}</p>
+          {reading.samples.slice(0, 5).map(sample => <button type="button" key={sample.name} onClick={() => reading.inspect?.(sample)}
+            aria-pressed={sample.name === reading.name}
+            className="flex w-full items-center justify-between gap-2 rounded-sm px-2 py-1 text-left hover:bg-hl/5 aria-pressed:bg-accent/10 aria-pressed:text-accent">
+            <span className="truncate">{sample.name === 'movement_cornerLean' ? t('foundry.skin.doctor.lean') : sample.name.replace(/^movement_/, '').replaceAll('_', ' ')}</span>
+            <span className="shrink-0 tabular-nums">{t('foundry.skin.doctor.frame', { frame: (sample.worst ?? 0) + 1, angle: sample.peak.toFixed(1) })}</span>
+          </button>)}
+        </div>}
         <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 break-words text-sm text-text-primary">{lean ? t('foundry.skin.doctor.lean') : reading.name}</span>
           <IconButton size="sm" icon={RotateCcw} label={t('foundry.skin.doctor.reset')} disabled={!limit} onClick={() => onChange(0)} />
@@ -44,6 +55,8 @@ export function SkinDoctor({ open, disabled, reading, limit, onToggle, onChange 
         {lean && <p>{t('foundry.skin.doctor.reference')}</p>}
         <p>{t('foundry.skin.doctor.hint')}</p>
       </>}
+      {open && source && typeof window.electronAPI?.skinDoctor === 'function' && <DoctorActions key={source.fingerprint + ':' + reading?.name}
+        source={source} reading={reading} limit={limit} onChange={onChange} />}
     </div>
   </fieldset>;
 }

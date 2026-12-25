@@ -1,0 +1,109 @@
+import { afterAll, beforeAll, describe, it, expect, vi } from 'vitest';
+import { join, resolve } from 'node:path';
+import { promises as fs } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { runSkinDoctor, posePath } from './skinDoctor';
+import { inspectGlb, attachSockets } from './skinTemplate';
+import { readVpkEntryBytes } from './vpk';
+import type { PoseRequest } from '../../../src/types/skinDoctor';
+
+const h = vi.hoisted(() => ({ userData: '', root: '', base: '', skin: '', output: '', input: '', running: false, fingerprint: 'f'.repeat(64) }));
+vi.mock('electron', () => ({ app: { getPath: () => h.userData, getAppPath: () => process.cwd() } }));
+vi.mock('./launch', () => ({ isDeadlockRunning: async () => h.running, readStash: async () => null }));
+vi.mock('./dialogs', () => ({
+    showOpenDialog: async () => ({ canceled: !h.input, filePaths: [h.input] }),
+    showSaveDialog: async () => ({ canceled: !h.output, filePath: h.output }),
+}));
+vi.mock('./heroPoseModels', () => ({
+    heroSkinSourceFingerprint: async () => h.fingerprint,
+    withHeroSkinSource: async (_dl: string, _hero: string, _sources: unknown, fn: (s: unknown) => unknown) =>
+        fn({ base: h.base, vpk: h.skin, entry: 'models/heroes_staging/astro/astro.vmdl_c', fingerprint: h.fingerprint }),
+}));
+
+const entry = 'models/heroes_staging/astro/astro.vmdl_c';
+it('allows known hero motions and rejects user-supplied paths', () => {
+    expect(posePath(entry, 'movement_cornerLean')).toBe('models/heroes_staging/astro/clips/corner_lean_stand.vnmclip_c');
+    expect(posePath(entry, '../../gun')).toBeNull();
+    expect(posePath('../hero.vmdl_c', 'movement_cornerLean')).toBeNull();
+});
+it('parents sockets to the specified joint and rejects external model files', () => {
+    function glb(uri?: string) {
+        const json = Buffer.from(JSON.stringify({ nodes: [{ name: 'head' }], skins: [{ joints: [0] }], images: [{ uri }] }));
+        const header = Buffer.alloc(20);
+        header.write('glTF'); header.writeUInt32LE(2, 4); header.writeUInt32LE(20 + json.length, 8);
+        header.writeUInt32LE(json.length, 12); header.write('JSON', 16);
+        return Buffer.concat([header, json]);
+    }
+    expect(() => inspectGlb(glb('file:///outside'))).toThrow();
+    const { out, count } = attachSockets(glb(), [{ name: 'hat', bone: 'head', position: [1,2,3], rotation: [0,0,0,1] }]);
+    expect(count).toBe(1);
+    expect(inspectGlb(out).nodes[0].children).toEqual([1]);
+});
+
+describe.skipIf(!process.env.DOCTOR_GAME)('local game fixtures, isolated install', () => {
+    let dl: string;
+    const run = (action: PoseRequest['action'], expected: string | null = null, degrees = 10, clip = 'movement_cornerLean') =>
+        runSkinDoctor(dl, { action, heroName: 'Holliday', skinSources: [], fingerprint: h.fingerprint, clip, degrees, expected, peak: clip === 'movement_cornerLean' ? 28.44 : 10.16 });
+    beforeAll(async () => {
+        h.root = await fs.mkdtemp(join(tmpdir(), 'doctor-'));
+        h.userData = join(h.root, 'userdata');
+        dl = join(h.root, 'dl');
+        const dir = join(dl, 'game', 'citadel');
+        for (const path of [h.userData, join(dir,'addons','.disabled'), join(dir,'grimoire')]) await fs.mkdir(path, {recursive:true});
+        await fs.writeFile(join(dir, 'gameinfo.gi'), 'GameInfo {}');
+        h.base = join(process.env.DOCTOR_GAME!, 'pak01_dir.vpk');
+        h.skin = join(process.env.DOCTOR_GAME!, 'addons', 'pak14_dir.vpk');
+    });
+    afterAll(async () => {
+        if (h.root) await fs.rm(h.root, { recursive: true, force: true });
+    });
+    it('exports, replaces the original trial, revalidates, checks stale actions and restores bytes', async () => {
+        const original = resolve('.local/skin-lab/motion/HollidayCorner_dir.vpk');
+        const dest = join(dl, 'game', 'citadel', 'addons', 'pak01_dir.vpk');
+        await fs.copyFile(original, dest);
+        const first = await run('status');
+        expect(first.state).toBe('stale');
+        expect(first.stockPeak).toBeCloseTo(28.44, 1);
+        expect(first.difference).toBeLessThan(0.01);
+        expect((await run('rebuild', first.hash)).corrected).toBeCloseTo(18.44, 1);
+        expect((await run('export')).state).toBe('cancelled');
+        h.output = join(h.root, 'demo_dir.vpk');
+        expect((await run('export')).state).toBe('exported');
+        const active = await run('install', first.hash, 8);
+        expect(active.state).toBe('installed');
+        expect(JSON.parse(readVpkEntryBytes(dest,'skin_doctor/recipe.json')!.toString()).degrees).toBe(8);
+        await expect(run('undo', first.hash)).rejects.toThrow('changed');
+        h.fingerprint = 'e'.repeat(64);
+        expect((await run('status')).state).toBe('stale');
+        expect((await run('rebuild', active.hash)).corrected).toBeCloseTo(20.44, 1);
+        h.running = true;
+        await expect(run('undo', active.hash)).rejects.toThrow('running');
+        h.running = false;
+        const newer = await run('install', active.hash, 7);
+        expect((await run('undo', newer.hash)).state).toBe('undone');
+        expect((await run('status')).hash).toBe(active.hash);
+        expect((await run('undo', active.hash)).state).toBe('undone');
+        expect(await fs.readFile(dest)).toEqual(await fs.readFile(original));
+        h.skin = join(process.env.DOCTOR_GAME!, 'addons', 'pak83_dir.vpk');
+        const fresh = await run('install', null, 5, 'movement_weaponRun');
+        expect(fresh.corrected).toBeCloseTo(5.16, 1);
+        expect((await run('undo', fresh.hash, 5, 'movement_weaponRun')).state).toBe('undone');
+        expect((await run('status', null, 5, 'movement_weaponRun')).state).toBe('ready');
+        await fs.copyFile(h.output, join(dl, 'game', 'citadel', 'addons', 'pak03_dir.vpk'));
+        expect((await run('status')).state).toBe('conflict');
+    }, 120000);
+    it('fits a source mesh to the hero in background Blender', async () => {
+        h.input = resolve('.local/tmp/doctor/skin14.glb');
+        h.output = join(h.root, 'template.glb');
+        expect((await run('template')).clips).toBeGreaterThan(0);
+        h.output = join(h.root, 'fit.glb');
+        const result = await run('fit');
+        expect(result.weighted).toBeGreaterThan(1000);
+        expect(result.clips).toBeGreaterThan(0);
+        expect(result.attachments).toBeGreaterThan(0);
+        h.output = join(h.root, 'weapon.glb');
+        const weapon = await runSkinDoctor(dl, { action: 'fit', heroName: 'Holliday', skinSources: [], fingerprint: h.fingerprint,
+            clip: 'none', degrees: 0, expected: null, peak: 0, part: 'gun' });
+        expect(weapon.weighted).toBeGreaterThan(100);
+    }, 180000);
+});

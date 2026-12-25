@@ -154,7 +154,7 @@ export function SkinEditorSession({ heroName, sources, draftKey = `skin:${heroNa
     onTravel: () => { setSaved(null); setComparison('edited'); } });
   const { edits, setEdits } = history;
   const [savedEdits, setSavedEdits] = useState(initialEdits);
-  const [doctorOpen, setDoctorOpen] = useState(false);
+  const [doctorOpen, setDoctorOpen] = useState(() => sources.length > 0 && !!window.electronAPI.skinDoctor);
   const [reading, setReading] = useState<PoseReading | null>(null);
   const [correction, setCorrection] = useState({ clip: '', limit: 0 });
   const [comparison, setComparison] = useFoundryDraft(`${draftKey}:comparison`, z.enum(['original', 'edited']), 'edited');
@@ -481,8 +481,8 @@ export function SkinEditorSession({ heroName, sources, draftKey = `skin:${heroNa
         {saved === 'enabled' && thumbnailFailed && <p role="status" className="text-xs text-state-warning">{t('foundry.skin.thumbnailFailed')}</p>}
         {error && <p role="alert" title={skinEditErrorDetail(error)} className="break-words text-xs text-state-danger">{skinEditErrorMessage(error, t)}</p>}
       </>}>
-      {formAvailable && <SkinDoctor open={doctorOpen} disabled={exporting} reading={reading}
-        limit={correction.clip === reading?.name ? correction.limit : 0}
+      {formAvailable && <SkinDoctor source={current && form.id === 'default' ? { heroName, fingerprint: current.fingerprint, skinSources: sources } : undefined} open={doctorOpen} disabled={exporting} reading={reading}
+        limit={comparison === 'edited' && correction.clip === reading?.name ? correction.limit : 0}
         onToggle={() => { setDoctorOpen(!doctorOpen); setReading(null); setCorrection({ clip: '', limit: 0 }); }}
         onChange={limit => { if (reading) { setComparison('edited'); setCorrection({ clip: reading.name, limit }); } }} />}
       <fieldset disabled={exporting} className="min-w-0 space-y-2">

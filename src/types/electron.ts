@@ -1287,6 +1287,7 @@ export interface ElectronAPI {
     saveMovementFx: (request: import('../lib/movementFx').MovementFxSaveRequest) => Promise<void>;
     /** Swaps a saved skin-editor overlay in the stack for its own sources and returns its edits. */
     resumeSkinEdit: (source: import('./skinEditor').SkinEditSource) => Promise<import('./skinEditor').SkinEditResume>;
+    skinDoctor: (request: import('./skinDoctor').PoseRequest) => Promise<import('./skinDoctor').PoseResult>;
     exportSkinEdits: (request: import('./skinEditor').SkinEditExport) => Promise<import('./foundry').VpkExportResult>;
     saveSkinEdits: (request: import('./skinEditor').SkinEditSave) => Promise<import('./skinEditor').SkinEditSaveResult>;
     onSkinEditProgress: (callback: (progress: import('./skinEditor').SkinEditProgress) => void) => () => void;

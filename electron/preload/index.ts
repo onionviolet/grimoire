@@ -313,6 +313,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     exportMovementFx: (choice) => ipcRenderer.invoke('foundry:exportMovementFx', choice),
     saveMovementFx: (request) => ipcRenderer.invoke('foundry:saveMovementFx', request),
     resumeSkinEdit: (source) => ipcRenderer.invoke('foundry:resumeSkinEdit', source),
+    skinDoctor: (request) => ipcRenderer.invoke('foundry:skinDoctor', request),
     exportSkinEdits: (request) => ipcRenderer.invoke('foundry:exportSkinEdits', request),
     saveSkinEdits: (request) => ipcRenderer.invoke('foundry:saveSkinEdits', request),
     onSkinEditProgress: (callback) => {

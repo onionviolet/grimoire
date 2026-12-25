@@ -5,6 +5,10 @@ export interface PoseReading {
   peak: number;
   corrected: number;
   frames: number;
+  worst?: number;
+  time?: number;
+  samples?: PoseReading[];
+  inspect?: (sample: PoseReading) => void;
 }
 
 export interface PosePreview {
@@ -36,10 +40,10 @@ export function inspectHeadRoll(scene: Object3D, clip: AnimationClip, limit: num
     || t.times.some((time, i) => !Number.isFinite(time) || time !== times[i]))) return null;
   const max = Math.max(0, Math.min(limit, 15));
   const neck = chain.length - 2;
-  const replacements = chain.slice(neck).map(t => t.clone());
+  const replacements = max ? chain.slice(neck).map(t => t.clone()) : [];
   const world = new Quaternion(), local = new Quaternion(), parent = new Quaternion();
   const side = new Vector3(), axis = new Vector3(), delta = new Quaternion();
-  let peak = 0, corrected = 0;
+  let peak = 0, corrected = 0, worst = 0;
   for (let i = 0; i < times.length; i++) {
     world.identity();
     for (const [index, track] of chain.entries()) {
@@ -51,7 +55,8 @@ export function inspectHeadRoll(scene: Object3D, clip: AnimationClip, limit: num
     side.copy(bindSide).applyQuaternion(world);
     const angle = Math.asin(Math.max(-1, Math.min(1, side.z)));
     if (!Number.isFinite(angle)) return null;
-    peak = Math.max(peak, Math.abs(angle));
+    if (Math.abs(angle) > peak) { peak = Math.abs(angle); worst = i; }
+    if (!max) { corrected = peak; continue; }
     const amount = Math.sign(angle) * Math.min(Math.abs(angle), max * Math.PI / 180);
     // Rotate around the horizontal perpendicular to the head's side vector.
     axis.set(side.y, -side.x, 0);
@@ -72,5 +77,5 @@ export function inspectHeadRoll(scene: Object3D, clip: AnimationClip, limit: num
   if (preview !== clip) {
     replacements.forEach((t, j) => { preview.tracks[clip.tracks.indexOf(chain[neck + j])] = t; });
   }
-  return { preview, reading: { name: clip.name, peak: peak * 180 / Math.PI, corrected: corrected * 180 / Math.PI, frames: times.length } };
+  return { preview, reading: { name: clip.name, peak: peak * 180 / Math.PI, corrected: corrected * 180 / Math.PI, frames: times.length, worst, time: times[worst] } };
 }

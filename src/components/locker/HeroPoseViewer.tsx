@@ -1847,11 +1847,26 @@ export default function HeroPoseViewer({
   const diagnosis = useMemo(() => scene && doctorClip ? inspectHeadRoll(scene, doctorClip, limit) : null,
     [scene, doctorClip, limit]);
   const report = posePreview?.report;
-  useEffect(() => { report?.(diagnosis?.reading ?? null); }, [report, diagnosis]);
+  const samples = useMemo(() => {
+    if (!diagnosing || !current || !scene) return [];
+    const representative = clips.filter(c => /movement_(cornerLean|weaponRun|standing)$|stand_idle|crouch_idle|run_n$|lasso_idle|jump_start/i.test(c.name));
+    return [...new Set([...representative, ...clips])].slice(0, 12)
+      .flatMap(c => inspectHeadRoll(scene, c, 0)?.reading ?? [])
+      .sort((a, b) => b.peak - a.peak);
+  }, [diagnosing, current, scene, clips]);
   const previewClips = useMemo(() => diagnosis && diagnosis.preview !== doctorClip
     ? clips.map(c => c === doctorClip ? diagnosis.preview : c) : clips, [clips, diagnosis, doctorClip]);
   const [seek, setSeek] = useState<HeroPlaybackSeek>({ time: 0, revision: 0 });
   const playbackProgressRef = useRef<HeroPlaybackProgress>({ time: 0, duration: 0 });
+  useEffect(() => {
+    if (!report) return;
+    const inspect = (sample: import('../../lib/skinDoctor').PoseReading) => {
+      setDoctorChoice(sample.name);
+      setPlayback(p => ({ ...p, paused: true }));
+      setSeek(s => ({ time: sample.time ?? 0, revision: s.revision + 1 }));
+    };
+    report(diagnosis ? { ...diagnosis.reading, samples, inspect } : null);
+  }, [report, diagnosis, samples, setPlayback]);
   const hideoutDefault = useAppStore((state) => state.settings?.experimentalHideoutDefault === true);
   // Fixed for this open: the hideout cache finishing mid-view never swaps the scene. A viewer shared
   // between pages takes each page's fixed scene as it changes.

@@ -58,6 +58,7 @@ export function selectMovementClips(paths: readonly string[], entry: string, ali
     // A struck target's flinch, as a non-additive clip (the graph's flinch_back is additive)
     { action: 'hitReaction', names: ['flinch_back.vnmclip+non_additive'] },
     // Skin Doctor uses the absolute companion. The in-game layer needs a graph mask.
+    { action: 'weaponRun', names: ['weapon_run_n'] },
     { action: 'cornerLean', names: ['corner_lean_stand.vnmclip+non_additive'] },
   ].flatMap(({ action, names }): [string, string][] => {
     const graphClip = fromGraph[action];

@@ -55,6 +55,7 @@ import {
     listSoundAnnotations,
     saveSoundAnnotation,
 } from '../services/soundAnnotations';
+import { runSkinDoctor } from '../services/skinDoctor';
 import { getSkinEditInfo, exportSkinEdits, skinEditSourceSchema } from '../services/skinEditor';
 import { hideoutBuildProgress, hideoutSceneReady, loadHideoutScene, saveHideoutSnapshot } from '../services/hideoutScene';
 import { resumeSkinEdit, saveSkinEdits } from '../services/saveSkinEdits';
@@ -169,6 +170,7 @@ ipcMain.handle('foundry:skinEditInfo', (_event, input: unknown) =>
     getSkinEditInfo(requireDeadlockPath(), skinEditSourceSchema.parse(input)));
 ipcMain.handle('foundry:resumeSkinEdit', (_event, input: unknown) =>
     resumeSkinEdit(requireDeadlockPath(), skinEditSourceSchema.parse(input)));
+ipcMain.handle('foundry:skinDoctor', (_event, input: unknown) => runSkinDoctor(requireDeadlockPath(), input));
 ipcMain.handle('foundry:exportSkinEdits', (_event, input: unknown) => exportSkinEdits(requireDeadlockPath(), input));
 ipcMain.handle('foundry:saveSkinEdits', (event, input: unknown) => saveSkinEdits(requireDeadlockPath(), input, (progress) => {
     if (!event.sender.isDestroyed()) event.sender.send('foundry:skinEditProgress', progress);
