@@ -285,6 +285,7 @@ export interface PerformancePresetVersion {
  *  ignores `versions` behaves exactly as it did before version selection
  *  existed. */
 export interface PerformancePresetSummary {
+    writesDisplaySettings?: boolean;
     id: string;
     name: string;
     /** Upstream version of the newest bundled release, e.g. '2.8.2' or '4.2'. */

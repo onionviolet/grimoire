@@ -3,91 +3,52 @@ title: Performance presets
 description: Apply a community fps config to Deadlock without breaking your mods, and remove it cleanly when you want.
 slug: performance-presets
 order: 21
-updated: 2026-08-30
+updated: 2026-12-24
 ---
 
 # Performance presets
 
-Grimoire can apply community-made performance configs that raise your frame rate by turning down effects the game does not need. **Your mods keep working**, and you can remove it at any time.
+Open **Settings > Performance**. Start with **Balanced** if you want to compare frame rates against your usual settings. Test the same part of the map each time, including a busy fight if you can.
 
-Everything lives at **Settings > Game > Performance**. There is no toggle to find first: older writing says to enable **Performance Config** under Experimental Features, and that is out of date.
+**Check your display settings before choosing an OptiLock preset.** These presets can change resolution, display mode and other video settings. If you use a custom resolution, note it down first.
 
-## Applying one
+## Apply a preset
 
-1. Go to **Settings > Game > Performance**.
-2. Pick a preset from the dropdown.
-3. Click **Apply Config**.
-4. Restart Deadlock.
+1. Close Deadlock. With Performance off, select a preset and review **Advanced**.
+2. Check **Gameplay settings from the author**. Visibility and camera settings start enabled. Turn off any changes you want to avoid, such as field of view or outlines. Developer and testing tools start disabled.
+3. Turn Performance on and restart Deadlock.
 
-**Choosing from the dropdown does not apply it.** You have to press the button.
+With Performance on, selecting another preset or version applies it immediately. Changing the Shadows option also applies the selected video settings. The preset switch offers **Undo**.
 
-## The six presets
+## Choose a preset
 
-Ordered from mildest to most aggressive:
-
-| Preset | Tier | What you are trading |
+| Tier | Preset | What to check |
 |---|---|---|
-| **Sqooky's Default** | Balanced | A solid all-round gain that keeps the game looking close to normal. Start here |
-| **Sqooky's Testing** | Preview | The author's in-progress tuning. Newer changes, less testing |
-| **OptiLock FPS** | Competitive | Strips visual noise while keeping the game readable |
-| **boot's Max FPS** | Aggressive | Noticeable visual quality for a large frame-rate gain |
-| **OptiLock Max FPS** | Maximum | Pushes settings as far as they go. The game will look distinctly worse |
-| **kaizuchanerus Minimum Spec** | Potato | For very low-end machines. Expect the game to look rough |
+| Light | Eskay's Config | Distant objects and draw distance |
+| Balanced | Sqooky's Default | Frame rate and visual clarity in your usual fights |
+| Preview | Sqooky's Testing | Experimental changes and detail at a distance |
+| Competitive | OptiLock FPS | Display settings and visibility in fights |
+| Aggressive | boot's Max FPS | Reduced model detail |
+| Maximum | OptiLock Max FPS | Display settings and reduced effects |
+| Potato | kaizuchanerus Minimum Spec | Distant objects on low-end hardware |
+| Ultra Potato | OptiLock Ultra Potato | Display settings and the choice of shadows on supported versions |
 
-Start with **Sqooky's Default**. If it is not enough, work down the list.
+## Troubleshoot one change at a time
 
-These come from two community projects, and Grimoire pins each to a specific version of the original rather than tracking whatever the author pushed today. The card credits the author and links to the exact upstream version.
+- **Distant objects look wrong.** Under Advanced, try **Keep distant objects detailed** if available. This lets the game choose the detail level and may cost frames. Check the same objects from the same distance.
+- **Damage cues are missing.** Check **Offscreen damage indicators** separately. That setting controls damage outside your view. It does not control how distant objects look.
+- **The map is too dark.** If your preset offers **Shadows**, try turning it on. Otherwise try Medium or Low shadows in the game.
+- **The game starts at the wrong resolution.** Check the in-game display settings after switching presets. **Put them back** reapplies the preset's video values and can overwrite in-game edits.
+- **A patch broke the setup.** Turn Performance off and retry with the same mods. If the problem persists, use **Find a broken mod** in Recovery. Launch shuffle pauses during that test and resumes after you restore the original setup.
 
-## Why your mods keep working
+## Versions and recovery
 
-Community fps configs are usually distributed as a whole replacement `gameinfo.gi`, and dropping one in wipes the section that tells the game where your mods are. That is the classic way to lose every mod at once.
+Grimoire changes settings in `gameinfo.gi` and leaves the mod search paths intact. It saves a backup before the first apply. Some presets also change `video.txt`.
 
-Grimoire does not replace the file. It edits only the specific settings the preset changes, and it **never touches the section that loads your mods**. Every line it changes is marked, so **Remove** can put the original values back exactly.
+Under **Advanced**, choose a bundled version or enable **Always use the newest version** to check the author's GitHub repository. Grimoire holds back unreviewed settings. If a game update wipes the preset, **Reapply Config** restores it with saved overrides.
 
-It also writes a one-time backup of your `gameinfo.gi` the first time you apply.
+**Edit the file by hand** opens `gameinfo.gi` in your chosen editor. Reapplying saves supported manual changes as overrides. **Reset Overrides** clears those changes for the applied preset.
 
-## Gameplay settings are opt-in
+Turn Performance off to remove the preset. Grimoire restores marked entries and rolls back video settings it still recognizes as its own. An automatic resolution that the game replaced with a number can still count as a preset value. Check your display settings afterward.
 
-Some preset authors also change things that affect what you can see or how the camera is framed, not how fast the game runs. Enemy outlines, field of view, that sort of thing.
-
-**Grimoire leaves all of these off**, so a performance preset never changes how your game plays behind your back. They are under **Gameplay settings** on the card, grouped by what they affect, and you turn on the ones you want.
-
-Toggling them does not do anything on its own. They apply on your next **Reapply**, and the card tells you how many are waiting.
-
-## After a game update
-
-Deadlock updates overwrite `gameinfo.gi`, which removes the preset.
-
-Grimoire notices and says so with **Wiped by game update**. Click **Reapply Config** to put it back. Any tweaks you had saved come back too.
-
-## Changing or removing
-
-**Switch to** another preset removes the current one first, so you never end up with two stacked on top of each other. Your saved tweaks for the old preset are kept in case you go back.
-
-**Remove** reverses everything and restores your original values.
-
-**Restore Backup** appears if your `gameinfo.gi` has been corrupted and Grimoire still has its backup. If there is no backup, verify the game files in Steam instead.
-
-## Editing by hand
-
-**Edit File** opens `gameinfo.gi` in a text editor of your choosing. Grimoire asks which one the first time, because `.gi` files often open in a word processor otherwise.
-
-If you edit values by hand, Grimoire spots it and the badge changes to **(edited)**. **Reapply** then folds your edits into saved overrides and keeps them across future reapplies, so your tweaks survive game updates.
-
-**Reset Overrides** discards those saved edits. It acts on the preset currently in the file, not whatever is selected in the dropdown.
-
-**Edit File**, **Change editor**, **Reset Overrides**, and **Restore Backup** are not buttons on the card. They are behind the **...** menu next to **Apply Config**, which only lists the ones that apply to your current state.
-
-## Pinning a version
-
-The card applies a specific version of a preset, not whatever its author pushed today, and the badge says which: **Applied v3** and so on.
-
-**Version** picks a different one. Choosing does not write it; the card says *Reapply to write it to gameinfo.gi* and waits for you. **Full version history** lists every version with its date, so you can go back to one that worked.
-
-If a newer version ships, the status line says so (*v4 is available*) and **Reapply** takes it. Nothing updates on its own.
-
-**Track latest upstream** goes further: it applies the newest release straight from the config author's GitHub repo rather than waiting for a Grimoire update. It makes a network request to that repo, and settings that appeared upstream but have not been reviewed yet are held back, with the card saying how many.
-
-## If the map looks too dark
-
-A known side effect of the more aggressive presets. Set in-game shadows to Medium or Low, which usually fixes it without giving up the frame rate.
+If `gameinfo.gi` is empty or corrupt, use **Restore backup** when available. Otherwise verify the game files in Steam.

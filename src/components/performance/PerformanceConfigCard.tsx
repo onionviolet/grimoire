@@ -547,6 +547,9 @@ export default function PerformanceConfigCard() {
                 </span>
                 <span className="mt-2 block text-xs text-text-secondary">
                   {t(`performance.preset.tierBlurb.${preset.tier}`)}
+                  {preset.writesDisplaySettings && <span className="mt-1 block font-medium text-text-primary">
+                    {t('performance.video.displayNotice')}
+                  </span>}
                 </span>
               </span>
             </label>
@@ -623,7 +626,9 @@ export default function PerformanceConfigCard() {
             {videoCount > 0 && (
               <div>
                 <p className="text-xs text-text-secondary">
-                  {t('performance.video.description', { count: videoCount })}
+                  {selected.writesDisplaySettings
+                    ? t('performance.video.withDisplay', { count: videoCount })
+                    : t('performance.video.description', { count: videoCount })}
                 </p>
                 {videoChanged > 0 && selected && (
                   <div className="mt-2 flex flex-wrap items-center gap-2">

@@ -1776,6 +1776,7 @@ export function listPerformancePresets(): PerformancePresetSummary[] {
             name: family.name,
             version: newest.version,
             tier: family.tier,
+            writesDisplaySettings: family.upstream.verbatimVideo === true,
             author: family.author,
             unstable: family.unstable === true,
             isDefault: family.id === DEFAULT_PRESET_ID,

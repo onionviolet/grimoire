@@ -1293,6 +1293,11 @@ describe('video.txt settings', () => {
         }
     });
 
+    it('flags the three verbatim display presets before selection', () => {
+        expect(PRESETS.filter(preset => preset.writesDisplaySettings).map(preset => preset.id).sort())
+            .toEqual(['optilock-fps', 'optilock-max', 'optilock-ultra-potato']);
+    });
+
     it('writes render settings but never the display ones', () => {
         applyPerformanceConfig(gameRoot, { presetId: 'sqooky-testing' });
         const text = readVideo();
