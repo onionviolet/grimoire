@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { Mod } from '../types/mod';
-import { buildSourceGroups, initialPicks, mergeSelectionKey } from './MergeModsModal';
+import { buildSourceGroups, initialPicks, mergeSelectionKey } from '../lib/mergeSelection';
 
 const sources = ['a', 'b', 'c'].map((id, priority) => ({
   id, priority, enabled: priority < 2, gameBananaId: 7, installedAt: 'yesterday',

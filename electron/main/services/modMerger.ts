@@ -1234,7 +1234,7 @@ async function finishUnmerge(game: string, target: Mod, sources: Array<{ snapsho
             try { await restoreDisabledModToSlotUnlocked(game, target, parked, previousPriority); }
             catch (cause) { failures.push(cause); }
         }
-        if (failures.length) throw new AggregateError([error, ...failures], 'Unmerge failed and some files could not return to their original slots. Check the backup before retrying.');
+        if (failures.length) throw new AggregateError([error, ...failures], 'Unmerge failed and some files could not return to their original slots. Check the backup before retrying.', { cause: error });
         throw error;
     }
     removeModMetadata(parked.metaKey);
