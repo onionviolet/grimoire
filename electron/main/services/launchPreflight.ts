@@ -132,7 +132,7 @@ interface Scan { mods: Mod[]; providers: Mod[]; disabled: Mod[]; claims: AssetCl
  * artifacts are Grimoire-built: they are not user choices and are not reviewed,
  * but a layout they ship still satisfies another mod's include.
  */
-async function activeScan(deadlockPath: string): Promise<Scan> {
+export async function activeScan(deadlockPath: string): Promise<Scan> {
     const all = await scanModsReadOnly(deadlockPath);
     const content = await fs.readFile(join(getCitadelPath(deadlockPath), 'gameinfo.gi'), 'utf8').catch(() => null);
     const roots = managedMounts(content);

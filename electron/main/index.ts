@@ -796,6 +796,11 @@ if (!gotTheLock) {
             if (deadlockPath) void prebuildHideoutScene(deadlockPath, { everyone: loadSettings().experimentalHideoutDefault }).catch((error: unknown) => console.warn('[hideout] Prebuild failed:', error));
         }, 30000);
 
+        if (process.env.GRIMOIRE_PATCH_INTEL === '1') {
+            void import('./services/patchIntelligence').then(({ startPatchWatch }) =>
+                startPatchWatch(app.getPath('userData'), getConfiguredDeadlockPath));
+        }
+
         // Resume the opt-in match-salt contributor across restarts.
         if (loadSettings().contributeMatchSalts) {
             startSaltIngest();
