@@ -1,6 +1,6 @@
 # Launch a local Windows build with the write-capable Model Forge tools enabled.
 [CmdletBinding()]
-param([string]$Executable = (Join-Path $PSScriptRoot '../../.local/forge-visual-build/win-unpacked/Grimoire.exe'))
+param([string]$Executable = (Join-Path $PSScriptRoot '../../.local/forge-auto-build/win-unpacked/Grimoire.exe'))
 
 $ErrorActionPreference = 'Stop'
 $exe = (Resolve-Path -LiteralPath $Executable).Path

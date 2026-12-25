@@ -20,6 +20,73 @@ arm.data.pose_position = 'REST'
 full = part == 'both'
 parts = ['body', 'gun'] if full else [part]
 incoming = load('input.glb')
+weapon = load('weapon.glb') if (root / 'weapon.glb').exists() else None
+passes = int(sys.argv[sys.argv.index('--') + 2]) if len(sys.argv) > sys.argv.index('--') + 2 else 0
+
+
+def relax_weights(mesh, rounds):
+    '''Blend across strained edges only. Treat matching UV seam copies as one vertex.'''
+    import numpy as np
+    data = mesh.data
+    edges = np.empty(len(data.edges) * 2, dtype=np.int32)
+    data.edges.foreach_get('vertices', edges)
+    left, right = edges.reshape(-1, 2).T
+    coords = np.empty(len(data.vertices) * 3, dtype=np.float32)
+
+    def points(source):
+        source.vertices.foreach_get('co', coords)
+        return coords.reshape(-1, 3).copy()
+
+    rest = points(data)
+    lengths = np.linalg.norm(rest[left] - rest[right], axis=1)
+    # Keep coincident copies together so UV seams do not open up.
+    _, index = np.unique(rest.round(5), axis=0, return_inverse=True)
+    index = index.reshape(-1)
+    anim = arm.animation_data
+    previous = anim.action
+    scene = bpy.context.scene
+    initial = scene.frame_current_final
+    arm.data.pose_position = 'POSE'
+    for iteration in range(rounds):
+        worst = np.zeros(len(left))
+        for track in anim.nla_tracks:
+            action = track.strips[0].action
+            anim.action = action
+            if hasattr(action, 'slots'):
+                anim.action_slot = action.slots[0]
+            for time in np.linspace(*action.frame_range, 9):
+                scene.frame_set(int(time), subframe=float(time % 1))
+                posed = points(mesh.evaluated_get(bpy.context.evaluated_depsgraph_get()).data)
+                worst = np.maximum(worst, np.linalg.norm(posed[left] - posed[right], axis=1))
+        bad = worst > np.maximum(2.55 * lengths, lengths + .042)
+        if not bad.any():
+            break
+        neighbors = {}
+        for a, b in zip(index[left[bad]], index[right[bad]]):
+            if a != b:
+                neighbors.setdefault(a, set()).add(b)
+                neighbors.setdefault(b, set()).add(a)
+        affected = [v for v in data.vertices if index[v.index] in neighbors]
+        rows = {index[v.index]: {g.group: g.weight for g in v.groups} for v in affected}
+        for v in affected:
+            key = index[v.index]
+            row = {g: w * .58 for g, w in rows[key].items()}
+            for other in neighbors[key]:
+                for g, w in rows[other].items():
+                    row[g] = row.get(g, 0) + w * .42 / len(neighbors[key])
+            best = sorted(row, key=row.get, reverse=True)[:4]
+            total = sum(row[g] for g in best)
+            for g in [item.group for item in v.groups]:
+                mesh.vertex_groups[g].remove([v.index])
+            for g in best:
+                mesh.vertex_groups[g].add([v.index], row[g] / total, 'REPLACE')
+        data.update()
+    anim.action = previous
+    arm.data.pose_position = 'REST'
+    scene.frame_set(int(initial), subframe=initial % 1)
+    bpy.context.view_layer.update()
+
+
 fitted, replaced, sizes = [], [], {}
 def compatible_weights(mesh):
     source = mesh.find_armature()
@@ -53,7 +120,8 @@ def compatible_weights(mesh):
 
 for part in parts:
     donor = next(o for o in rig if o.type == 'MESH' and o.name.lower() == part)
-    meshes = [o for o in incoming if o.type == 'MESH']
+    source_objects = weapon if part == 'gun' and weapon else incoming
+    meshes = [o for o in source_objects if o.type == 'MESH']
     matches = [o for o in meshes if o.name.lower().split('.')[0] == part]
     if full and not matches:
         raise ValueError('Name both body and gun meshes for a full replacement')
@@ -124,6 +192,8 @@ for part in parts:
     mesh.modifiers.new('Rig', 'ARMATURE').object = arm
     mesh.parent = arm
     mesh.matrix_parent_inverse = arm.matrix_world.inverted()
+    if part == 'body' and passes:
+        relax_weights(mesh, passes)
     donor.name = 'reference'
     mesh.name = part
     fitted.append(mesh)

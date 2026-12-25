@@ -57,6 +57,8 @@ export async function blenderPath() {
 
 export interface ForgeIO {
     input?: Buffer;
+    weapon?: Buffer;
+    passes?: number;
     save: (data: Buffer) => Promise<string>;
 }
 export async function buildHeroTemplate(source: { base: string; entry: string }, req: PoseRequest, dir: string, io?: ForgeIO): Promise<PoseResult> {
@@ -74,6 +76,10 @@ export async function buildHeroTemplate(source: { base: string; entry: string },
         if (!data || data.length > 128 * 1024 * 1024) throw new Error('glb');
         inspectGlb(data);
         await fs.writeFile(join(dir, 'input.glb'), data);
+        if (io?.weapon) {
+            inspectGlb(io.weapon);
+            await fs.writeFile(join(dir, 'weapon.glb'), io.weapon);
+        }
     }
     const available = z.array(z.object({ name: z.string(), frameCount: z.number() })).parse(JSON.parse(
         await runVpkmergeStdout(['model', 'clips', '--vpk', base, '--entry', entry, '--json'])));
@@ -94,7 +100,7 @@ export async function buildHeroTemplate(source: { base: string; entry: string },
     let output = template, weighted = 0;
     if (packing || req.action === 'fit') {
         const script = join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'), 'vpkmerge', 'skin-doctor-fit.py');
-        await promisify(execFile)(await blenderPath(), ['-b', '--factory-startup', '--disable-autoexec', '--python-exit-code', '1', '--python', script, '--', part],
+        await promisify(execFile)(await blenderPath(), ['-b', '--factory-startup', '--disable-autoexec', '--python-exit-code', '1', '--python', script, '--', part, String(io?.passes ?? 0)],
             { cwd: dir, windowsHide: true, timeout: 180000, maxBuffer: 4000000 });
         output = join(dir, 'fit.glb');
         weighted = z.number().int().positive().parse(JSON.parse(await fs.readFile(join(dir, 'result.json'), 'utf8')).weighted);

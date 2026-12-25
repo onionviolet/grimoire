@@ -42,9 +42,17 @@ This local build adds six commands when Grimoire starts with `GRIMOIRE_MODEL_FOR
 | `model_forge_install` | Install the exact staged VPK with its ID, SHA-256 and expected active hash or null. The job expires after 30 minutes. Close Deadlock first. |
 | `model_forge_undo` | Use the current installed hash as expected to undo a managed change. |
 
-Model builds automatically re-export the packed model and use Blender to compare nine samples per clip with stock. Open the PNG named by `report.review.image` in the workspace. Each row shows the highest scoring sample in Blender frames. White is stock, teal is the replacement and orange is the weapon. `independent` reports ValveResourceFormat counts or unavailable. If `failedAt` is present the visual check is incomplete.
+Model builds automatically re-export the packed model and use Blender to compare 17 samples per clip with stock. Open the PNG named by `report.review.image` in the workspace. Each row shows the highest scoring sample in Blender frames. White is stock, teal is the replacement and orange is the weapon. `independent` reports ValveResourceFormat counts or unavailable. If `failedAt` is present the visual check is incomplete.
 
 Each row lists peak differences across the clip. Review flags cover extra palm distance to the gun (3 cm), additional weapon triangles intersecting the torso or head (1 percentage point), vertical foot offset (5 cm), additional horizontal drift between low foot samples (3 cm), body span change (40%) and additional severely stretched edges (0.1 percentage points). An edge must triple in length and grow by over 5 cm. Missing metrics lack comparable samples. These are review hints. Clothing shape, in-game animation blending, floor contact and materials still need a visual check.
+
+### Auto Fit, Skin Mixer and Batch Doctor
+
+Use `model_forge_build` and poll `model_forge_job` for each workflow. Get IDs from `list_installed_mods`. These commands run in the background. Installing remains a separate step.
+
+- **Auto Fit** uses `kind: "model"`, `autoFit: true` and `part: "both"` or `"body"`. Supply a skin ID in `modId` or a workspace GLB in `file`. Use `nativeMaterials: true` to keep the winning source skin's materials. The fitter compares the original fit with up to 3 and 12 passes over strained edges. It stops early on a clean result. Each pass samples nine poses per clip. Readback also checks the midpoints. In `report.autoFit.trials`, worst is the largest severe edge count in a sample and total sums the per-clip peaks. Only the selected VPK is staged.
+- **Skin Mixer** uses `kind: "model"`, `part: "both"`, the body source in `modId` and a second skin of the same hero in `weaponModId`. Leave native materials off. The generated atlas combines materials for each part. You can use `kind: "fit"` for a GLB preview instead.
+- **Batch Doctor** uses `kind: "batch"`, one hero and an array of up to eight unique `modIds`. Use `part: "body"` for skins without guns. This compares standard replacement builds from the selected sources, independent of the currently installed overlay. The job returns `batch` sorted by warning count with individual errors last. It saves comparison sheets and stages no installable VPK.
 
 For a first check, ask the client to stage a pose with this input and show the verified angles. This creates a local file without changing the game.
 

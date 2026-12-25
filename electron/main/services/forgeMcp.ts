@@ -1,3 +1,4 @@
+import { autoFit } from './forgeAutoFit';
 import { app } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -18,7 +19,9 @@ const source = {
 const clip = z.string().regex(/^[a-zA-Z0-9_]{1,100}$/);
 export const inspect = z.strictObject({ ...source, clip: clip.optional(), joint: joint.optional(), nativeMaterials: z.boolean().optional() });
 export const build = z.strictObject({
-    ...source, kind: z.enum(['rig','skin','fit','model','pose']), file: file.optional(),
+    ...source, kind: z.enum(['rig','skin','fit','model','pose','batch']), file: file.optional(),
+    autoFit: z.boolean().optional(), weaponModId: source.modId,
+    modIds: z.array(z.string().min(1).max(300)).min(1).max(8).optional(),
     part: z.enum(['body','gun','both']).optional(), nativeMaterials: z.boolean().optional(),
     clip: clip.optional(), corrections: z.array(z.strictObject({ joint, degrees: z.number().positive().max(15) })).min(1).max(19).optional(),
 });
@@ -28,6 +31,7 @@ export const undo = z.strictObject({ ...source, clip: clip.optional(), expected:
 type Work = z.infer<typeof build>;
 type Task = {
     game: string; id: string; created: number; state: 'running' | 'ready' | 'failed' | 'installing' | 'installed';
+    batch?: { modId: string; review?: PoseResult['review']; flags?: number; error?: string }[];
     output?: string; sha256?: string; report?: PoseResult; error?: string;
     apply?: Parameters<BackgroundForge['capture']>[2];
 };
@@ -81,7 +85,25 @@ export async function inspectOrUndo(game: string, args: z.infer<typeof inspect> 
     return { ...value, hash: value.hash ?? null };
 }
 
-async function produce(task: Task, args: Work, epoch: number) {
+async function produce(task: Task, args: Work, epoch: number, reviewOnly = false) {
+    if (args.kind === 'batch') {
+        task.batch = [];
+        for (const modId of args.modIds!) {
+            if (!active(task.game, epoch)) throw new Error('changed');
+            const item: Task = { game: task.game, id: task.id, state: 'running', created: task.created };
+            try {
+                await produce(item, { hero: args.hero, kind: 'model', part: args.part ?? 'both', modId }, epoch, true);
+                const review = item.report?.review;
+                if (!review?.rows) throw new Error('review');
+                task.batch.push({ modId, review, flags: review.rows.reduce((n, row) => n + row.flags.length, 0) });
+            } catch (error) {
+                const reason = error instanceof Error && ['source', 'review'].includes(error.message) ? error.message : 'build';
+                task.batch.push({ modId, error: reason });
+            }
+        }
+        task.batch.sort((a,b) => (b.flags ?? -1) - (a.flags ?? -1));
+        return;
+    }
     const io = capabilities(task.game, epoch);
     const input = await request(task.game, args);
     const root = await directory();
@@ -95,6 +117,7 @@ async function produce(task: Task, args: Work, epoch: number) {
     };
     io.save = data => save(data, '.glb');
     io.capture = async (_recipe, bytes, apply) => {
+        if (reviewOnly) return 'review';
         const name = await save(bytes, '_dir.vpk');
         task.apply = apply;
         return name;
@@ -102,8 +125,8 @@ async function produce(task: Task, args: Work, epoch: number) {
     const { runSkinDoctor } = await import('./skinDoctor');
     const { withHeroSkinSource } = await import('./heroPoseModels');
     const { runVpkmerge } = await import('./modMerger');
-    if (args.kind === 'skin' || ((args.kind === 'model' || args.kind === 'fit') && !args.file)) {
-        io.input = await withHeroSkinSource(task.game, input.heroName, input.skinSources, async ({ vpk, base, entry }) => {
+    const exportSource = (sourceInput: typeof input) =>
+        withHeroSkinSource(task.game, sourceInput.heroName, sourceInput.skinSources, async ({ vpk, base, entry }) => {
             const temp = await fs.mkdtemp(join(root, 'export-'));
             try {
                 const out = join(temp,'skin.glb');
@@ -112,6 +135,11 @@ async function produce(task: Task, args: Work, epoch: number) {
                 return fs.readFile(out);
             } finally { await fs.rm(temp, { recursive: true, force: true }); }
         });
+    if (args.weaponModId) {
+        io.weapon = await exportSource(await request(task.game, { hero: args.hero, modId: args.weaponModId }));
+    }
+    if (args.kind === 'skin' || ((args.kind === 'model' || args.kind === 'fit') && !args.file)) {
+        io.input = await exportSource(input);
         if (args.kind === 'skin') {
             const { inspectGlb } = await import('./skinTemplate');
             inspectGlb(io.input);
@@ -121,18 +149,23 @@ async function produce(task: Task, args: Work, epoch: number) {
     } else if (args.file) io.input = await read(file.parse(args.file));
     const [first, ...also] = args.corrections ?? [];
     const action = args.kind === 'model' ? 'modelInstall' : args.kind === 'pose' ? 'install' : args.kind === 'fit' ? 'fit' : 'template';
-    task.report = await runSkinDoctor(task.game, { ...input, action, part: args.part,
-        joint: first?.joint === 'head' ? undefined : first?.joint, degrees: first?.degrees ?? 0, also }, io);
-    io.input = undefined;
-    if (!task.output) throw new Error(task.report.state);
+    const run = (trial: BackgroundForge) => runSkinDoctor(task.game, { ...input, action, part: args.part,
+        joint: first?.joint === 'head' ? undefined : first?.joint, degrees: first?.degrees ?? 0, also }, trial);
+    task.report = args.autoFit ? await autoFit(io, run) : await run(io);
+    io.input = io.weapon = undefined;
+    if (!reviewOnly && !task.output) throw new Error(task.report.state);
 }
 function summary(task: Task) {
     return { id: task.id, state: task.state, output: task.output, sha256: task.sha256,
-        installable: task.state === 'ready' && !!task.apply, report: task.report, error: task.error };
+        installable: task.state === 'ready' && !!task.apply, report: task.report, batch: task.batch, error: task.error };
 }
 export function start(game: string, args: Work) {
     const pose = args.kind === 'pose';
-    if (pose !== !!args.clip || pose !== !!args.corrections || (args.file && !['fit','model'].includes(args.kind))
+    if ((args.kind === 'batch') !== !!args.modIds
+        || (args.modIds && (args.modId || new Set(args.modIds).size !== args.modIds.length))
+        || (args.autoFit && (args.kind !== 'model' || args.part === 'gun'))
+        || (args.weaponModId && (!['fit','model'].includes(args.kind) || args.part !== 'both' || args.nativeMaterials))
+        || pose !== !!args.clip || pose !== !!args.corrections || (args.file && !['fit','model'].includes(args.kind))
         || (args.nativeMaterials && (!args.modId || args.kind !== 'model'))
         || (args.corrections && new Set(args.corrections.map(c => c.joint)).size !== args.corrections.length)) throw new Error('arguments');
     for (const [id,t] of jobs) {

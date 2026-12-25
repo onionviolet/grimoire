@@ -11,7 +11,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 root = Path(sys.argv[-1]).resolve()
-samples = 9
+samples = 17  # Includes midpoints omitted from the nine-sample fitting pass.
 
 
 def geometry(obj):
@@ -70,6 +70,7 @@ def scan(file):
             # Count unusually stretched edges only if they also grew by 5 cm.
             stretched = (length > 3 * baseline) & (length > baseline + .05)
             frame['stretch'] = stretched.sum() / len(length)
+            frame['edges'] = int(stretched.sum())
             frame['regions'] = [str(n) for n, _ in Counter(labels[left[stretched]]).most_common(5) if n]
             frames.append(frame)
             for side, selection in feet.items():
@@ -127,9 +128,11 @@ def compare(stock, packed):
                 peaks[k] = max(peaks.get(k, 0), round(float(v), 2))
             if score > best:
                 best, index = score, i
+        peaks['stretchedEdges'] = max(f['edges'] for f in candidate)
+        peaks['stockEdges'] = max(f['edges'] for f in original)
         rows.append((dict(clip=name, frame=round(original[index]['time'], 2), peaks=peaks,
                           stretchedRegions=candidate[index]['regions'] if peaks['stretchPct'] >= .1 else [],
-                          flags=[k for k, v in peaks.items() if v >= limits[k]]),
+                          flags=[k for k, v in peaks.items() if k in limits and v >= limits[k]]),
                      original[index]['meshes'], candidate[index]['meshes']))
     return rows
 

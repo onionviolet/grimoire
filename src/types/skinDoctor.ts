@@ -39,6 +39,10 @@ export interface PoseResult {
     weighted?: number;
     attachments?: number;
     clips?: number;
+    autoFit?: {
+        selected: number;
+        trials: { passes: number; flags: number; worst: number; total: number; image?: string }[];
+    };
     review?: {
         independent: 'unavailable' | { bones: number; vertices: number; meshes: number };
         image?: string;
