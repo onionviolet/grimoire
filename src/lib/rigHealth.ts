@@ -2,6 +2,7 @@ import { Bone, Quaternion, QuaternionKeyframeTrack, SkinnedMesh, type AnimationC
 
 export interface JointPeak {
   joint: string;
+  rest: Quaternion;
   angle: number;
   frame: number;
   time: number;
@@ -34,12 +35,29 @@ export function jointPeaks(scene: Object3D, clip: AnimationClip): JointPeak[] {
         if (degrees > angle) { angle = degrees; frame = i; }
       }
       if (angle >= 0) {
-        peaks.push({ joint: bone.name, angle, frame, time: track.times[frame] });
+        peaks.push({ joint: bone.name, rest, angle, frame, time: track.times[frame] });
         seen.add(bone.name);
       }
     });
   });
   return peaks.sort((a,b) => b.angle - a.angle);
+}
+
+export function relaxJoint(clip: AnimationClip, joint: JointPeak, limit: number) {
+  const preview = clip.clone();
+  const track = preview.tracks.find(t => t.name === joint.joint + '.quaternion');
+  if (!(track instanceof QuaternionKeyframeTrack) || !Number.isFinite(limit) || joint.angle >= 179.95) return null;
+  const amount = joint.angle > 0 ? Math.min(1, Math.max(0, Math.min(15, limit)) / joint.angle) : 0;
+  const q = new Quaternion(), previous = new Quaternion();
+  for (let i = 0; i < track.times.length; i++) {
+    q.fromArray(track.values, i * 4).normalize();
+    if (q.dot(joint.rest) < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+    if (i && q.dot(previous) < 0) return null;
+    previous.copy(q);
+    q.slerp(joint.rest, amount).normalize().toArray(track.values, i * 4);
+  }
+  return { preview, reading: { name: clip.name, joint: joint.joint, peak: joint.angle,
+    corrected: joint.angle * (1 - amount), frames: track.times.length, worst: joint.frame, time: joint.time } };
 }
 
 export function inspectWeights(scene: Object3D) {

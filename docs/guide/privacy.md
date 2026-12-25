@@ -116,3 +116,7 @@ gh attestation verify <file> --owner Slush97
 ```
 
 Windows installers are not yet code-signed, so Windows will warn about an unknown publisher on first run. Click **More info** then **Run anyway**. Free signing through an open source program is being pursued.
+
+## Optional Deadlock patch intelligence
+
+With `GRIMOIRE_PATCH_INTEL=1`, Grimoire checks the public SteamTracking/GameTracking-Deadlock repository on GitHub at startup and hourly. Unset the variable to turn it off. The developer command also contacts GitHub on demand for commit comparisons and historical ability files. GitHub receives the requested public revisions and normal connection information including your IP address. Your mod list, paths and local game files stay on your machine.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inspectWeights, jointPeaks } from './rigHealth';
+import { inspectWeights, jointPeaks, relaxJoint } from './rigHealth';
 import { AnimationClip, Float32BufferAttribute, Bone, Quaternion, QuaternionKeyframeTrack, Skeleton, SkinnedMesh, Vector3 } from 'three';
 import { inspectHeadRoll } from './skinDoctor';
 import { selectMovementClips } from './movementMotion';
@@ -52,6 +52,10 @@ describe('Skin Doctor', () => {
     const [peak] = jointPeaks(mesh, clip);
     expect(peak.angle).toBeCloseTo(28);
     expect(peak.frame).toBe(0);
+    const corrected = relaxJoint(clip, peak, 5)!;
+    expect(jointPeaks(mesh, corrected.preview)[0].angle).toBeCloseTo(23);
+    expect(jointPeaks(mesh, clip)[0].angle).toBeCloseTo(28);
+    expect(relaxJoint(clip, { ...peak, angle: 180 }, 5)).toBeNull();
     clip.tracks[1].values[0] = NaN;
     expect(jointPeaks(mesh, clip)).toEqual([]);
   });

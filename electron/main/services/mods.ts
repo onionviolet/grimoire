@@ -1854,6 +1854,14 @@ function ensurePriorityMountConfigured(deadlockPath: string): void {
     }
 }
 
+// Model Forge callers already hold the mutation lock. They may use the
+// configured Global root but must never change gameinfo during a model edit.
+export async function allocateGlobalOverlayPath(deadlockPath: string): Promise<string> {
+    if (!getGameinfoStatus(deadlockPath).configured) throw new Error('priority mount unavailable');
+    const { folder, fileName } = await allocatePrioritySlot(deadlockPath);
+    return join(folder, fileName);
+}
+
 async function allocatePrioritySlot(deadlockPath: string): Promise<AllocatedSlot> {
     const folder = getGrimoirePath(deadlockPath);
     const used = await folderPakNumbers(folder);
