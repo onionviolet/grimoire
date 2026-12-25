@@ -1117,12 +1117,14 @@ export function applyPerformanceConfig(
             (sidecar.presetId !== preset.id || (sidecar.videoVariant ?? null) !== (videoVariant?.id ?? null));
         let video: ReturnType<typeof syncVideo>;
         try {
-            video = syncVideo(
-                deadlockPath,
-                sidecar?.video ?? null,
-                videoVariant?.video ?? preset.video,
-                opts?.restoreVideo === true || newLook
-            );
+            // A HUD, pin or detail edit touches gameinfo only. Rewriting the
+            // same video preset here can reset a resolved resolution to -1.
+            const controlEdit = opts?.convarOverrides || opts?.pinnedUpdates || opts?.keepObjectDetail !== undefined;
+            video = controlEdit && !newLook && !opts?.restoreVideo && sidecar?.video &&
+                sidecar.version === preset.version && sidecar.video.path === getVideoPath(deadlockPath)
+                ? { state: sidecar.video, note: '' }
+                : syncVideo(deadlockPath, sidecar?.video ?? null,
+                    videoVariant?.video ?? preset.video, opts?.restoreVideo === true || newLook);
         } catch (err) {
             writeConfigText(gameinfoPath, original);
             return status(
@@ -1229,6 +1231,9 @@ function setPerformanceConvars(deadlockPath: string | null, values: Record<strin
             presetId: current.appliedPresetId ?? DEFAULT_PRESET_ID,
             optIns: requireStateWrite ? [...new Set([...(current.appliedOptIns ?? []), ...requestedOptIns])] : current.appliedOptIns,
             version: current.appliedVersion,
+            // Editing a control must not switch video variants. A variant
+            // switch also replaces settings the player edited in game.
+            videoVariant: current.appliedVideoVariant ?? null,
             convarOverrides: values,
             requireStateWrite,
         });

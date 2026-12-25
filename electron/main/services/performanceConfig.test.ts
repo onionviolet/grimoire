@@ -1468,6 +1468,18 @@ describe('video.txt settings', () => {
             expect(getPerformanceConfigStatus(gameRoot).appliedVideoVariant).toBe('noShadows');
         });
 
+        it('keeps shadows and manual video settings when editing a HUD control', () => {
+            applyPerformanceConfig(gameRoot, { presetId: ULTRA, videoVariant: 'shadows' });
+            const before = readVideo().replace(/("setting\.defaultres"\t\t)"[^"]*"/, '$1"1920"');
+            expect(before).not.toBe(readVideo());
+            writeFileSync(videoPath, before, 'utf-8');
+            const result = setPerformanceHudConvars(gameRoot, { citadel_damage_offscreen_indicator_disabled: true });
+            expect(result.state).toBe('applied');
+            expect(getPerformanceConfigStatus(gameRoot).appliedVideoVariant).toBe('shadows');
+            expect(readVideo()).toBe(before);
+            expect(shadowQuality()).toBe('0');
+        });
+
         it('switching variant rewrites only video.txt, and Remove restores both files', () => {
             applyPerformanceConfig(gameRoot, { presetId: ULTRA });
             const gameinfoText = read();
