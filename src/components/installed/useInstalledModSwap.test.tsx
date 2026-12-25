@@ -28,7 +28,8 @@ describe('Installed hero swap lifecycle', () => {
   let incoming: Mod;
   let outgoing: Mod;
   const taxonomy = {};
-  function Harness() { swap = useInstalledModSwap(entries, taxonomy); return null; }
+  const review = vi.fn(async () => false);
+  function Harness() { swap = useInstalledModSwap(entries, taxonomy, review); return null; }
   const entryFor = (id: string) => entries.find(entry => entry.kind === 'single' ? entry.mod.id === id : entry.variants.some(mod => mod.id === id))!;
   const render = async (mods: Mod[]) => {
     entries = buildModEntries(mods);
@@ -56,6 +57,22 @@ describe('Installed hero swap lifecycle', () => {
     act(() => root.unmount()); host.remove(); cards.remove();
     vi.restoreAllMocks(); vi.unstubAllGlobals();
     useAppStore.setState({ ...originalActions, loadedGameModIds: new Set() });
+  });
+
+  it('keeps the equipped mod after cancellation and accepts a fresh swap on retry', async () => {
+    localStorage.setItem('confirmInstalledSwaps', 'true');
+    try {
+      await render([incoming, outgoing]);
+      const run = () => swap.beginSwap(entryFor(incoming.id), entryFor(outgoing.id).key);
+      await act(run);
+      expect(review).toHaveBeenCalledWith(expect.objectContaining({ items: ['current'] }));
+      expect(useAppStore.getState().swapMods).not.toHaveBeenCalled();
+      review.mockResolvedValueOnce(true);
+      await act(run);
+      expect(useAppStore.getState().swapMods).toHaveBeenCalledOnce();
+    } finally {
+      localStorage.removeItem('confirmInstalledSwaps');
+    }
   });
 
   it('swaps a single replacement with only the selected enabled mod', async () => {

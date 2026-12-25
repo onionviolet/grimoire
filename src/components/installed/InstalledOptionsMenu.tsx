@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ClipboardList, Fingerprint, Grid2x2, Grid3x3, LayoutGrid, Rows3, Search, SlidersHorizontal, SquareDashedX, Wand2, type LucideIcon } from 'lucide-react';
+import { readPref, writePref } from '../../lib/uiPrefs';
 import { AnchoredPopover } from '../common/AnchoredPopover';
 import { Button, ViewOptionControl } from '../common/ui';
 import { InterchangeImportHost, InterchangeTransferActions } from '../interchange/ImportSourceMenu';
@@ -46,6 +47,7 @@ export function InstalledOptionsMenu({
   onFixOrder, canCopyEnabled, onCopyEnabled, onFindBrokenMod, onImported, onExport,
 }: InstalledOptionsMenuProps) {
   const { t } = useTranslation();
+  const [confirmSwaps, setConfirmSwaps] = useState(() => readPref('confirmInstalledSwaps'));
   const anchorRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
@@ -68,6 +70,13 @@ export function InstalledOptionsMenu({
             <ViewOptionControl label={t('browse.viewOptions.layout')} value={layout} onChange={onLayoutChange}
               options={[{ value: 'grid', label: t('common.layout.cards'), icon: LayoutGrid }, { value: 'list', label: t('common.layout.table'), icon: Rows3 }]} />
           </div>
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-text-secondary">
+            <input type="checkbox" className="accent-accent" checked={confirmSwaps} onChange={event => {
+              setConfirmSwaps(event.target.checked);
+              writePref('confirmInstalledSwaps', event.target.checked);
+            }} />
+            {t('installed.swap.confirmSetting')}
+          </label>
           {layout === 'grid' && <div>
             <div className="mb-1.5 text-xs font-medium text-text-secondary">{t('installed.view.cardSize')}</div>
             <div className="flex items-center gap-2" title={t('installed.view.cardSizeHint')}>

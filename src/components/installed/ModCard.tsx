@@ -853,6 +853,9 @@ export function ModCard({
     finally { swapInFlight.current = false; setSwapping(false); }
   };
   const chooseSwapTarget = swapTargets.length > 1 || cardTaxonomy.heroNames.length > 1;
+  const swapLabel = !chooseSwapTarget && swapTargets[0]
+    ? t('installed.swap.pair', { from: swapTargets[0].name, to: mod.name })
+    : t('installed.swap.action', { name: mod.name });
   const swapButton = <button type="button" disabled={swapping} aria-busy={swapping || undefined}
     onPointerDown={event => event.stopPropagation()}
     onClick={event => {
@@ -860,7 +863,7 @@ export function ModCard({
       if (!chooseSwapTarget && swapTargets[0]) void runSwap(swapTargets[0].key);
     }}
     className={`${utilityActionClasses} ${hoverActionVisibilityClasses} aria-expanded:opacity-100 aria-expanded:pointer-events-auto disabled:cursor-default`}
-    title={t('installed.swap.action', { name: mod.name })} aria-label={t('installed.swap.action', { name: mod.name })}
+    title={swapLabel} aria-label={swapLabel}
     data-card-action="true" data-mod-swap>
     {swapping ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowLeftRight className="h-4 w-4" />}
   </button>;

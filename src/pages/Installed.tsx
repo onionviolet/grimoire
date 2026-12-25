@@ -263,6 +263,10 @@ const SortableEntryCard = memo(function SortableEntryCard({
       style={style}
       {...(sortableDisabled ? {} : attributes)}
       {...(sortableDisabled ? {} : listeners)}
+      onKeyDown={sortableDisabled ? undefined : (event) => {
+        // Enter and Space on a nested button belong to that action, not sorting.
+        if (event.target === event.currentTarget) listeners?.onKeyDown?.(event);
+      }}
       onPointerDown={sortableDisabled ? undefined : (event) => {
         if (isModCardDragTarget(event.target, event.currentTarget)) listeners?.onPointerDown?.(event);
       }}
@@ -2465,7 +2469,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
   // rebuilding entries every render would re-render every card on each
   // page-level setState.
   const allEntries = useMemo(() => buildModEntries(visibleMods), [visibleMods]);
-  const { pickerGroupId, pickerEntry, setPickerGroupId, renamePickerMod, swapTargets, beginSwap, toggleVariant } = useInstalledModSwap(allEntries, taxonomyContext);
+  const { pickerGroupId, pickerEntry, setPickerGroupId, renamePickerMod, swapTargets, beginSwap, toggleVariant } = useInstalledModSwap(allEntries, taxonomyContext, confirm);
   const enabledEntries = useMemo(
     () =>
       allEntries

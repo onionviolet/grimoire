@@ -157,6 +157,7 @@ export const UI_PREFS = {
     codec: clamped(0, 100_000),
   }),
 
+  confirmInstalledSwaps: def({ key: 'confirmInstalledSwaps', fallback: false, codec: boolean }),
   installedLayout: def({
     key: 'installedLayout',
     fallback: 'grid' as 'grid' | 'list',

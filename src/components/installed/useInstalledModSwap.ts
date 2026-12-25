@@ -1,4 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
+import type { ConfirmFn } from '../common/confirmContext';
+import { readPref } from '../../lib/uiPrefs';
 import { useAppStore } from '../../stores/appStore';
 import { showToast } from '../../stores/toastStore';
 import i18n from '../../i18n';
@@ -19,7 +21,7 @@ interface PendingSwap {
 }
 
 /** Keep variant selection and its deferred outgoing loadout in one picker state. */
-export function useInstalledModSwap(entries: readonly ModEntry[], taxonomy: InstalledTaxonomyContext) {
+export function useInstalledModSwap(entries: readonly ModEntry[], taxonomy: InstalledTaxonomyContext, confirm?: ConfirmFn) {
   const [picker, setPicker] = useState<{ groupId: string; anchorKey?: string; anchorId?: string; renamedAnchor?: string; swap?: PendingSwap } | null>(null);
   const inFlight = useRef(false);
   const swapTargets = useMemo(() => buildEntrySwapTargets(entries, taxonomy), [entries, taxonomy]);
@@ -84,6 +86,19 @@ export function useInstalledModSwap(entries: readonly ModEntry[], taxonomy: Inst
     if (blocked(swap)) { refuse(swap); return false; }
     inFlight.current = true;
     try {
+      if (confirm && readPref('confirmInstalledSwaps')) {
+        const current = useAppStore.getState().mods.filter(mod => mod.enabled && swap.outgoingKeys.includes(modRestoreKey(mod)));
+        if (!current.length) return false;
+        const accepted = await confirm({
+          title: i18n.t('installed.swap.review', { name: replacement.name }),
+          message: i18n.t('installed.swap.outgoing'),
+          items: current.map(mod => mod.variantLabel || mod.name),
+          wrapItems: true,
+          confirmLabel: i18n.t('installed.swap.accept'),
+        });
+        if (!accepted) return false;
+        if (blocked(swap)) { refuse(swap); return false; }
+      }
       const result = await useAppStore.getState().swapMods(modRestoreKey(replacement), swap.outgoingKeys, session);
       if (result === 'blocked') {
         refuse(swap, false);

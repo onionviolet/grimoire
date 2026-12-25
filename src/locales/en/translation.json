@@ -3618,6 +3618,11 @@
     },
     "swap": {
       "action": "Swap {{name}}",
+      "pair": "Replace {{from}} with {{to}}",
+      "confirmSetting": "Confirm swaps",
+      "review": "Equip {{name}}?",
+      "outgoing": "This will disable the following mods.",
+      "accept": "Swap",
       "choose": "Replace an enabled mod",
       "requirementConflict": "These mods have conflicting requirements. Review their requirements before swapping.",
       "unavailable": "The selected mods changed. Choose a mod to swap again."
