@@ -149,6 +149,19 @@ describe('performance presets', () => {
         expect(read()).toBe(once);
     });
 
+    it('ignores sample sections and unmatched braces in comments when locating the real ConVars', () => {
+        const sample = '/* ConVars { example } */\n    // Only the next block is live\n    ';
+        const original = STOCK.replace('    ConVars\n    {', '    ' + sample + 'ConVars\n    {\n        // { open for examples');
+        expect(original).not.toBe(STOCK);
+        write(original);
+        applyPerformanceConfig(gameRoot, { presetId: 'sqooky-default' });
+        const applied = read();
+        expect(applied).toContain(sample);
+        expect(applied.indexOf('Grimoire Performance Config BEGIN')).toBeGreaterThan(applied.indexOf(sample + 'ConVars'));
+        removePerformanceConfig(gameRoot);
+        expect(read()).toBe(original);
+    });
+
     // Regression: the block used to splice in immediately after the `{` of
     // `ConVars {`, so trailing whitespace on that line rode along on the END
     // marker and vanished when Remove deleted it.

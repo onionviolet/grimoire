@@ -256,36 +256,39 @@ function stripComment(line: string): string {
     return idx >= 0 ? line.slice(0, idx) : line;
 }
 
-// Locate a `name { ... }` block via balanced-brace scanning, searching only
-// within [from, to). Returns the body range (inside the braces) or null.
-// Comment-only mentions of the name don't match because they are never
-// followed by an opening brace on the uncommented part of the text.
+function gameinfoTokens(): RegExp {
+    return /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|[{}]|[^\s{}"/]+(?:\/(?![/*])[^\s{}"/]*)*/g;
+}
+
+// Keep offsets in the original text. Sample blocks in comments and braces
+// inside quoted values must never move the edit boundary.
 function findSection(
     content: string,
     name: string,
     from: number,
     to: number
 ): { bodyStart: number; bodyEnd: number } | null {
-    const re = new RegExp(`(^|[\\s}])${name}\\s*\\{`, 'g');
-    re.lastIndex = from;
-    let match: RegExpExecArray | null;
-    while ((match = re.exec(content)) && match.index < to) {
-        // Skip matches on commented lines.
-        const lineStart = content.lastIndexOf('\n', match.index) + 1;
-        const lineText = content.slice(lineStart, content.indexOf('{', match.index));
-        if (lineText.includes('//')) continue;
-
-        const bodyStart = content.indexOf('{', match.index) + 1;
-        let depth = 1;
-        for (let i = bodyStart; i < to; i++) {
-            const ch = content[i];
-            if (ch === '{') depth++;
-            else if (ch === '}') {
-                depth--;
-                if (depth === 0) return { bodyStart, bodyEnd: i };
-            }
+    const tokens = gameinfoTokens();
+    tokens.lastIndex = from;
+    let previous = '';
+    let bodyStart = -1;
+    let depth = 0;
+    let end = from;
+    for (const token of content.matchAll(tokens)) {
+        if (token.index >= to) break;
+        if (content.slice(end, token.index).trim()) return null;
+        const raw = token[0];
+        end = token.index + raw.length;
+        if (end > to) return null;
+        if (raw.startsWith('//') || raw.startsWith('/*')) continue;
+        if (raw === '{') {
+            if (bodyStart < 0 && previous === name) bodyStart = end;
+            if (bodyStart >= 0) depth++;
+        } else if (raw === '}' && bodyStart >= 0 && --depth === 0) {
+            return { bodyStart, bodyEnd: token.index };
         }
-        return null; // unbalanced
+        // The patcher only owns bare section headers. Quoted headers stay unmanaged.
+        previous = raw;
     }
     return null;
 }
@@ -388,7 +391,7 @@ type ActiveConvarsResult =
  * conditionals) from a missing or damaged ConVars section so recovery never
  * misclassifies a working manual file as corrupt. */
 function activeConvars(content: string): ActiveConvarsResult {
-    const tokens = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|[{}]|[^\s{}"/]+(?:\/(?![/*])[^\s{}"/]*)*/g;
+    const tokens = gameinfoTokens();
     let depth = 0;
     let sectionDepth = -1;
     let end = 0;
