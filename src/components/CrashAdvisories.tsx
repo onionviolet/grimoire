@@ -23,7 +23,7 @@ export function CrashAdvisoryHost() {
   const finding = findings.find(item => item.id === detailId);
   const script = finding?.kind === 'script-error';
   const child = finding?.kind === 'crash' && finding.entry.startsWith('panorama/layout/')
-    ? finding.error.match(/unable to find child\s+['"]([\w.:-]{1,160})['"]/i)?.[1]
+    ? finding.error.match(/unable to find child\s+['"]?([\w.:-]{1,160})(?=['"]|\s|$)/i)?.[1]
     : undefined;
   useEffect(() => {
     // Findings also arrive mid-match. Wait until Grimoire is in front, or the notice expires unseen.
