@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest';
-import { queueToggles, resolveChange, useQueue } from './QueuedChanges';
+import { queueToggles, resolveChange, useQueue } from './modSwitchQueue';
 import type { Mod } from '../../types/mod';
 
 it('cancels a repeated switch and refuses changed or ambiguous files', () => {

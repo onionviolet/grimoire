@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import type { ConfirmFn } from '../common/confirmContext';
 import { readPref } from '../../lib/uiPrefs';
-import { queueToggles } from './QueuedChanges';
+import { queueToggles } from './modSwitchQueue';
 import { useAppStore } from '../../stores/appStore';
 import { showToast } from '../../stores/toastStore';
 import i18n from '../../i18n';

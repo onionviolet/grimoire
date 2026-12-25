@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type RefCallback } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { QueuedChanges, queueToggles } from '../components/installed/QueuedChanges';
+import { QueuedChanges } from '../components/installed/QueuedChanges';
+import { queueToggles } from '../components/installed/modSwitchQueue';
 import { isModLoadedInGame, isReorderBlocked } from '../lib/modLocks';
 import { Trans, useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
