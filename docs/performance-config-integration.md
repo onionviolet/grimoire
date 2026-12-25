@@ -367,6 +367,15 @@ guessed. Left open deliberately.
 - **Ask Sqooky to cut git tags.** It costs them one command and upgrades four of
   the six pins from a bare SHA to a real release.
 
+## Bundled December refresh
+
+OptiLock 6.1d uses commit `77489664`. Ultra Potato ships the shadows-on variant
+as `video.txt`, a name used for the default in 5.5. Resolve each file only once.
+The five OptimizationLock presets share commit `23582523`, labelled 4.2 from
+the default config header. Individual variants can have different author
+version numbers. Health bar highlight speed appears in the visibility controls.
+Keep four source revisions so existing rollback choices survive this refresh.
+
 ## Updating presets
 
 ```bash

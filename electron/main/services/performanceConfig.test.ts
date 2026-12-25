@@ -462,12 +462,12 @@ describe('overrides', () => {
     });
 
     it('does not read a key the old rules excluded as one the user deleted', () => {
-        applyPerformanceConfig(gameRoot, { presetId: 'optilock-ultra-potato' });
+        applyPerformanceConfig(gameRoot, { presetId: 'optilock-ultra-potato', version: '5.6' });
         // The file as a build that still excluded r_render_portals wrote it.
         write(read().replace(/^.*\br_render_portals\b.*\n/m, ''));
         writeFileSync(sidecarPath, JSON.stringify({ ...sidecar(), classification: 'older-rules' }), 'utf-8');
 
-        const result = applyPerformanceConfig(gameRoot, { presetId: 'optilock-ultra-potato' });
+        const result = applyPerformanceConfig(gameRoot, { presetId: 'optilock-ultra-potato', version: '5.6' });
         expect(result.overrideCount).toBe(0);
         expect(activeHas(read(), 'r_render_portals')).toBe(true);
     });
@@ -1463,7 +1463,9 @@ describe('video.txt settings', () => {
 
         it('are listed only for a release that ships more than one video.txt', () => {
             expect(ultra.versions[0].videoVariants).toEqual(['noShadows', 'shadows']);
-            const single = PRESETS.flatMap((p) => p.versions).filter((v) => v !== ultra.versions[0]);
+            expect(ultra.versions.map(v => v.version)).toEqual(['6.1d', '5.6', '5.5']);
+            expect(ultra.versions[1].videoVariants).toEqual(['noShadows', 'shadows']);
+            const single = PRESETS.flatMap((p) => p.versions).filter(v => !ultra.versions.slice(0, 2).includes(v));
             expect(single.every((v) => v.videoVariants === undefined)).toBe(true);
         });
 
@@ -1504,7 +1506,7 @@ describe('video.txt settings', () => {
 
             applyPerformanceConfig(gameRoot, {
                 presetId: ULTRA,
-                version: ultra.versions[1].version,
+                version: '5.5',
                 videoVariant: 'shadows',
             });
             expect(shadowQuality()).toBe('-1');

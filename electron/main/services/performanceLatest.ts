@@ -90,11 +90,15 @@ async function fetchVideos(
 ): Promise<{ videoText: string | null; videoVariantTexts: Array<{ id: string; text: string }> }> {
     const files = family.upstream.videoFiles ?? [{ variant: '', files: ['video.txt'] }];
     const found: Array<{ id: string; text: string | null }> = [];
+    // OptiLock used video.txt for no shadows in v5.5 and for shadows in
+    // v6.1d. A single upstream file cannot provide both choices.
+    const used = new Set<string>();
     for (const { variant, files: names } of files) {
         let text: string | null = null;
         for (const name of names) {
+            if (used.has(name)) continue;
             text = await fetchRawOptional(family.upstream.repo, commit, configPath.replace(/[^/]*$/, name));
-            if (text !== null) break;
+            if (text !== null) { used.add(name); break; }
         }
         found.push({ id: variant, text });
     }
