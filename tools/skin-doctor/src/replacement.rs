@@ -16,7 +16,7 @@ fn source(v: [f32; 3]) -> [f32; 3] {
     [v[2], v[0], v[1]]
 }
 
-fn material(texture: &str) -> Result<Vec<u8>> {
+fn material(texture: &str, normal: &str) -> Result<Vec<u8>> {
     let donor =
         include_bytes!("../../../../vpkmerge/morphic/fixtures/soul/soul_material_donor.vmat_c");
     let doc = morphic::decode_kv3_resource(donor)?;
@@ -25,13 +25,7 @@ fn material(texture: &str) -> Result<Vec<u8>> {
         .and_then(|v| v.as_array())
         .context("texture params")?;
     let mut edits = vec![];
-    for (slot, value) in [
-        ("g_tColor", texture),
-        (
-            "g_tNormalRoughness",
-            "materials/default/default_normal_tga_7be61377.vtex",
-        ),
-    ] {
+    for (slot, value) in [("g_tColor", texture), ("g_tNormalRoughness", normal)] {
         if let Some(i) = params
             .iter()
             .position(|p| p.get("m_name").and_then(|v| v.as_str()) == Some(slot))
@@ -94,6 +88,7 @@ fn lod(bytes: &[u8], part: &str) -> Result<Vec<u8>> {
 
 fn paint(
     pixels: &mut [u8],
+    surface: &mut [u8],
     size: usize,
     cell: usize,
     n: usize,
@@ -105,12 +100,17 @@ fn paint(
     let image = pbr
         .base_color_texture()
         .map(|t| &images[t.texture().source().index()]);
+    let normals = mat
+        .normal_texture()
+        .map(|t| (&images[t.texture().source().index()], t.scale()));
+    let roughness = pbr
+        .metallic_roughness_texture()
+        .map(|t| &images[t.texture().source().index()]);
     let cols = size / cell;
     for y in 0..cell {
         for x in 0..cell {
             let off = ((n / cols * cell + y) * size + n % cols * cell + x) * 4;
-            let mut rgb = [255; 3];
-            if let Some(img) = image {
+            let read = |img: &gltf::image::Data| -> Result<[u8; 3]> {
                 let channels = match img.format {
                     gltf::image::Format::R8G8B8 => 3,
                     gltf::image::Format::R8G8B8A8 => 4,
@@ -121,8 +121,23 @@ fn paint(
                 };
                 let start =
                     channels * (sample(y, img.height) * img.width as usize + sample(x, img.width));
-                rgb.copy_from_slice(&img.pixels[start..start + 3]);
+                Ok(img.pixels[start..start + 3].try_into()?)
+            };
+            let rgb = image.map(read).transpose()?.unwrap_or([255; 3]);
+            let mut xy = [128, 128];
+            if let Some((img, gain)) = normals {
+                let n = read(img)?;
+                for k in 0..2 {
+                    xy[k] = ((n[k] as f32 - 127.5) * gain + 127.5).round() as u8;
+                }
             }
+            let r = roughness.map(read).transpose()?.map_or(255, |v| v[1]);
+            surface[off..off + 4].copy_from_slice(&[
+                xy[0],
+                xy[1],
+                (r as f32 * pbr.roughness_factor()).round() as u8,
+                255,
+            ]);
             for k in 0..3 {
                 pixels[off + k] = (rgb[k] as f32 * tint[k].powf(1. / 2.2)).round() as u8;
             }
@@ -133,18 +148,70 @@ fn paint(
 }
 
 pub fn run(args: &[String]) -> Result<()> {
-    ensure!(args.len() == 7);
+    ensure!((7..=8).contains(&args.len()));
     let (pak, entry, part, input, out) = (&args[2], &args[3], args[4].as_str(), &args[5], &args[6]);
-    ensure!(matches!(part, "body" | "gun") && !std::path::Path::new(out).exists());
-    let stock = read_vpk_entry(pak, entry)?;
+    ensure!(matches!(part, "body" | "gun" | "both") && !std::path::Path::new(out).exists());
+    let mut stock = read_vpk_entry(pak, entry)?;
+    let native = args
+        .get(7)
+        .map(|path| read_vpk_entry(path, entry))
+        .transpose()?;
+    let mut files = Vec::new();
+    let mut triangles = 0;
+    let mut groups = 0;
+    let mut atlas = 0;
+    let parts = if part == "both" {
+        vec!["body", "gun"]
+    } else {
+        vec![part]
+    };
+    let bytes = std::fs::read(input)?;
+    let (doc, buffers, images) = gltf::import_slice(&bytes)?;
+    for name in parts {
+        let result = swap(
+            pak,
+            entry,
+            name,
+            stock,
+            &doc,
+            &buffers,
+            &images,
+            native.as_deref(),
+            &mut files,
+        )?;
+        stock = result.0;
+        triangles += result.1;
+        groups += result.2;
+        atlas = atlas.max(result.3);
+    }
+    files.push((entry.to_string(), stock));
+    let refs: Vec<_> = files
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_slice()))
+        .collect();
+    vpkmerge_core::pack(&refs, std::path::Path::new(out))?;
+    println!("{triangles} {groups} {atlas}");
+    Ok(())
+}
+
+fn swap(
+    pak: &str,
+    entry: &str,
+    part: &str,
+    stock: Vec<u8>,
+    doc: &gltf::Document,
+    buffers: &[gltf::buffer::Data],
+    images: &[gltf::image::Data],
+    native: Option<&[u8]>,
+    files: &mut Vec<(String, Vec<u8>)>,
+) -> Result<(Vec<u8>, usize, usize, usize)> {
     let model = decode(&stock)?;
     let targets: Vec<_> = draw_call_targets(&stock)?
         .into_iter()
         .filter(|d| d.mesh_name == part)
         .collect();
     ensure!(!targets.is_empty() && targets.len() <= 32);
-    let bytes = std::fs::read(input)?;
-    let (doc, buffers, images) = gltf::import_slice(&bytes)?;
+
     let node = doc
         .nodes()
         .find(|n| n.name() == Some(part) && n.mesh().is_some())
@@ -167,6 +234,7 @@ pub fn run(args: &[String]) -> Result<()> {
         read_vpk_entry(pak, "dev/helper/testgrid_color_tga_2d6cc34.vtex_c").map(|v| (512, v))
     })?;
     let mut pixels = vec![0; size * size * 4];
+    let mut surface = vec![0; pixels.len()];
     let cols = (count as f32).sqrt().ceil() as usize;
     let cell = size / cols;
     let mut donors: Vec<_> = (0..targets.len())
@@ -181,11 +249,44 @@ pub fn run(args: &[String]) -> Result<()> {
         })
         .collect();
     let mut triangles = 0;
+    let mut ranges = vec![];
+    let native_calls = native
+        .map(draw_call_targets)
+        .transpose()?
+        .unwrap_or_default();
+    if native.is_some() {
+        ensure!(count >= targets.len(), "insufficient native materials");
+    }
     for (i, p) in mesh.primitives().enumerate() {
         ensure!(p.mode() == gltf::mesh::Mode::Triangles);
-        paint(&mut pixels, size, cell, i, p.material(), &images)?;
+        if native.is_some() {
+            let name = p.material().name().context("expected named material")?;
+            let label = name.split(".vmat").next().unwrap();
+            let dc = native_calls
+                .iter()
+                .find(|d| {
+                    d.mesh_name == part
+                        && d.material.rsplit('/').next() == Some(&format!("{label}.vmat"))
+                })
+                .context("material not present on selected skin")?;
+            ranges.push((
+                dc.material.clone(),
+                triangles * 3,
+                p.indices().context("indices")?.count(),
+            ));
+        } else {
+            paint(
+                &mut pixels,
+                &mut surface,
+                size,
+                cell,
+                i,
+                p.material(),
+                images,
+            )?;
+        }
         let reader = p.reader(|b| Some(&buffers[b.index()]));
-        let target = &mut donors[i % targets.len()];
+        let target = &mut donors[i.min(targets.len() - 1)];
         let vb = &mut target.vertex_buffer;
         let first = vb.positions.len();
         let mut uv = reader.read_tex_coords(0).map(|t| t.into_f32());
@@ -218,7 +319,11 @@ pub fn run(args: &[String]) -> Result<()> {
             let coord = |offset: usize, x: f32| {
                 ((offset * cell + 2) as f32 + x.clamp(0., 1.) * (cell - 4) as f32) / size as f32
             };
-            vb.texcoords[0].push([coord(i % cols, t[0]), coord(i / cols, t[1])]);
+            vb.texcoords[0].push(if native.is_some() {
+                t
+            } else {
+                [coord(i % cols, t[0]), coord(i / cols, t[1])]
+            });
         }
         vb.element_count = vb.positions.len();
         let idx = reader.read_indices().context("indices")?.into_u32();
@@ -265,22 +370,70 @@ pub fn run(args: &[String]) -> Result<()> {
     let block = targets[0].data_block;
     let res = Resource::parse(&edited)?;
     let mdat = res.get_block_by_index(block).context("MDAT")?;
-    let edits: Vec<_> = targets
-        .iter()
-        .map(|d| {
-            (
-                vec![
-                    Key("m_sceneObjects".into()),
-                    Index(d.scene_object),
-                    Key("m_drawCalls".into()),
-                    Index(d.draw_call),
-                    Key("m_material".into()),
-                ],
-                mat.clone(),
-            )
-        })
-        .collect();
-    edited = res.rebuild_with_block(block, &kv3::set_strings_adding(mdat, &edits)?)?;
+    if native.is_some() {
+        ensure!(targets.iter().enumerate().all(|(i, d)| d.draw_call == i
+            && d.scene_object == targets[0].scene_object
+            && d.data_block == block));
+        let mut block_data = mdat.to_vec();
+        let scene = targets[0].scene_object;
+        let path = vec![
+            Key("m_sceneObjects".into()),
+            Index(scene),
+            Key("m_drawCalls".into()),
+        ];
+        let tree = kv3::decode(mdat)?;
+        let calls = tree
+            .get("m_sceneObjects")
+            .and_then(|v| v.as_array())
+            .and_then(|a| a.get(scene))
+            .and_then(|v| v.get("m_drawCalls"))
+            .and_then(|v| v.as_array())
+            .context("calls")?;
+        ensure!(calls.len() == targets.len());
+        for (i, (label, start, len)) in ranges.iter().enumerate() {
+            let mut field = path.clone();
+            field.push(Index(i));
+            if i < calls.len() {
+                let mut name = field.clone();
+                name.push(Key("m_material".into()));
+                block_data = kv3::set_strings_adding(&block_data, &[(name, label.clone())])?;
+                if i + 1 == calls.len() && ranges.len() > calls.len() {
+                    field.push(Key("m_nIndexCount".into()));
+                    block_data = kv3::set_scalars(&block_data, &[(field, *len as i64)])?;
+                }
+            } else {
+                let mut clone = calls[0].clone();
+                *clone.get_mut("m_material").context("material")? =
+                    kv3::Value::String(label.clone());
+                for (key, n) in [("m_nStartIndex", start), ("m_nIndexCount", len)] {
+                    let slot = clone.get_mut(key).context("range")?;
+                    *slot = match slot {
+                        kv3::Value::UInt(_) => kv3::Value::UInt(*n as u64),
+                        _ => kv3::Value::Int(*n as i64),
+                    };
+                }
+                block_data = kv3::insert_array_element_adding(&block_data, &path, i, &clone)?;
+            }
+        }
+        edited = res.rebuild_with_block(block, &block_data)?;
+    } else {
+        let edits: Vec<_> = targets
+            .iter()
+            .map(|d| {
+                (
+                    vec![
+                        Key("m_sceneObjects".into()),
+                        Index(d.scene_object),
+                        Key("m_drawCalls".into()),
+                        Index(d.draw_call),
+                        Key("m_material".into()),
+                    ],
+                    mat.clone(),
+                )
+            })
+            .collect();
+        edited = res.rebuild_with_block(block, &kv3::set_strings_adding(mdat, &edits)?)?;
+    }
     edited = lod(&edited, part)?;
     let check = decode(&edited)?;
     let part_mesh = check
@@ -290,7 +443,7 @@ pub fn run(args: &[String]) -> Result<()> {
         .context("missing part")?;
     ensure!(
         check.skeleton.bones.len() == model.skeleton.bones.len()
-            && part_mesh.primitives.iter().all(|p| p.material == mat)
+            && (native.is_some() || part_mesh.primitives.iter().all(|p| p.material == mat))
     );
     ensure!(
         part_mesh
@@ -323,6 +476,13 @@ pub fn run(args: &[String]) -> Result<()> {
             "body does not fit stock height"
         );
     }
+    if native.is_some() {
+        ensure!(part_mesh.primitives.len() == ranges.len());
+        for (p, (name, _, len)) in part_mesh.primitives.iter().zip(ranges) {
+            ensure!(p.material == name && p.indices.len() == len);
+        }
+        return Ok((edited, triangles, count, 0));
+    }
     let tex = morphic::replace_mip_chain(
         &base,
         &Image {
@@ -331,14 +491,17 @@ pub fn run(args: &[String]) -> Result<()> {
             data: ImageData::Rgba8(pixels),
         },
     )?;
-    vpkmerge_core::pack(
-        &[
-            (entry.as_str(), edited.as_slice()),
-            (&format!("{mat}_c"), &material(&texture)?),
-            (&format!("{texture}_c"), &tex),
-        ],
-        std::path::Path::new(out),
+    let normal = format!("{prefix}_surface.vtex");
+    let tex_normal = morphic::replace_mip_chain(
+        &base,
+        &Image {
+            width: size as u32,
+            height: size as u32,
+            data: ImageData::Rgba8(surface),
+        },
     )?;
-    println!("{triangles} {count} {size}");
-    Ok(())
+    files.push((format!("{normal}_c"), tex_normal));
+    files.push((format!("{mat}_c"), material(&texture, &normal)?));
+    files.push((format!("{texture}_c"), tex));
+    Ok((edited, triangles, count, size))
 }

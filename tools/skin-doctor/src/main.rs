@@ -93,6 +93,38 @@ fn fix(s: &Skeleton, c: &mut Clip, f: usize, deg: f32) {
             .unwrap()[f] = v;
     }
 }
+// Scale a local rotation along its shortest arc to bind. A constant fraction
+// across the clip preserves the timing and avoids snapping at small angles.
+fn relative(rest: Quat, value: Quat) -> Quat {
+    let r = mul(inv(rest), value);
+    let n = r.w.hypot(r.x).hypot(r.y).hypot(r.z).copysign(r.w);
+    Quat {
+        x: r.x / n,
+        y: r.y / n,
+        z: r.z / n,
+        w: r.w / n,
+    }
+}
+fn angle(r: Quat) -> f32 {
+    2. * r.x.hypot(r.y).hypot(r.z).atan2(r.w).to_degrees()
+}
+fn relax(rest: Quat, value: Quat, scale: f32) -> Quat {
+    let d = relative(rest, value);
+    let a = angle(d).to_radians() * 0.5;
+    if a < 0.000001 {
+        return value;
+    }
+    let k = (a * scale).sin() / a.sin();
+    mul(
+        rest,
+        Quat {
+            x: d.x * k,
+            y: d.y * k,
+            z: d.z * k,
+            w: (a * scale).cos(),
+        },
+    )
+}
 mod replacement;
 fn main() -> Result<()> {
     use anyhow::ensure;
@@ -102,7 +134,7 @@ fn main() -> Result<()> {
         return replacement::run(&args);
     }
     ensure!(
-        args.len() == 7,
+        (7..=8).contains(&args.len()),
         "Expected stock, skin, model, clip, degrees and destination"
     );
     let (stock, skin, entry, path, dest) = (&args[1], &args[2], &args[3], &args[4], &args[6]);
@@ -140,6 +172,22 @@ fn main() -> Result<()> {
     let s = &hero.skeleton;
     ensure!(s.find_bone("head").is_some(), "Missing head bone");
     let original = nm_clip_to_clip(&abs, &sk, s, "reference");
+    let joint = args.get(7).map(String::as_str);
+    let measure = |rig: &Skeleton, clip: &Clip, f: usize| -> Result<f32> {
+        if let Some(name) = joint {
+            let k = rig.find_bone(name).context("missing target")?;
+            let value = clip
+                .tracks
+                .iter()
+                .find(|t| t.bone == k)
+                .and_then(|t| t.rotations.as_ref())
+                .and_then(|v| v.get(f))
+                .context("missing target rotation")?;
+            Ok(angle(relative(rig.bones[k].rotation, *value)))
+        } else {
+            Ok(roll(rig, clip, f))
+        }
+    };
     // Compare the same named channels on the two bind poses, before any edits.
     if degrees == 0. {
         let stock = decode(&get(entry)?)?;
@@ -148,18 +196,30 @@ fn main() -> Result<()> {
         let mut difference = 0f32;
         let mut peak = 0f32;
         for f in 0..original.frame_count {
-            let stock_angle = roll(&stock.skeleton, &reference, f);
-            let skin_angle = roll(s, &original, f);
+            let stock_angle = measure(&stock.skeleton, &reference, f)?;
+            let skin_angle = measure(s, &original, f)?;
             ensure!(stock_angle.is_finite() && skin_angle.is_finite());
             peak = peak.max(stock_angle.abs());
             difference = difference.max((stock_angle - skin_angle).abs());
         }
-        println!("{} {}", peak, difference);
+        let writable = !add.additive
+            || !joint
+                .map_or_else(|| vec!["neck_0", "head"], |n| vec![n])
+                .iter()
+                .any(|name| {
+                    sk.bone_names
+                        .iter()
+                        .position(|n| n == name)
+                        .and_then(|i| add.tracks.get(i))
+                        .is_none_or(|t| t.rotations.is_some())
+                });
+        println!("{} {} {}", peak, difference, u8::from(writable));
         return Ok(());
     }
     let mut target = original.clone();
+    let targets = joint.map_or_else(|| vec!["neck_0", "head"], |n| vec![n]);
     let mut before = 0f32;
-    for name in ["neck_0", "head"] {
+    for &name in &targets {
         let mut bone = Some(s.find_bone(name).context("Missing head or neck")?);
         let mut depth = 0usize;
         while let Some(k) = bone {
@@ -176,16 +236,48 @@ fn main() -> Result<()> {
         }
     }
     for f in 0..original.frame_count {
-        let angle = roll(s, &original, f);
-        ensure!(angle.is_finite() && angle.abs() < 89.99);
+        let angle = measure(s, &original, f)?;
+        ensure!(angle.is_finite() && angle.abs() < if joint.is_some() { 179.95 } else { 89.99 });
         before = before.max(angle.abs());
-        fix(s, &mut target, f, -angle.clamp(-degrees, degrees));
     }
-    ensure!(before > 0.05, "Already level");
+    ensure!(before > 0.05, "Already neutral");
+    if let Some(name) = joint {
+        let k = s.find_bone(name).context("joint")?;
+        let rest = s.bones[k].rotation;
+        let values = target
+            .tracks
+            .iter_mut()
+            .find(|t| t.bone == k)
+            .and_then(|t| t.rotations.as_mut())
+            .context("rotation")?;
+        let scale = (1. - degrees / before).max(0.);
+        let mut previous = None;
+        for v in values {
+            let d = relative(rest, *v);
+            if let Some(old) = previous {
+                let old: Quat = old;
+                ensure!(
+                    d.x * old.x + d.y * old.y + d.z * old.z + d.w * old.w >= 0.,
+                    "rotation crosses 180 degrees"
+                );
+            }
+            previous = Some(d);
+            *v = relax(rest, *v, scale);
+        }
+    } else {
+        for f in 0..original.frame_count {
+            fix(
+                s,
+                &mut target,
+                f,
+                -roll(s, &original, f).clamp(-degrees, degrees),
+            );
+        }
+    }
     let mut changed = add.clone();
     let mut edits = vec![];
     let mut joints = vec![];
-    for name in ["neck_0", "head"] {
+    for &name in &targets {
         let k = s.find_bone(name).context("Missing joint")?;
         let i = sk
             .bone_names
@@ -274,9 +366,9 @@ fn main() -> Result<()> {
     }
     let mut after = 0f32;
     for f in 0..actual.frame_count {
-        let a = roll(s, &actual, f);
+        let a = measure(s, &actual, f)?;
         ensure!(
-            (a - roll(s, &target, f)).abs() < 0.12,
+            (a - measure(s, &target, f)?).abs() < 0.12,
             "Readback tilt mismatch"
         );
         after = after.max(a.abs());

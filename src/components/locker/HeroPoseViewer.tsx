@@ -20,7 +20,7 @@ import { Canvas, events, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls as DreiOrbitControls } from '@react-three/drei';
 import { Leva, folder, useControls } from 'leva';
 import * as THREE from 'three';
-import { inspectWeights, jointPeaks } from '../../lib/rigHealth';
+import { inspectWeights, jointPeaks, relaxJoint } from '../../lib/rigHealth';
 import { inspectHeadRoll, type PosePreview } from '../../lib/skinDoctor';
 import { HDRCubeTextureLoader } from 'three/examples/jsm/loaders/HDRCubeTextureLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -1845,10 +1845,13 @@ export default function HeroPoseViewer({
     : null;
   const playingClip = doctorClip?.name ?? (current ? clipName : shownClip);
   const limit = doctorClip?.name === posePreview?.clip ? posePreview?.limit ?? 0 : 0;
-  const diagnosis = useMemo(() => scene && doctorClip ? inspectHeadRoll(scene, doctorClip, limit) : null,
-    [scene, doctorClip, limit]);
   const weights = useMemo(() => diagnosing && current && scene ? inspectWeights(scene) : undefined, [diagnosing, current, scene]);
   const joints = useMemo(() => scene && doctorClip ? jointPeaks(scene, doctorClip) : undefined, [scene, doctorClip]);
+  const selectedJoint = doctorClip?.name === posePreview?.clip ? joints?.find(j => j.joint === posePreview?.joint) : undefined;
+  const diagnosis = useMemo(() => {
+    if (!scene || !doctorClip) return null;
+    return selectedJoint ? relaxJoint(doctorClip, selectedJoint, limit) : inspectHeadRoll(scene, doctorClip, limit);
+  }, [scene, doctorClip, selectedJoint, limit]);
   const report = posePreview?.report;
   const samples = useMemo(() => {
     if (!diagnosing || !current || !scene) return [];

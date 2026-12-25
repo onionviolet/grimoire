@@ -6,10 +6,10 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { app } from 'electron';
 import { z } from 'zod';
-import { poseRequest, type PoseRequest, type PoseResult } from '../../../src/types/skinDoctor';
+import { jointName, poseRequest, type PoseRequest, type PoseResult } from '../../../src/types/skinDoctor';
 import { withHeroSkinSource, heroSkinSourceFingerprint } from './heroPoseModels';
-import { allocateEnabledVpkPath, disableModUnlocked, runExclusiveModMutation, scanMods, type Mod } from './mods';
-import { metaKeyFor } from './deadlock';
+import { allocateGlobalOverlayPath, allocateEnabledVpkPath, disableModUnlocked, runExclusiveModMutation, scanMods, type Mod } from './mods';
+import { metaKeyFor, isPriorityFolderPath } from './deadlock';
 import { getModMetadata, removeModMetadata, setModMetadataWithHash, type ModMetadata } from './metadata';
 import { retargetProfileModSha } from './profiles';
 import { invalidateVpkParseCache, parseVpkDirectoryCached, readVpkEntryBytes } from './vpk';
@@ -24,11 +24,11 @@ const execute = promisify(execFile);
 const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex');
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const recipe = z.object({
-    version: z.literal(1), entry: z.string(), clip: z.string(), degrees: z.number().positive().max(15),
+    version: z.literal(1), joint: jointName.optional(), entry: z.string(), clip: z.string(), degrees: z.number().positive().max(15),
     fingerprint: hash, stock: hash, path: z.string(),
 }).strict();
 const modelRecipe = z.object({
-    version: z.literal(2), entry: z.string(), path: z.string(), part: z.enum(['body','gun']),
+    version: z.literal(2), entry: z.string(), path: z.string(), part: z.enum(['body','gun','both']),
     fingerprint: hash, stock: hash, model: hash,
 }).strict();
 type Recipe = z.infer<typeof recipe>;
@@ -59,15 +59,23 @@ export function posePath(entry: string, name: string): string | null {
     return entry.slice(0, entry.lastIndexOf('/')) + '/clips/' + base + '.vnmclip_c';
 }
 
-async function mounted(mods: Mod[], path: string) {
+async function mounted(mods: Mod[], path: string, link?: PoseRequest) {
     const providers = mods.filter(mod => {
         if (!mod.enabled) return false;
         const entries = parseVpkDirectoryCached(mod.path);
         if (!entries) throw new Error('unreadable');
         return entries.includes(path);
     });
-    if (providers.length > 1) throw new Error('conflict');
-    const mod = providers[0];
+    // Only an owned Global model can mask ordinary providers. Never replace a third-party winner.
+    const priority = path.endsWith('.vmdl_c') ? providers.filter(m => isPriorityFolderPath(m.path)) : [];
+    if (link?.nativeMaterials && path.endsWith('.vmdl_c')) {
+        const source = providers.filter(m => !isPriorityFolderPath(m.path) && (m.mountOrder ?? -1) >= 0)
+            .sort((a,b) => a.mountOrder! - b.mountOrder! || a.priority - b.priority)[0];
+        if (!source || link.skinSources.length !== 1 || source.metaKey !== link.skinSources[0].metaKey) throw new Error('conflict');
+        if (!priority.length) return null;
+    }
+    if ((priority.length || providers.length) > 1) throw new Error('conflict');
+    const mod = priority[0] ?? providers[0];
     if (!mod) return null;
     if ((await fs.stat(mod.path)).size > (path.endsWith('.vmdl_c') ? 96 : 32) * 1024 * 1024) throw new Error('conflict');
     const data = await fs.readFile(mod.path);
@@ -81,17 +89,17 @@ function worker() {
     return join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'), 'vpkmerge',
         process.platform === 'win32' ? 'skin-doctor.exe' : 'skin-doctor');
 }
-async function compare(source: Source, path: string, dir: string) {
-    const { stdout } = await execute(worker(), [source.base, source.vpk, source.entry, path, '0', join(dir, 'probe')],
+async function compare(source: Source, path: string, dir: string, joint?: string) {
+    const { stdout } = await execute(worker(), [source.base, source.vpk, source.entry, path, '0', join(dir, 'probe'), ...(joint ? [joint] : [])],
         { windowsHide: true, timeout: 30000, maxBuffer: 65536 });
-    const [stockPeak, difference] = stdout.trim().split(/\s+/).map(Number);
-    return Number.isFinite(stockPeak + difference) ? { stockPeak, difference } : {};
+    const [stockPeak, difference, writable] = stdout.trim().split(/\s+/).map(Number);
+    return Number.isFinite(stockPeak + difference) ? { stockPeak, difference, writable: writable !== 0 } : { writable: false };
 }
 
 async function compile(source: Source, r: Recipe, dir: string) {
     const binary = worker();
     const raw = join(dir, 'pose_dir.vpk');
-    const { stdout } = await execute(binary, [source.base, source.vpk, r.entry, r.path, String(r.degrees), raw],
+    const { stdout } = await execute(binary, [source.base, source.vpk, r.entry, r.path, String(r.degrees), raw, ...(r.joint ? [r.joint] : [])],
         { windowsHide: true, timeout: 90000, maxBuffer: 65536 });
     const [peak, corrected, frames] = stdout.trim().split(/\s+/).map(Number);
     const clip = readVpkEntryBytes(raw, r.path);
@@ -137,7 +145,7 @@ async function commitBytes(dest: string, data: Buffer, metadata: ModMetadata, pr
 async function mutate(dl: string, req: PoseRequest, r: Recipe | Replacement, bytes?: Buffer): Promise<PoseResult> {
     const result = await runExclusiveModMutation(async (): Promise<PoseResult> => {
         if (await isDeadlockRunning()) throw new Error('running');
-        const active = await mounted(await scanMods(dl), r.path);
+        const active = await mounted(await scanMods(dl), r.path, bytes && r.version === 2 ? req : undefined);
         if ((active?.id ?? null) !== req.expected) throw new Error('changed');
         if (!bytes) {
             if (!active) throw new Error('changed');
@@ -153,7 +161,8 @@ async function mutate(dl: string, req: PoseRequest, r: Recipe | Replacement, byt
         if (await heroSkinSourceFingerprint(dl, req.skinSources, r.entry) !== r.fingerprint) throw new Error('changed');
         const id = digest(bytes);
         if (active?.id === id || (active?.saved && JSON.stringify(active.saved.recipe) === JSON.stringify(r))) return { state: 'installed', hash: active.id, degrees: r.version === 1 ? r.degrees : undefined };
-        const dest = active?.mod.path ?? await allocateEnabledVpkPath(dl);
+        const dest = active?.mod.path ?? (r.version === 2 && req.nativeMaterials
+            ? await allocateGlobalOverlayPath(dl) : await allocateEnabledVpkPath(dl));
         await fs.mkdir(archive(), { recursive: true });
         if (active) await fs.writeFile(backupFile(active.id), active.data);
         const record: Receipt = { recipe: r, previous: active?.id, metadata: active ? getModMetadata(active.mod.metaKey) : undefined };
@@ -161,9 +170,9 @@ async function mutate(dl: string, req: PoseRequest, r: Recipe | Replacement, byt
         const pending = file + '.' + randomUUID();
         await fs.writeFile(pending, JSON.stringify(record), { flag: 'wx' });
         await fs.rename(pending, file);
-        await commitBytes(dest, bytes, { modUid: record.metadata?.modUid, modName: r.version === 2
+        await commitBytes(dest, bytes, { modUid: record.metadata?.modUid, priorityMod: isPriorityFolderPath(dest) || undefined, modName: r.version === 2
             ? req.heroName + ' · Model Forge · ' + r.part
-            : req.heroName + ' · Skin Doctor · ' + r.degrees + '° ' + req.clip }, active);
+            : req.heroName + ' · Skin Doctor · ' + r.degrees + '° ' + (req.joint ?? 'head') + ' ' + req.clip }, active);
         return { state: 'installed', hash: id, degrees: r.version === 1 ? r.degrees : undefined };
     }, { healPath: dl });
     notifyModChanges();
@@ -175,7 +184,7 @@ async function replacement(dl: string, source: Source, req: PoseRequest, dir: st
     const part = req.part ?? 'body';
     const mods = await scanMods(dl);
     if (req.action !== 'modelExport') {
-        const active = await mounted(mods, entry);
+        const active = await mounted(mods, entry, req.action === 'modelUndo' ? undefined : req);
         if (req.action === 'modelStatus') return active ? { state: 'installed', hash: active.id } : { state: 'ready' };
         if ((active?.id ?? null) !== req.expected) throw new Error('changed');
         if (req.action === 'modelUndo') {
@@ -186,13 +195,16 @@ async function replacement(dl: string, source: Source, req: PoseRequest, dir: st
     const report = await buildHeroTemplate(source, req, dir);
     if (report.state === 'cancelled') return report;
     const out = join(dir, 'replacement_dir.vpk');
-    const { stdout } = await execute(worker(), ['replace', base, entry, part, join(dir,'fit.glb'), out],
+    const { stdout } = await execute(worker(), ['replace', base, entry, part, join(dir,'fit.glb'), out, ...(req.nativeMaterials ? [source.vpk] : [])],
         { windowsHide: true, timeout: 180000, maxBuffer: 65536 });
     const [triangles, materials, atlas] = z.tuple([z.number().int().positive(), z.number().int().positive(),
-        z.number().int().positive()]).parse(stdout.trim().split(/\s+/).map(Number));
-    const prefix = entry.slice(0,entry.lastIndexOf('/')) + '/materials/forge_' + part;
+        z.number().int().nonnegative()]).parse(stdout.trim().split(/\s+/).map(Number));
+    const prefix = entry.slice(0,entry.lastIndexOf('/')) + '/materials/forge_';
+    const parts = part === 'both' ? ['body', 'gun'] : [part];
+    const extras = parts.flatMap(p => [prefix + p + '.vmat_c', prefix + p + '.vtex_c', prefix + p + '_surface.vtex_c']);
+    const expected = req.nativeMaterials ? [entry] : [entry, ...extras];
     const entries = parseVpkDirectoryCached(out);
-    if (entries?.length !== 3 || ![entry, prefix + '.vmat_c', prefix + '.vtex_c'].every(path =>
+    if (entries?.length !== expected.length || !expected.every(path =>
         entries.includes(path) && readVpkEntryBytes(out, path)?.length)) throw new Error('validation');
     await assertVpkSafety(out, { context: 'installation', name: 'Model Forge' });
     const result = { ...report, triangles, materials, atlas };
@@ -231,18 +243,20 @@ export async function runSkinDoctor(dl: string, input: unknown): Promise<PoseRes
             const active = await mounted(mods, path);
             const saved = active?.saved?.recipe;
             if (saved?.version === 2) throw new Error('conflict');
-            const r: Recipe = { version: 1, entry: source.entry, clip: req.clip, degrees: req.degrees,
+            const r: Recipe = { version: 1, joint: req.joint, entry: source.entry, clip: req.clip, degrees: req.degrees,
                 fingerprint: source.fingerprint, stock: stock ? digest(stock) : '', path };
             if (req.action === 'undo') return mutate(dl, req, r);
             if (!stock) return { state: 'unsupported', hash: active?.id };
             if (req.action === 'status') {
-                const comparison = await compare(source, path, dir).catch(() => ({}));
+                const comparison = await compare(source, path, dir, req.joint).catch(() => ({ writable: false }));
+                if (comparison.writable === false) return { state: 'unsupported', hash: active?.id, ...comparison };
                 if (!active) return { state: 'ready', ...comparison };
                 return { state: !saved || saved.stock !== r.stock || saved.fingerprint !== r.fingerprint ? 'stale' : 'installed',
-                    hash: active.id, degrees: saved?.degrees ?? 10, ...comparison };
+                    hash: active.id, degrees: saved?.degrees ?? 10, joint: saved?.joint, ...comparison };
             }
             if (req.action === 'rebuild') {
                 if (!active || active.id !== req.expected) throw new Error('changed');
+                if (saved?.joint !== req.joint) throw new Error('changed');
                 r.degrees = saved?.degrees ?? 10;
             }
             recipe.parse(r);

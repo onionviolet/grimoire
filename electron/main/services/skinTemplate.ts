@@ -91,7 +91,8 @@ export async function buildHeroTemplate(source: { base: string; entry: string },
     await validateGlb(output);
     const data = await fs.readFile(output);
     const rig = inspectGlb(data);
-    if (!rig.nodes.some(n => n.name === part && n.mesh !== undefined && n.skin !== undefined)
+    const parts = part === 'both' ? ['body', 'gun'] : [part];
+    if (!parts.every(name => rig.nodes.some(n => n.name === name && n.mesh !== undefined && n.skin !== undefined))
         || !clips.every(name => rig.animations?.some(a => a.name === name))
         || rig.nodes.filter(n => n.name?.startsWith('socket_')).length < count) throw new Error('rig');
     if (packing) return { state: 'validated', weighted, attachments: count, clips: clips.length };

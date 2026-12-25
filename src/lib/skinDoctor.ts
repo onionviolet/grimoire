@@ -1,6 +1,7 @@
 import { Bone, Quaternion, QuaternionKeyframeTrack, SkinnedMesh, Vector3, type AnimationClip, type Object3D } from 'three';
 
 export interface PoseReading {
+  joint?: string;
   name: string;
   peak: number;
   corrected: number;
@@ -14,6 +15,7 @@ export interface PoseReading {
 }
 
 export interface PosePreview {
+  joint?: string;
   limit: number;
   clip: string;
   report: (reading: PoseReading | null) => void;

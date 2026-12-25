@@ -16,29 +16,30 @@ export function DoctorActions({ source, reading, limit, onChange }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const clip = reading?.name ?? 'none';
+  const joint = reading?.joint;
   const peak = reading?.peak ?? 0;
   const { heroName, fingerprint, skinSources } = source;
   useEffect(() => {
     let cancelled = false;
-    const request = { heroName, fingerprint, skinSources, clip, peak, expected: null, degrees: 0 };
+    const request = { heroName, fingerprint, skinSources, joint, clip, peak, expected: null, degrees: 0 };
     void (async () => {
       const value = await window.electronAPI.skinDoctor({ ...request, action: 'status' });
       if (cancelled) return;
       setStatus(value);
-      if (value.state === 'stale' && value.hash) {
+      if (value.state === 'stale' && value.hash && value.joint === joint) {
         const verified = await window.electronAPI.skinDoctor({ ...request, action: 'rebuild', expected: value.hash });
         if (!cancelled) setStatus({ ...value, ...verified });
       }
     })().catch(reason => { if (!cancelled) setError(String(reason)); });
     return () => { cancelled = true; };
-  }, [heroName, fingerprint, skinSources, clip, peak, revision]);
+  }, [heroName, fingerprint, skinSources, joint, clip, peak, revision]);
 
   const act = async (action: PoseRequest['action']) => {
     setBusy(true);
     setError('');
     setResult(undefined);
     try {
-      const value = await window.electronAPI.skinDoctor({ ...source, clip, peak, degrees: limit, expected: status?.hash ?? null, action });
+      const value = await window.electronAPI.skinDoctor({ ...source, joint, clip, peak, degrees: limit, expected: status?.hash ?? null, action });
       if (value.state === 'conflict' || value.state === 'unsupported') setStatus(value);
       else if (value.state !== 'cancelled') setResult(value);
       if (value.state === 'installed' || value.state === 'undone') {
@@ -53,16 +54,17 @@ export function DoctorActions({ source, reading, limit, onChange }: Props) {
   };
   const canBuild = !!reading && !!limit && !!status && ['ready','installed','validated'].includes(status.state);
   return <fieldset className="min-w-0 space-y-2" disabled={busy}>
-    {status?.difference !== undefined && <p>{t(status.difference < 1 ? 'foundry.skin.doctor.shared' : 'foundry.skin.doctor.differs',
+    {!joint && status?.difference !== undefined && <p>{t(status.difference < 1 ? 'foundry.skin.doctor.shared' : 'foundry.skin.doctor.differs',
       { peak: status.stockPeak?.toFixed(1), difference: status.difference.toFixed(1) })}</p>}
     {status?.state === 'unsupported' && reading && <p>{t('foundry.skin.doctor.previewOnly')}</p>}
     {status?.state === 'conflict' && <p className="text-state-warning">{t('foundry.skin.doctor.conflict')}</p>}
-    {status?.state === 'stale' && <p>{t('foundry.skin.doctor.stale')}</p>}
+    {status?.hash && status.joint !== joint && <p className="text-state-warning">{t('foundry.skin.doctor.otherTarget', { joint: status.joint ?? t('foundry.skin.doctor.peak') })}</p>}
+    {status?.state === 'stale' && status.joint === joint && <p>{t('foundry.skin.doctor.stale')}</p>}
     {status?.state === 'validated' && <div className="space-y-1">
       <p>{t('foundry.skin.doctor.validated', { degrees: status.degrees, peak: status.corrected?.toFixed(1) })}</p>
       <Button size="sm" variant="secondary" onClick={() => onChange(status.degrees ?? 0)}>{t('foundry.skin.doctor.load')}</Button>
     </div>}
-    {status?.state === 'installed' && <p role="status" className="text-state-success">{t('foundry.skin.doctor.installed', { degrees: status.degrees })}</p>}
+    {status?.state === 'installed' && status.joint === joint && <p role="status" className="text-state-success">{t('foundry.skin.doctor.installed', { degrees: status.degrees })}</p>}
     {reading && <div className="flex flex-wrap gap-2">
       <Button size="sm" variant="secondary" disabled={!canBuild} onClick={() => void act('export')}>{t('foundry.skin.doctor.export')}</Button>
       <Button size="sm" disabled={!canBuild} onClick={() => void act('install')}>{t('foundry.skin.doctor.install')}</Button>

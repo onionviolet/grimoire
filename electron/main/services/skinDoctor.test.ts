@@ -64,6 +64,9 @@ describe.skipIf(!process.env.DOCTOR_GAME)('local game fixtures, isolated install
         const first = await run('status');
         expect(first.state).toBe('stale');
         expect(first.stockPeak).toBeCloseTo(28.44, 1);
+        const masked = await runSkinDoctor(dl, { action: 'status', heroName: 'Holliday', skinSources: [], fingerprint: h.fingerprint,
+            clip: 'movement_cornerLean', joint: 'arm_upper_R', degrees: 0, expected: null, peak: 88.5 });
+        expect(masked.state).toBe('unsupported');
         expect(first.difference).toBeLessThan(0.01);
         expect((await run('rebuild', first.hash)).corrected).toBeCloseTo(18.44, 1);
         expect((await run('export')).state).toBe('cancelled');
@@ -85,6 +88,13 @@ describe.skipIf(!process.env.DOCTOR_GAME)('local game fixtures, isolated install
         expect((await run('undo', active.hash)).state).toBe('undone');
         expect(await fs.readFile(dest)).toEqual(await fs.readFile(original));
         h.skin = join(process.env.DOCTOR_GAME!, 'addons', 'pak83_dir.vpk');
+        const wrist = (action: PoseRequest['action'], expected: string | null = null) =>
+            runSkinDoctor(dl, { action, heroName: 'Holliday', skinSources: [], fingerprint: h.fingerprint,
+                clip: 'movement_weaponRun', joint: 'hand_R', degrees: 5, expected, peak: 24.108 });
+        const adjusted = await wrist('install');
+        expect(adjusted.corrected).toBeCloseTo(19.108, 1);
+        expect((await wrist('status')).joint).toBe('hand_R');
+        expect((await wrist('undo', adjusted.hash)).state).toBe('undone');
         const fresh = await run('install', null, 5, 'movement_weaponRun');
         expect(fresh.corrected).toBeCloseTo(5.16, 1);
         expect((await run('undo', fresh.hash, 5, 'movement_weaponRun')).state).toBe('undone');
@@ -93,16 +103,26 @@ describe.skipIf(!process.env.DOCTOR_GAME)('local game fixtures, isolated install
         expect((await run('status')).state).toBe('conflict');
     }, 120000);
     it('packs body and weapon models, replaces only owned files and restores the exact model', async () => {
-        const model = (action: PoseRequest['action'], expected: string | null = null, part = 'body') =>
+        const model = (action: PoseRequest['action'], expected: string | null = null, part = 'body', nativeMaterials = false) =>
             runSkinDoctor(dl, { action, heroName: 'Holliday', skinSources: [], fingerprint: h.fingerprint,
-                clip: 'none', degrees: 0, expected, peak: 0, part });
+                clip: 'none', degrees: 0, expected, peak: 0, part, nativeMaterials });
         const entry = 'models/heroes_staging/astro/astro.vmdl_c';
         const addons = join(dl,'game','citadel','addons');
         h.input = '';
         expect((await model('modelInstall')).state).toBe('cancelled');
         h.input = resolve('.local/tmp/doctor/skin14.glb');
         h.output = join(h.root,'body_dir.vpk');
-        const exported = await model('modelExport');
+        h.skin = join(process.env.DOCTOR_GAME!, 'addons', 'pak14_dir.vpk');
+        const linked = await model('modelExport', null, 'both', true);
+        expect(linked.atlas).toBe(0);
+        expect(linked.materials).toBe(9);
+        expect(linked.triangles).toBe(25030);
+        h.output = join(h.root,'both_dir.vpk');
+        const exported = await model('modelExport', null, 'both');
+        for (const part of ['body','gun']) {
+            const prefix = 'models/heroes_staging/astro/materials/forge_' + part;
+            expect(readVpkEntryBytes(h.output, prefix + '_surface.vtex_c')?.length).toBeGreaterThan(1024);
+        }
         expect(exported.triangles).toBeGreaterThan(1000);
         const body = readVpkEntryBytes(h.output,entry)!;
         expect(body.length).toBeGreaterThan(10000);
@@ -123,6 +143,24 @@ describe.skipIf(!process.env.DOCTOR_GAME)('local game fixtures, isolated install
         expect((await model('modelStatus')).state).toBe('conflict');
         expect((await model('modelInstall')).state).toBe('conflict');
     }, 300000);
+    it('mounts both parts above the active skin and undo leaves that source intact', async () => {
+        const dir = join(dl, 'game', 'citadel');
+        await fs.copyFile(join(process.env.DOCTOR_GAME!, 'gameinfo.gi'), join(dir, 'gameinfo.gi'));
+        h.skin = join(process.env.DOCTOR_GAME!, 'addons', 'pak14_dir.vpk');
+        h.input = resolve('.local/tmp/doctor/skin14.glb');
+        const source = join(dir,'addons','pak02_dir.vpk');
+        await fs.copyFile(h.skin, source);
+        const model = (action: PoseRequest['action'], expected: string | null = null) =>
+            runSkinDoctor(dl, { action, heroName: 'Holliday', skinSources: [{ metaKey: 'pak02_dir.vpk', priority: 2 }],
+                fingerprint: h.fingerprint, clip: 'none', degrees: 0, peak: 0, part: 'both', nativeMaterials: true, expected });
+        expect((await model('modelStatus')).state).toBe('ready');
+        const active = await model('modelInstall');
+        expect(active.state).toBe('installed');
+        expect((await model('modelStatus')).hash).toBe(active.hash);
+        expect((await model('modelUndo', active.hash)).state).toBe('undone');
+        expect((await model('modelStatus')).state).toBe('ready');
+        expect((await fs.readFile(source)).equals(await fs.readFile(h.skin))).toBe(true);
+    }, 180000);
     it('fits a source mesh to the hero in background Blender', async () => {
         h.input = resolve('.local/tmp/doctor/skin14.glb');
         h.output = join(h.root, 'template.glb');
