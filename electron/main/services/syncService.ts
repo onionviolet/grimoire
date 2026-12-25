@@ -120,6 +120,14 @@ function mapToCache(mod: GameBananaMod, section: string): CachedMod {
     };
 }
 
+// A provider error can arrive as HTTP 200 JSON with no records. None of the
+// three supported game catalogs should be empty, even on a page-one refresh.
+function validateCatalogHead(section: string, { records, totalCount }: Awaited<ReturnType<typeof fetchSubmissions>>): void {
+    if (!records.length || !Number.isSafeInteger(totalCount) || totalCount < records.length) {
+        throw new Error(`Invalid catalog response for ${section}`);
+    }
+}
+
 /**
  * Sync a single section
  */
@@ -134,11 +142,7 @@ async function syncSection(section: SectionType): Promise<void> {
         // First fetch to get total count
         const first = await fetchSubmissions(section, 1, SYNC_PER_PAGE);
         totalCount = first.totalCount;
-        // A provider error can be a 200 JSON response with no records.
-        // Never advance freshness over an empty or incomplete mirror.
-        if (!first.records.length || !Number.isSafeInteger(totalCount) || totalCount < first.records.length) {
-            throw new Error(`Invalid catalog response for ${section}`);
-        }
+        validateCatalogHead(section, first);
         const totalPages = Math.ceil(totalCount / SYNC_PER_PAGE);
 
         console.debug(`[SyncService] ${section}: Total ${totalCount} mods, ${totalPages} pages`);
@@ -248,6 +252,7 @@ export async function syncCatalogHead(sections: readonly string[] = SECTIONS): P
         if (!pending) {
             pending = (async () => {
                 const first = await fetchSubmissions(section, 1, SYNC_PER_PAGE, undefined, undefined, 'updated');
+                validateCatalogHead(section, first);
                 const mods = first.records.map(mod => mapToCache(mod, section));
                 timedUpsert(section, 1, mods);
                 emitProgress({

@@ -7,7 +7,7 @@ import { isSyncInProgress, syncCatalogHead, syncAllSections, getSyncStatus, sync
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.fetch.mockReset().mockResolvedValue({ records: [], totalCount: 5000, perPage: 50 });
+  mocks.fetch.mockReset().mockResolvedValue({ records: [{ id: 1, name: 'Example' }], totalCount: 5000, perPage: 50 });
 });
 
 describe('catalog head refresh', () => {
@@ -20,11 +20,11 @@ describe('catalog head refresh', () => {
   });
 
   it('shares a pending section refresh and waits for it before completing', async () => {
-    let resolve!: (response: { records: []; totalCount: number }) => void;
+    let resolve!: (response: { records: { id: number; name: string }[]; totalCount: number }) => void;
     mocks.fetch.mockReturnValueOnce(new Promise(done => { resolve = done; }));
     const first = syncCatalogHead(['Mod']); const second = syncCatalogHead(['Mod']);
     expect(mocks.fetch).toHaveBeenCalledOnce(); expect(isSyncInProgress()).toBe(true);
-    resolve({ records: [], totalCount: 0 }); await Promise.all([first, second]);
+    resolve({ records: [{ id: 1, name: 'Example' }], totalCount: 1 }); await Promise.all([first, second]);
     expect(mocks.upsert).toHaveBeenCalledOnce(); expect(isSyncInProgress()).toBe(false);
   });
 
@@ -33,6 +33,16 @@ describe('catalog head refresh', () => {
     await expect(syncCatalogHead(['Mod', 'Sound'])).rejects.toBe(failure);
     expect(mocks.fetch).toHaveBeenCalledTimes(2); expect(isSyncInProgress()).toBe(false);
     await syncCatalogHead(['Mod']); expect(mocks.fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('reports an empty catalog head as a failure and accepts a fresh retry', async () => {
+    mocks.fetch.mockResolvedValueOnce({ records: [], totalCount: 0 });
+    await expect(syncCatalogHead(['Mod'])).rejects.toThrow('Invalid catalog response');
+    expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(mocks.send.mock.calls[0][1].phase).toBe('error');
+    await syncCatalogHead(['Mod']);
+    expect(mocks.upsert).toHaveBeenCalledOnce();
+    expect(mocks.send.mock.calls[1][1].phase).toBe('complete');
   });
 
   it('rejects invalid sections before issuing requests', async () => {
