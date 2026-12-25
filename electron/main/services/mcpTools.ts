@@ -321,7 +321,7 @@ export function createMcpRequestHandler(version: string) {
                 annotations: readOnly, inputSchema: toolInput(forge.inspect),
             }, args => run(game => forge.inspectOrUndo(game,args)));
             server.registerTool('model_forge_build', {
-                description: 'Stage locally without installing. rig or skin exports GLB. fit or model fits a workspace GLB or installed modId via Blender. both needs body and gun. nativeMaterials links a winning skin across profiles. pose needs clip and a list of unique joint/degrees pairs including head if desired. Poll model_forge_job.',
+                description: 'Stage locally without installing. rig or skin exports GLB. fit or model fits a workspace GLB or installed modId via Blender. both needs body and gun. nativeMaterials links a winning skin across profiles. pose needs clip and a list of unique joint/degrees pairs including head if desired. Poll model_forge_job. Model reports include review.image in Model Forge, per-clip warning flags and independent reader status. Missing metrics are untested.',
                 annotations: { ...write, destructiveHint: false }, inputSchema: toolInput(forge.build),
             }, args => run(game => forge.start(game,args)));
             server.registerTool('model_forge_job', {

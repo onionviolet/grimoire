@@ -12,4 +12,8 @@ cargo('build', '--locked');
 mkdirSync(destination, { recursive: true });
 copyFileSync(join(target, 'debug', binary), join(destination, binary));
 copyFileSync(join(cwd, 'fit.py'), join(destination, 'skin-doctor-fit.py'));
+copyFileSync(join(cwd, 'review.py'), join(destination, 'skin-doctor-review.py'));
+if (process.env.FORGE_DOTNET) {
+    execFileSync(process.env.FORGE_DOTNET, ['publish', join(cwd, 'reader'), '-o', join(destination, 'forge-reader')], { stdio: 'inherit' });
+}
 console.log('Skin Doctor tools ready in', destination);

@@ -18,6 +18,7 @@ import { assertVpkSafety } from './modSafety';
 import { notifyModChanges } from './modChangeObservation';
 import { exportVpkFileName, exportVpkViaDialog } from './foundryExport';
 import { isDeadlockRunning } from './launch';
+import { reviewModel } from './forgeReview';
 import { buildHeroTemplate, type ForgeIO } from './skinTemplate';
 
 const execute = promisify(execFile);
@@ -219,7 +220,7 @@ async function replacement(dl: string, source: Source, req: PoseRequest, dir: st
     if (entries?.length !== expected.length || !expected.every(path =>
         entries.includes(path) && readVpkEntryBytes(out, path)?.length)) throw new Error('validation');
     await assertVpkSafety(out, { context: 'installation', prompt: false, name: 'Model Forge' });
-    const result = { ...report, triangles, materials, atlas };
+    const result = { ...report, triangles, materials, atlas, review: await reviewModel(dir, base, entry, out, current) };
     if (req.action === 'modelExport') {
         const saved = await exportVpkViaDialog(out, exportVpkFileName(req.heroName + '_' + part), [base, ...mods.map(m => m.path)]);
         return saved.exported ? { ...result, state: 'exported', path: saved.path } : { state: 'cancelled' };

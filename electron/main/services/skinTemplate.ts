@@ -47,7 +47,7 @@ export function attachSockets(bytes: Buffer, sockets: ModelAttachment[]) {
     return { out, count };
 }
 
-async function blenderPath() {
+export async function blenderPath() {
     if (process.platform !== 'win32') return process.platform === 'darwin' ? '/Applications/Blender.app/Contents/MacOS/Blender' : 'blender';
     const root = join(process.env.ProgramFiles ?? 'C:/Program Files', 'Blender Foundation');
     const folder = (await fs.readdir(root)).filter(name => /^Blender \d+\.\d+$/.test(name)).sort((a,b) => b.localeCompare(a, 'en', { numeric: true }))[0];
@@ -78,7 +78,10 @@ export async function buildHeroTemplate(source: { base: string; entry: string },
     const available = z.array(z.object({ name: z.string(), frameCount: z.number() })).parse(JSON.parse(
         await runVpkmergeStdout(['model', 'clips', '--vpk', base, '--entry', entry, '--json'])));
     const eligible = available.filter(a => a.frameCount > 1 && a.frameCount <= 240);
-    const picks = [/^(primary|weapon)_stand_idle$/i, /_run_n$/i, /crouch_idle$/i].map(pattern => eligible.find(a => pattern.test(a.name))?.name);
+    const picks = [/_stand_idle$/i, /_run_n$/i, /_crouch_idle$/i].map(pattern => {
+        const matching = eligible.filter(a => pattern.test(a.name));
+        return (matching.find(a => /^(primary|weapon)_/i.test(a.name)) ?? matching[0])?.name;
+    });
     const clips = [...new Set(picks.filter((n): n is string => !!n))];
     if (!clips.length && eligible.length) clips.push(eligible[0].name);
     if (!clips.length) throw new Error('clips');

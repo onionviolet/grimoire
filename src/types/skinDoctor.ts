@@ -39,4 +39,10 @@ export interface PoseResult {
     weighted?: number;
     attachments?: number;
     clips?: number;
+    review?: {
+        independent: 'unavailable' | { bones: number; vertices: number; meshes: number };
+        image?: string;
+        failedAt?: string;
+        rows?: { clip: string; frame: number; flags: string[]; peaks: Record<string, number>; stretchedRegions: string[] }[];
+    };
 }

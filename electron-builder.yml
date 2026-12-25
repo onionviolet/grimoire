@@ -57,6 +57,8 @@ extraResources:
     filter:
       - "**/*"
       - "!*.bak"
+      - "!forge-reader/runtimes/**/*"
+      - "!forge-reader/*.pdb"
   # Ad/tracker filter lists fetched at build time by
   # scripts/fetch-filter-lists.mjs; the blocker reads them from
   # process.resourcesPath/filters so the packaged app needs no runtime fetch.

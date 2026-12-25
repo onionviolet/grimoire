@@ -141,6 +141,29 @@ describe.skipIf(!process.env.DOCTOR_GAME)('local game fixtures, isolated install
         await fs.copyFile(h.output, join(dl, 'game', 'citadel', 'addons', 'pak03_dir.vpk'));
         expect((await run('status')).state).toBe('conflict');
     }, 120000);
+    it('reviews the linked Cool Mita model against stock primary clips', async () => {
+        h.input = resolve('.local/tmp/doctor/skin14.glb');
+        h.output = join(h.root,'body_dir.vpk');
+        h.skin = join(process.env.DOCTOR_GAME!, 'addons', 'pak14_dir.vpk');
+        const linked = await runSkinDoctor(dl, { action: 'modelExport', heroName: 'Holliday', skinSources: [],
+            fingerprint: h.fingerprint, clip: 'none', degrees: 0, expected: null, peak: 0, part: 'both', nativeMaterials: true });
+        expect(linked.atlas).toBe(0);
+        expect(linked.materials).toBe(9);
+        expect(linked.triangles).toBe(25030);
+        expect(linked.review?.failedAt).toBeUndefined();
+        expect(linked.review?.rows).toHaveLength(linked.clips!);
+        expect(linked.review?.rows?.map(r => r.clip)).toContain('primary_run_n');
+        // Surface-only transfer measured 2.05 to 2.96 percentage points above stock.
+        // Keep the stricter review flags for the remaining run and crouch outliers.
+        const rows = linked.review!.rows!;
+        expect(rows.find(r => r.clip === 'primary_stand_idle')?.flags).not.toContain('stretchPct');
+        expect(rows.find(r => r.clip === 'primary_crouch_idle')?.flags).toContain('stretchPct');
+        for (const row of rows) expect(row.peaks.stretchPct).toBeLessThan(0.5);
+        if (process.env.FORGE_DOTNET) expect(linked.review?.independent).toMatchObject({ bones: 96 });
+        expect(linked.review?.image).toMatch(/^[a-f0-9]{64}\.png$/);
+        const image = await fs.readFile(join(h.userData, 'Model Forge', linked.review!.image!));
+        expect(image.toString('ascii', 1, 4)).toBe('PNG');
+    }, 180000);
     it('packs body and weapon models, replaces only owned files and restores the exact model', async () => {
         const model = (action: PoseRequest['action'], expected: string | null = null, part = 'body', nativeMaterials = false) =>
             runSkinDoctor(dl, { action, heroName: 'Holliday', skinSources: [], fingerprint: h.fingerprint,
@@ -150,12 +173,7 @@ describe.skipIf(!process.env.DOCTOR_GAME)('local game fixtures, isolated install
         h.input = '';
         expect((await model('modelInstall')).state).toBe('cancelled');
         h.input = resolve('.local/tmp/doctor/skin14.glb');
-        h.output = join(h.root,'body_dir.vpk');
         h.skin = join(process.env.DOCTOR_GAME!, 'addons', 'pak14_dir.vpk');
-        const linked = await model('modelExport', null, 'both', true);
-        expect(linked.atlas).toBe(0);
-        expect(linked.materials).toBe(9);
-        expect(linked.triangles).toBe(25030);
         h.output = join(h.root,'both_dir.vpk');
         const exported = await model('modelExport', null, 'both');
         for (const part of ['body','gun']) {
