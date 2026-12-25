@@ -2448,6 +2448,8 @@
       "cachedMods": "Cached Mods",
       "wipeCache": "Wipe Cache",
       "syncDatabase": "Sync Database",
+      "retrySync": "Retry sync",
+      "syncIncomplete": "Catalog sync incomplete. Any cached results are still available. Check your connection and retry.",
       "onDisk": "On Disk",
       "previewDescription": "3D model stills, hero portraits, and locker card thumbnails. These rebuild automatically from your installed mods when next viewed. Your installed mods are not affected.",
       "wipeTitle": "Wipe mod cache?",

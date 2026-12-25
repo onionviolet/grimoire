@@ -53,6 +53,20 @@ describe('MaintenanceSection', () => {
     host.remove();
   });
 
+  it('keeps cached counts visible through failure and retries without a wipe', async () => {
+    const api = window.electronAPI;
+    api.syncAllMods = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ success: true });
+    vi.mocked(api.getSyncStatus).mockResolvedValue({ Mod: { lastSync: 1, count: 42 } });
+    await act(async () => root.render(<MaintenanceSection />));
+    const sync = () => [...host.querySelectorAll('button')].find(node => /Sync Database|settings.cache.retrySync/.test(node.textContent!))!;
+    await act(async () => sync().click());
+    expect(host.textContent).toContain('settings.cache.syncIncomplete');
+    expect(host.textContent).toContain('42');
+    await act(async () => sync().click());
+    expect(api.syncAllMods).toHaveBeenCalledTimes(2);
+    expect(host.textContent).not.toContain('settings.cache.syncIncomplete');
+  });
+
   it('places download routing diagnostics before the storage caches', async () => {
     await act(async () => {
       root.render(<MaintenanceSection />);

@@ -1772,7 +1772,7 @@ export interface ElectronAPI {
      *  cadence (`needsSync`) untouched. */
     refreshCatalogHead: (sections?: string[]) => Promise<{ success: boolean }>;
     wipeModCache: () => Promise<{ success: boolean }>;
-    getSyncStatus: () => Promise<Record<string, { lastSync: number; count: number } | null>>;
+    getSyncStatus: () => Promise<Record<string, { lastSync: number; count: number; failed?: boolean } | null>>;
     needsSync: () => Promise<boolean>;
     isSyncInProgress: () => Promise<boolean>;
     searchLocalMods: (options: SearchLocalModsOptions) => Promise<LocalSearchResult>;
