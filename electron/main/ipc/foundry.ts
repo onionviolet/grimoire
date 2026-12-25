@@ -170,6 +170,17 @@ ipcMain.handle('foundry:skinEditInfo', (_event, input: unknown) =>
     getSkinEditInfo(requireDeadlockPath(), skinEditSourceSchema.parse(input)));
 ipcMain.handle('foundry:resumeSkinEdit', (_event, input: unknown) =>
     resumeSkinEdit(requireDeadlockPath(), skinEditSourceSchema.parse(input)));
+const forgeWindows = new WeakSet<Electron.WebContents>();
+ipcMain.handle('foundry:modelForge', async ({ sender }, input: unknown) => {
+    const { desktopForge, forgetDesktopForge } = await import('../services/forgeMcp');
+    if (sender.isDestroyed()) throw new Error('closed');
+    if (!forgeWindows.has(sender)) {
+        forgeWindows.add(sender);
+        const id = sender.id;
+        sender.once('destroyed', () => forgetDesktopForge(id));
+    }
+    return desktopForge(requireDeadlockPath(), sender.id, input);
+});
 ipcMain.handle('foundry:skinDoctor', (_event, input: unknown) => runSkinDoctor(requireDeadlockPath(), input));
 ipcMain.handle('foundry:exportSkinEdits', (_event, input: unknown) => exportSkinEdits(requireDeadlockPath(), input));
 ipcMain.handle('foundry:saveSkinEdits', (event, input: unknown) => saveSkinEdits(requireDeadlockPath(), input, (progress) => {

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ChevronDown, Eye, EyeOff, RotateCcw, Download, Focus, Undo2, Redo2 } from 'lucide-react';
 import { Button, IconButton, ProgressBar, SegmentedControl } from '../common/ui';
 import { Input, Select } from '../common/forms';
+import { ForgeTools, type ForgeSkin } from './ForgeTools';
 import { SkinDoctor } from './SkinDoctor';
 import type { PoseReading } from '../../lib/skinDoctor';
 import { SharedHeroViewer } from '../locker/LockerViewerHost';
@@ -129,14 +130,15 @@ export default function SkinEditor({ heroName, initialSkinSources = NO_SOURCES, 
   return <>
     {equippedGlobal && <p role="status" className="text-xs text-state-warning">{t('foundry.skin.globalUnsupported')}</p>}
     {!!resumed?.missing && <p role="status" className="text-xs text-state-warning">{t('foundry.skin.sourceMissing', { count: resumed.missing })}</p>}
-    <SkinEditorSession key={selection.session} draftKey={`skin:${heroName}:${selection.draftKey}`} heroName={heroName} sources={selection.sources} initialEdits={resumed?.edits} initialName={resumed?.name}
+    <SkinEditorSession forgeSkins={available} key={selection.session} draftKey={`skin:${heroName}:${selection.draftKey}`} heroName={heroName} sources={selection.sources} initialEdits={resumed?.edits} initialName={resumed?.name}
       blocked={!!resumed?.missing} replaces={resumed?.overlay} onSaved={followSave} onDirtyChange={onDirtyChange} sourceControl={sourceControl} />
   </>;
 }
 
 /** `replaces` is a saved overlay this session resumes; `sources` never include one. */
-export function SkinEditorSession({ heroName, sources, draftKey = `skin:${heroName}:${JSON.stringify(sources)}`, initialEdits = NO_EDITS, initialName, replaces, sourceControl, onSaved, onDirtyChange, blocked = false }: {
+export function SkinEditorSession({ heroName, forgeSkins, sources, draftKey = `skin:${heroName}:${JSON.stringify(sources)}`, initialEdits = NO_EDITS, initialName, replaces, sourceControl, onSaved, onDirtyChange, blocked = false }: {
   heroName: string; sources: HeroPoseSkinSource[]; initialEdits?: SkinPartEdit[]; initialName?: string; replaces?: HeroPoseSkinSource;
+  forgeSkins?: ForgeSkin[];
   sourceControl?: ReactNode; onSaved?: (renamed: Record<string, HeroPoseSkinSource>, edits: SkinPartEdit[], name: string, overlay: HeroPoseSkinSource) => void;
   onDirtyChange?: (dirty: boolean) => void;
   draftKey?: string;
@@ -481,6 +483,8 @@ export function SkinEditorSession({ heroName, sources, draftKey = `skin:${heroNa
         {saved === 'enabled' && thumbnailFailed && <p role="status" className="text-xs text-state-warning">{t('foundry.skin.thumbnailFailed')}</p>}
         {error && <p role="alert" title={skinEditErrorDetail(error)} className="break-words text-xs text-state-danger">{skinEditErrorMessage(error, t)}</p>}
       </>}>
+      {formAvailable && form.id === 'default' && !!forgeSkins?.length && typeof window.electronAPI.forge === 'function' &&
+        <ForgeTools key={JSON.stringify(forgeSkins.map(s => s.id))} skins={forgeSkins} hero={heroName} initial={sources[0]?.metaKey} />}
       {formAvailable && <SkinDoctor source={current && form.id === 'default' ? { heroName, fingerprint: current.fingerprint, skinSources: sources } : undefined} open={doctorOpen} disabled={exporting} reading={reading}
         limit={comparison === 'edited' && correction.clip === reading?.name ? correction.limit : 0}
         onToggle={() => { setDoctorOpen(!doctorOpen); setReading(null); setCorrection({ clip: '', limit: 0 }); }}

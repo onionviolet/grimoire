@@ -1,12 +1,12 @@
 import { autoFit } from './forgeAutoFit';
-import { app } from 'electron';
+import { app, shell } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod/v4';
 import { hasPendingMetadataRecovery, scanModsReadOnly } from './mods';
 import { getActiveDeadlockPath, loadSettings } from './settings';
-import type { PoseResult } from '../../../src/types/skinDoctor';
+import type { ForgeResult, PoseResult } from '../../../src/types/skinDoctor';
 import type { BackgroundForge } from './skinDoctor';
 
 const file = z.string().regex(/^[a-zA-Z0-9_-][a-zA-Z0-9 _.-]{0,115}\.glb$/i);
@@ -85,14 +85,14 @@ export async function inspectOrUndo(game: string, args: z.infer<typeof inspect> 
     return { ...value, hash: value.hash ?? null };
 }
 
-async function produce(task: Task, args: Work, epoch: number, reviewOnly = false) {
+async function produce(task: Task, args: Work, epoch: number, reviewOnly = false, desktop?: () => boolean) {
     if (args.kind === 'batch') {
         task.batch = [];
         for (const modId of args.modIds!) {
-            if (!active(task.game, epoch)) throw new Error('changed');
+            if (!(desktop ? desktop() : active(task.game, epoch))) throw new Error('changed');
             const item: Task = { game: task.game, id: task.id, state: 'running', created: task.created };
             try {
-                await produce(item, { hero: args.hero, kind: 'model', part: args.part ?? 'both', modId }, epoch, true);
+                await produce(item, { hero: args.hero, kind: 'model', part: args.part ?? 'both', modId }, epoch, true, desktop);
                 const review = item.report?.review;
                 if (!review?.rows) throw new Error('review');
                 task.batch.push({ modId, review, flags: review.rows.reduce((n, row) => n + row.flags.length, 0) });
@@ -105,10 +105,11 @@ async function produce(task: Task, args: Work, epoch: number, reviewOnly = false
         return;
     }
     const io = capabilities(task.game, epoch);
+    if (desktop) io.current = desktop;
     const input = await request(task.game, args);
     const root = await directory();
     const save = async (data: Buffer, suffix: string) => {
-        if (!io.current() || jobs.get(task.id) !== task) throw new Error('changed');
+        if (!io.current() || (!desktop && jobs.get(task.id) !== task)) throw new Error('changed');
         const name = task.id + suffix;
         await fs.writeFile(join(root, name), data, { flag: 'wx' });
         task.output = name;
@@ -187,6 +188,10 @@ export async function retrieve(game: string, args: z.infer<typeof job> | z.infer
     const task = jobs.get(args.id);
     if (!task || task.game !== game || Date.now()-task.created > 1800000 || !active(game,generation)) throw new Error('expired');
     if (!('sha256' in args)) return summary(task);
+    return applyTask(task, args);
+}
+
+async function applyTask(task: Task, args: z.infer<typeof install>) {
     if (!task.output || !task.apply || task.state !== 'ready' || args.sha256 !== task.sha256) throw new Error('changed');
     task.state = 'installing';
     try {
@@ -197,4 +202,58 @@ export async function retrieve(game: string, args: z.infer<typeof job> | z.infer
         task.apply = undefined;
         return { ...summary(task), installedHash: value.hash };
     } catch (error) { task.state = 'ready'; throw error; }
+}
+
+// Desktop actions belong to their invoking renderer. No MCP flag, token or shared job ID.
+const desktopJobs = new Map<number, Task>();
+export function forgetDesktopForge(sender: number) { desktopJobs.delete(sender); }
+
+const desktopRequest = z.discriminatedUnion('action', [
+    z.strictObject({ action: z.literal('files') }),
+    z.strictObject({ action: z.literal('review'), image: z.string().regex(/^[a-f0-9]{64}\.png$/) }),
+    install.extend({ action: z.literal('install') }),
+    z.strictObject({ action: z.literal('stage'), hero: source.hero, modId: z.string().min(1).max(300),
+        file: file.optional(), weaponModId: source.modId, autoFit: z.boolean(), nativeMaterials: z.boolean() }),
+    z.strictObject({ action: z.literal('batch'), hero: source.hero, modIds: build.shape.modIds.unwrap() }),
+]);
+
+export async function desktopForge(game: string, sender: number, input: unknown): Promise<ForgeResult> {
+    const args = desktopRequest.parse(input);
+    if (args.action === 'files') return workspace();
+    const previous = desktopJobs.get(sender);
+    if (args.action === 'review') {
+        const bytes = await read(args.image);
+        if (digest(bytes) + '.png' !== args.image || bytes.toString('ascii', 1, 4) !== 'PNG') throw new Error('image');
+        if (await shell.openPath(join(await directory(), args.image))) throw new Error('image');
+        return {};
+    }
+    if (args.action === 'install') {
+        if (!previous || previous.id !== args.id || previous.game !== game || Date.now() - previous.created > 1800000) throw new Error('expired');
+        return applyTask(previous,args);
+    }
+    if (previous && ['running','installing'].includes(previous.state)) throw new Error('busy');
+    if (args.action === 'batch' && new Set(args.modIds).size !== args.modIds.length) throw new Error('source');
+    if (args.action === 'stage' && args.weaponModId && args.nativeMaterials) throw new Error('source');
+    const task: Task = { game, id: randomUUID(), state: 'running', created: Date.now() };
+    desktopJobs.set(sender, task);
+    const current = () => desktopJobs.get(sender) === task && getActiveDeadlockPath() === game && !hasPendingMetadataRecovery(game);
+    try {
+        if (!current()) throw new Error('changed');
+        const work: Work = args.action === 'batch'
+            ? { hero: args.hero, modIds: args.modIds, kind: 'batch', part: 'both' }
+            : { hero: args.hero, modId: args.modId, file: args.file, weaponModId: args.weaponModId, autoFit: args.autoFit,
+                nativeMaterials: args.nativeMaterials, kind: 'model', part: 'both' };
+        let status: PoseResult | undefined;
+        if (args.action === 'stage') {
+            const { runSkinDoctor } = await import('./skinDoctor');
+            const io = { ...capabilities(game, generation), current };
+            status = await runSkinDoctor(game, { ...await request(game, work), action: 'modelStatus' }, io);
+        }
+        await produce(task, work, generation, false, current);
+        task.state = 'ready';
+        return { ...summary(task), status };
+    } catch (error) {
+        task.state = 'failed';
+        throw error;
+    }
 }

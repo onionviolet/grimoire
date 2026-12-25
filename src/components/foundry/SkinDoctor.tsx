@@ -25,7 +25,6 @@ export function SkinDoctor({ source, open, disabled, reading, limit, onToggle, o
       className="flex w-full items-center gap-2 rounded-sm py-1 text-left text-sm font-semibold text-text-primary focus-visible:outline-2 focus-visible:outline-accent">
       <ChevronDown size={14} className={open ? '' : '-rotate-90'} />
       {t('foundry.skin.doctor.title')}
-      <span className="ml-auto text-2xs font-normal text-text-secondary">{t('foundry.skin.doctor.scope')}</span>
     </button>
     <div id={id} hidden={!open} className="space-y-2 py-2 text-xs text-text-secondary">
       {open && source && typeof window.electronAPI?.skinDoctor === 'function' &&

@@ -1,0 +1,121 @@
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Select } from '../common/forms';
+import { Button, Toggle } from '../common/ui';
+import { useAppStore } from '../../stores/appStore';
+import type { ForgeRequest, ForgeResult } from '../../types/skinDoctor';
+import type { Mod } from '../../types/mod';
+
+export type ForgeSkin = Pick<Mod, 'id' | 'name' | 'metaKey'>;
+
+export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero: string; initial?: string }) {
+  const { t } = useTranslation();
+  const [files, setFiles] = useState<string[]>([]);
+  const [file, setFile] = useState('');
+  const [mode, setMode] = useState('fit');
+  const [body, setBody] = useState(skins.find(s => s.metaKey === initial)?.id ?? skins[0]?.id ?? '');
+  const [weapon, setWeapon] = useState('');
+  const [selected, setSelected] = useState(skins.slice(0, 8).map(s => s.id));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<ForgeResult>();
+  const [repair, setRepair] = useState(true);
+  const batch = mode === 'batch';
+  const mix = mode === 'mix';
+  const name = (id: string) => skins.find(s => s.id === id)?.name ?? id;
+  const reset = () => { setResult(undefined); setError(''); };
+  const perform = async (args: ForgeRequest) => {
+    setBusy(true);
+    setError('');
+    if (args.action === 'stage' || args.action === 'batch') setResult(undefined);
+    try {
+      const response = await window.electronAPI.forge(args);
+      if (args.action === 'review') return;
+      setResult(response);
+      if (response.installedHash) await useAppStore.getState().loadMods({ silent: true, force: true });
+    } catch (reason) {
+      setError(String(reason));
+    } finally { setBusy(false); }
+  };
+  const review = (image?: string) => image && <Button variant="secondary" size="sm"
+    onClick={() => void perform({ action: 'review', image })}>{t('foundry.skin.doctor.compareModels')}</Button>;
+  const report = result?.report;
+  const warnings = report?.review?.rows?.flatMap(row => row.flags.length ? [row.clip] : []);
+  const validIds = selected.filter(id => skins.some(s => s.id === id));
+  const canBuild = batch ? validIds.length > 0 : skins.some(s => s.id === body)
+    && (!mix || skins.some(s => s.id === weapon && s.id !== body));
+  return <details onToggle={event => {
+    if (event.currentTarget.open) void window.electronAPI.forge({ action: 'files' }).then(data => {
+      setFiles(data.files ?? []);
+      if (file && !data.files?.includes(file)) { reset(); setFile(''); }
+    }).catch(reason => setError(String(reason)));
+  }} className="min-w-0 border-b border-border py-2 text-xs text-text-secondary">
+    <summary className="cursor-pointer text-sm text-text-primary">{t('foundry.skin.doctor.scope')}</summary>
+    <fieldset className="min-w-0 space-y-3 pt-3" disabled={busy}>
+      <Select inputSize="sm" aria-label={t('foundry.skin.doctor.scope')} value={mode}
+        onChange={e => { reset(); setMode(e.target.value); }}>
+        <option value="fit">{t('foundry.skin.doctor.autoFit')}</option>
+        <option value="mix">{t('foundry.skin.doctor.mixer')}</option>
+        <option value="batch">{t('foundry.skin.doctor.batch')}</option>
+      </Select>
+      {batch ? <>
+        <p>{t('foundry.skin.doctor.batchHint')}</p>
+        <div className="max-h-52 space-y-1 overflow-y-auto">
+          {skins.map(s => <Toggle key={s.id} label={s.name} checked={validIds.includes(s.id)}
+            disabled={busy || (validIds.length >= 8 && !validIds.includes(s.id))}
+            onChange={checked => { reset(); setSelected(checked ? [...validIds, s.id] : validIds.filter(id => id !== s.id)); }} />)}
+        </div>
+      </> : <>
+        <label className="block space-y-1">{t('foundry.skin.doctor.body')}
+          <Select inputSize="sm" value={body} onChange={e => { reset(); setBody(e.target.value); setWeapon(''); setFile(''); }}>
+            {skins.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </Select>
+        </label>
+        {!mix && !!files.length && <label className="block space-y-1">{t('foundry.skin.doctor.variant')}
+          <Select inputSize="sm" value={file} onChange={e => { reset(); setFile(e.target.value); }}>
+            <option value="">{t('foundry.skin.doctor.fromSkin')}</option>
+            {files.map(f => <option key={f} value={f}>{f}</option>)}
+          </Select>
+        </label>}
+        {mix && <>
+          <label className="block space-y-1">{t('foundry.skin.doctor.gun')}
+            <Select inputSize="sm" value={weapon} onChange={e => { reset(); setWeapon(e.target.value); }}>
+              <option value="">{t('foundry.skin.doctor.pickWeapon')}</option>
+              {skins.filter(s => s.id !== body).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </Select>
+          </label>
+          <Toggle label={t('foundry.skin.doctor.autoFit')} checked={repair} onChange={on => { reset(); setRepair(on); }} />
+        </>}
+        {!mix && file && <p>{t('foundry.skin.doctor.variantHint')}</p>}
+        <p>{t(mix ? 'foundry.skin.doctor.mixHint' : 'foundry.skin.doctor.autoHint')}</p>
+      </>}
+      <Button size="sm" variant="secondary" disabled={!canBuild || busy}
+        onClick={() => void perform(batch ? { action: 'batch', hero, modIds: validIds }
+          : { action: 'stage', hero, modId: body, file: mix ? undefined : file || undefined, autoFit: !mix || repair, nativeMaterials: !mix, weaponModId: mix ? weapon : undefined })}>
+        {t(batch ? 'foundry.skin.doctor.scanSkins' : 'foundry.skin.doctor.stage')}
+      </Button>
+      {busy && <p role="status">{t('foundry.skin.doctor.working')}</p>}
+      {result?.batch?.map(item => <div key={item.modId} className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
+        <div className="min-w-0 break-words"><p className="text-text-primary">{name(item.modId)}</p>
+          <p>{item.error ? t('foundry.skin.doctor.failed') : t('foundry.skin.doctor.alerts', { total: item.flags })}</p></div>
+        {review(item.review?.image)}
+      </div>)}
+      {report && <div className="space-y-2 border-t border-border pt-2" role="status">
+        {report.autoFit && <p>{t('foundry.skin.doctor.fitResult', { passes: report.autoFit.selected,
+          before: report.autoFit.trials[0].worst, after: report.autoFit.trials.find(x => x.passes === report.autoFit?.selected)?.worst })}</p>}
+        <p className="break-all">{result?.output}</p>
+        <p>{warnings ? (warnings.length ? t('foundry.skin.doctor.checkClips', { clips: warnings.join(', ') })
+          : t('foundry.skin.doctor.clean')) : t('foundry.skin.doctor.noReview')}</p>
+        {result?.status?.state === 'conflict' && <p className="text-state-warning">{t('foundry.skin.doctor.modelConflict')}</p>}
+        {result?.installedHash && <p className="text-state-success">{t('foundry.skin.doctor.modelActive')}</p>}
+        <div className="flex flex-wrap gap-2">{review(report.review?.image)}
+          {result?.id && result.sha256 && !result.installedHash && result.status && ['ready','installed'].includes(result.status.state) &&
+            <Button size="sm" onClick={() => void perform({ action: 'install', id: result.id!, sha256: result.sha256!,
+              expected: result.status?.hash ?? null })}>{t('foundry.skin.doctor.installFit')}</Button>}
+        </div>
+      </div>}
+      {error && <p role="alert" className="text-state-danger">{t(error.includes('running') ? 'foundry.skin.doctor.running'
+        : error.includes('changed') ? 'foundry.skin.doctor.changed' : 'foundry.skin.doctor.failed')}</p>}
+    </fieldset>
+  </details>;
+}

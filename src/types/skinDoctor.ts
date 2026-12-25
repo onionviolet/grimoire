@@ -50,3 +50,20 @@ export interface PoseResult {
         rows?: { clip: string; frame: number; flags: string[]; peaks: Record<string, number>; stretchedRegions: string[] }[];
     };
 }
+
+export type ForgeRequest =
+    | { action: 'files' }
+    | { action: 'stage'; file?: string; hero: string; modId: string; weaponModId?: string; autoFit: boolean; nativeMaterials: boolean }
+    | { action: 'batch'; hero: string; modIds: string[] }
+    | { action: 'install'; id: string; sha256: string; expected: string | null }
+    | { action: 'review'; image: string };
+export interface ForgeResult {
+    files?: string[];
+    id?: string;
+    sha256?: string;
+    output?: string;
+    report?: PoseResult;
+    status?: PoseResult;
+    installedHash?: string;
+    batch?: { modId: string; flags?: number; review?: PoseResult['review']; error?: string }[];
+}

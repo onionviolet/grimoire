@@ -20,4 +20,18 @@ Joint rotation and skin weights lists peak local angles relative to the bind pos
 
 Auto Fit is available from the background model command. It relaxes weights across local edges that stretch at least 2.55 times and grow by over 4.2 cm. It preserves the four-influence limit. The final comparison measures the stricter 3 times and 5 cm threshold on re-exported geometry. Candidates need fewer combined peak edge counts without increasing the worst count, adding flags, losing measured coverage or worsening contact metrics beyond rounding tolerance. See the [MCP examples](../../docs/guide/ai-integration.md#auto-fit-skin-mixer-and-batch-doctor).
 
-The optional Windows integration test reads the local game and writes only to temporary directories. Set DOCTOR_GAME to the citadel directory with Holliday skins at addons slots 14 and 83. It also uses the local original trial and GLB fixtures named in the test. Run pnpm exec vitest run electron/main/services/skinDoctor.test.ts.
+The optional Windows integration test reads the local game and writes only to temporary directories. Set DOCTOR_GAME to the citadel directory with Holliday skins at addons slots 14 and 83. It reads the original corner patch at addons1 slot 12 and exports fresh GLB fixtures into the test directory. Run pnpm exec vitest run electron/main/services/skinDoctor.test.ts.
+
+## Desktop Model Forge
+
+Open Door Stuck, Appearance, Skin parts and expand Model Forge above Skin Doctor. The tools appear when this hero has installed skin sources. Auto Fit can use a compatible workspace GLB in place of the source mesh. Skin Mixer uses a second skin for the weapon. Batch Doctor reviews up to eight source skins. Build for review before installing. Open comparison shows the packed poses. The staged model belongs to the originating window for 30 minutes or until another build starts. Undo model remains in Skin Doctor under Replace hero model. Desktop builds work with MCP disabled.
+
+## Cool Mita wardrobe experiment
+
+Use a local vpkmerge skin export and a stock Holliday rig export with primary animation clips. Run from a checkout with Blender installed.
+
+    blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python tools/skin-doctor/wardrobe.py -- skin.glb rig.glb output
+
+The experiment identifies the Cool Mita skirt by connected topology, writes original and flared NPZ position sets and builds two GLBs. Add `--skirt output/flared.npz` to reapply a compatible position set and produce custom.glb. The recipe keeps the existing UVs, normals and weights. It requires matching vertex IDs. It does not sew arbitrary garments onto a different body.
+
+The GLBs preserve the extra hair chains. The worker bakes damped rotation from head acceleration with a rest-angle correction for the jacket. It has no runtime collisions. The stock VPK fitter maps extra bones to the nearest shared parent, so independent hair motion is available only in the animated GLBs.

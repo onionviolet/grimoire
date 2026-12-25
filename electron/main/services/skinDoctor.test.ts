@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, it, expect, vi } from 'vitest';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { runSkinDoctor, posePath } from './skinDoctor';
@@ -53,7 +53,13 @@ describe.skipIf(!process.env.DOCTOR_GAME)('local game fixtures, isolated install
         await fs.writeFile(join(dir, 'gameinfo.gi'), 'GameInfo {}');
         h.base = join(process.env.DOCTOR_GAME!, 'pak01_dir.vpk');
         h.skin = join(process.env.DOCTOR_GAME!, 'addons', 'pak14_dir.vpk');
-    });
+        const { runVpkmerge } = await import('./modMerger');
+        for (const slot of [14,83]) {
+            const skin = join(process.env.DOCTOR_GAME!, 'addons', 'pak' + slot + '_dir.vpk');
+            await runVpkmerge(['model', 'export', '--vpk', skin, '--base', h.base, '--entry', entry,
+                '--max-texture', '512', '--out', join(h.root, 'skin' + slot + '.glb')]);
+        }
+    }, 90000);
     afterAll(async () => {
         if (h.root) await fs.rm(h.root, { recursive: true, force: true });
     });
@@ -97,7 +103,7 @@ describe.skipIf(!process.env.DOCTOR_GAME)('local game fixtures, isolated install
         }
     }, 90000);
     it('exports, replaces the original trial, revalidates, checks stale actions and restores bytes', async () => {
-        const original = resolve('.local/skin-lab/motion/HollidayCorner_dir.vpk');
+        const original = join(process.env.DOCTOR_GAME!, 'addons1', 'pak12_dir.vpk');
         const dest = join(dl, 'game', 'citadel', 'addons', 'pak01_dir.vpk');
         await fs.copyFile(original, dest);
         const first = await run('status');
@@ -142,7 +148,7 @@ describe.skipIf(!process.env.DOCTOR_GAME)('local game fixtures, isolated install
         expect((await run('status')).state).toBe('conflict');
     }, 120000);
     it('reviews the linked Cool Mita model against stock primary clips', async () => {
-        h.input = resolve('.local/tmp/doctor/skin14.glb');
+        h.input = join(h.root, 'skin14.glb');
         h.output = join(h.root,'body_dir.vpk');
         h.skin = join(process.env.DOCTOR_GAME!, 'addons', 'pak14_dir.vpk');
         const linked = await runSkinDoctor(dl, { action: 'modelExport', heroName: 'Holliday', skinSources: [],
@@ -172,7 +178,7 @@ describe.skipIf(!process.env.DOCTOR_GAME)('local game fixtures, isolated install
         const addons = join(dl,'game','citadel','addons');
         h.input = '';
         expect((await model('modelInstall')).state).toBe('cancelled');
-        h.input = resolve('.local/tmp/doctor/skin14.glb');
+        h.input = join(h.root, 'skin14.glb');
         h.skin = join(process.env.DOCTOR_GAME!, 'addons', 'pak14_dir.vpk');
         h.output = join(h.root,'both_dir.vpk');
         const exported = await model('modelExport', null, 'both');
@@ -183,10 +189,10 @@ describe.skipIf(!process.env.DOCTOR_GAME)('local game fixtures, isolated install
         expect(exported.triangles).toBeGreaterThan(1000);
         const body = readVpkEntryBytes(h.output,entry)!;
         expect(body.length).toBeGreaterThan(10000);
-        h.input = resolve('.local/tmp/doctor/skin83.glb');
+        h.input = join(h.root, 'skin83.glb');
         const active = await model('modelInstall');
         expect(active.triangles).toBeGreaterThan(1000);
-        h.input = resolve('.local/tmp/doctor/skin14.glb');
+        h.input = join(h.root, 'skin14.glb');
         expect(active.hash).toBeTruthy();
         expect((await model('modelStatus')).hash).toBe(active.hash);
         await expect(model('modelUndo')).rejects.toThrow('changed');
@@ -204,7 +210,7 @@ describe.skipIf(!process.env.DOCTOR_GAME)('local game fixtures, isolated install
         const dir = join(dl, 'game', 'citadel');
         await fs.copyFile(join(process.env.DOCTOR_GAME!, 'gameinfo.gi'), join(dir, 'gameinfo.gi'));
         h.skin = join(process.env.DOCTOR_GAME!, 'addons', 'pak14_dir.vpk');
-        h.input = resolve('.local/tmp/doctor/skin14.glb');
+        h.input = join(h.root, 'skin14.glb');
         const source = join(dir,'addons','pak02_dir.vpk');
         await fs.copyFile(h.skin, source);
         const model = (action: PoseRequest['action'], expected: string | null = null) =>
@@ -218,8 +224,36 @@ describe.skipIf(!process.env.DOCTOR_GAME)('local game fixtures, isolated install
         expect((await model('modelStatus')).state).toBe('ready');
         expect((await fs.readFile(source)).equals(await fs.readFile(h.skin))).toBe(true);
     }, 180000);
+    it('stages on the desktop with MCP off and isolates install rights by window', async () => {
+        const { desktopForge, forgetDesktopForge } = await import('./forgeMcp');
+        const settings = await import('./settings');
+        const game = vi.spyOn(settings, 'getActiveDeadlockPath').mockReturnValue(dl);
+        vi.stubEnv('GRIMOIRE_MODEL_FORGE_MCP', '0');
+        try {
+            const dir = join(dl,'game','citadel');
+            await fs.copyFile(join(process.env.DOCTOR_GAME!, 'gameinfo.gi'), join(dir,'gameinfo.gi'));
+            h.skin = join(process.env.DOCTOR_GAME!, 'addons', 'pak14_dir.vpk');
+            await fs.copyFile(h.skin, join(dir,'addons','pak02_dir.vpk'));
+            const { scanModsReadOnly } = await import('./mods');
+            const modId = (await scanModsReadOnly(dl)).find(m => m.metaKey === 'pak02_dir.vpk')!.id;
+            const staged = await desktopForge(dl, 22, { action: 'stage', hero: 'Holliday', modId, nativeMaterials: true, autoFit: true });
+            if (!('report' in staged)) throw new Error('missing report');
+            expect(staged.report?.autoFit?.selected).toBe(12);
+            const request = { action: 'install', id: staged.id, sha256: staged.sha256, expected: null };
+            await expect(desktopForge(dl, 23, request)).rejects.toThrow('expired');
+            await expect(desktopForge(dl, 22, request)).resolves.toMatchObject({ installedHash: staged.sha256 });
+            await expect(desktopForge(dl, 22, request)).rejects.toThrow('changed');
+            const undo = await runSkinDoctor(dl, { action: 'modelUndo', heroName: 'Holliday', skinSources: [],
+                fingerprint: h.fingerprint, clip: 'none', degrees: 0, peak: 0, expected: staged.sha256 });
+            expect(undo.state).toBe('undone');
+        } finally {
+            forgetDesktopForge(22);
+            game.mockRestore();
+            vi.unstubAllEnvs();
+        }
+    }, 300000);
     it('fits a source mesh to the hero in background Blender', async () => {
-        h.input = resolve('.local/tmp/doctor/skin14.glb');
+        h.input = join(h.root, 'skin14.glb');
         h.output = join(h.root, 'template.glb');
         expect((await run('template')).clips).toBeGreaterThan(0);
         h.output = join(h.root, 'fit.glb');
