@@ -52,6 +52,14 @@ Restore native ear physics targets the known Rem helper replacement. The worker 
 
 Batch Doctor for Celeste and Nurse Harrow compares original skinned meshes with stock across up to 24 shared moving clips, 17 samples per clip. Open each comparison separately. Skipped clips have no comparison. Span includes wings and other attachments. Floor measures a difference from stock, including airborne poses. Neither alone implies a broken rig.
 
+### Outfit rotation and native response
+
+Choose a body and companion explicitly, including Use original model when needed. Name the combination and use Add to My Changes. Each result starts disabled and records its actual write set. In My Changes, pool two overlapping outfits and enable Shuffle on launch in Locker. Each outfit is a single priority VPK. Keep source mods enabled for external assets. Check for standalone priority overrides first. The game must remount its files, so multiple matches in one running process share a selection.
+
+Source compatibility starts at 100 and subtracts 30 per disabled source, 25 per detected material mismatch, 20 per priority overlap and 10 for incomplete checks. This measures file conflicts only. Select a bone under Accessory to place a charm, check sampled vertex overlap at the starting pose and adjust its position. Glow follows motion during the turn test. Finishes, accessories and body follow-through are preview and portrait effects only.
+
+Native gravity changes existing dynamic nodes on the selected body to 80% or 120% of their original gravity. Rebuilding checks the decoded physics tree, every other model block and node gravity. A model without suitable native physics cannot use this option. The preview uses illustrative springs, so check the resulting VPK in game.
+
 ## Physics Studio and character packs
 
 Open Physics Studio below the preview and pick a run or idle clip. Play turn test adds a fixed-step spring response to named hair, scarf, ribbon and accessory chains. The Cool Mita hem uses the welded skirt island. Chest and thigh contacts are approximations. The counter measures joint tips and vertices corrected in the current simulation step, not distinct collisions. Stop restores the original pose. Motion controls are for preview and are saved as previewMotion in the pack. The game's native PHYS data stays unchanged.

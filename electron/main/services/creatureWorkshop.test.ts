@@ -2,11 +2,19 @@ import { it,expect,vi } from 'vitest';
 import { join } from 'node:path';
 import AdmZip from 'adm-zip';
 import { workshop,slotFor } from './creatureWorkshop';
-import { secondaryMotion,defaultMotion } from '../../../src/lib/forgePhysics';
-import { Group,Bone } from 'three';
+import { accessoryContacts,secondaryMotion,defaultMotion } from '../../../src/lib/forgePhysics';
+import { Group,Bone,Mesh,BoxGeometry,SphereGeometry } from 'three';
+import { planFoundryShuffle,foundryShuffleKey } from '../../../src/lib/foundryChanges';
+import type { Mod } from '../../../src/types/mod';
+const saves=vi.hoisted(()=>vi.fn());
+vi.mock('./importDisabledVpk',()=>({importDisabledVpk:async (_game:string,file:string)=>file}));
+vi.mock('./metadata',async importOriginal=>({...await importOriginal<typeof import('./metadata')>(),setModMetadataWithHash:saves}));
+vi.mock('./launch',()=>({isDeadlockRunning:async()=>false}));
+vi.mock('./modChangeObservation',()=>({notifyModChanges:()=>{}}));
+vi.mock('./settings',async importOriginal=>({...await importOriginal<typeof import('./settings')>(),getActiveDeadlockPath:()=>process.env.FORGE_GAME}));
 
 vi.mock('electron',()=>({app:{getPath:()=>join(process.cwd(),'.local/tmp/creatures'),getAppPath:()=>process.cwd()}}));
-vi.mock('./mods',()=>({scanModsReadOnly:async()=>[17,8].map(n=>({id:String(n),name:'skin'+n,
+vi.mock('./mods',()=>({runExclusiveModMutation:(cb:()=>Promise<void>)=>cb(),scanModsReadOnly:async()=>[17,8].map(n=>({id:String(n),name:'skin'+n,enabled:n===17,
     path:join(process.env.FORGE_GAME!,'game/citadel/addons/pak'+n+'_dir.vpk'),metaKey:'addons/'+n}))}));
 vi.mock('./dialogs',()=>({showSaveDialog:async()=>({filePath:process.env.FORGE_CREATURE_ZIP})}));
 
@@ -16,6 +24,13 @@ it('separates the transform effect from the pet and avoids partial hero matches'
     expect(slotFor('Pocket','models/abilities/pocket_frog_small.vmdl_c')).toBe('pet');
     expect(slotFor('Rem','models/abilities/pocket_frog_small.vmdl_c')).toBeUndefined();
     expect(slotFor('Rem','sounds/rem/../other.vsnd_c')).toBeUndefined();
+});
+it('detects a misplaced charm and clears its warning after moving it',()=>{
+    const cube=new Mesh(new BoxGeometry()),charm=new Mesh(new SphereGeometry());
+    expect(accessoryContacts(cube,charm,'orb').hits).toBeGreaterThan(0);
+    charm.position.x=3;
+    charm.updateMatrixWorld();
+    expect(accessoryContacts(cube,charm,'orb').hits).toBe(0);
 });
 it('restores the original breath and ear transforms after the preview',()=>{
     const root=new Group(),ear=new Bone(),lung=new Bone();
@@ -44,6 +59,22 @@ it.skipIf(!process.env.FORGE_CREATURE_ZIP)('reads three native pets and exports 
     const pair=JSON.parse(new AdmZip(process.env.FORGE_CREATURE_ZIP!).readAsText('set.json'));
     expect(pair.entries).toHaveLength(2);
     expect(pair.requires).toEqual(['skin17']);
+    const game=process.env.FORGE_GAME!;
+    expect((await workshop(game,{...mixed,mode:'check'})).outfit?.score).toBe(100);
+    const pocket={...mixed,hero:'Pocket',slots:{...slots,body:'@stock',pet:'@stock'},gravity:'light'} as const;
+    expect((await workshop(game,{...pocket,mode:'preview',target:'body'})).tuned).toBe(167);
+    await expect(workshop(game,{...mixed,gravity:'light'})).rejects.toThrow();
+    for (const gravity of ['light','heavy'] as const) {
+        const saved=await workshop(game,{...pocket,gravity,name:gravity,mode:'library'});
+        expect(saved.saved).toBe(true);
+        expect(saved.tuned).toBe(167);
+    }
+    const mods=saves.mock.calls.map(([,meta],i)=>({...meta,id:String(i),sha256:String(i),enabled:i===0}) as Mod);
+    expect(mods).toHaveLength(2);
+    expect(mods[0].foundryBuild?.writeSet).toHaveLength(2);
+    const plan=planFoundryShuffle({mods,included:new Set(mods.map(foundryShuffleKey))});
+    expect(plan.enableIds).toEqual(['1']);
+    expect(plan.disableIds).toEqual(['0']);
     const patched={...req,repair:true,slots:{...slots,pet:'17'}};
     expect((await workshop(process.env.FORGE_GAME!,patched)).weightedEars).toBe(196);
     await expect(workshop(process.env.FORGE_GAME!,{...patched,hero:'Pocket'})).rejects.toThrow();

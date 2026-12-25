@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { disposePreviewModel } from '../locker/useOwnedGltf';
 import { Select } from '../common/forms';
-import { defaultMotion, secondaryMotion } from '../../lib/forgePhysics';
+import { accessoryContacts, defaultMotion, secondaryMotion } from '../../lib/forgePhysics';
 import { Button } from '../common/ui';
 
 import type { ForgeRequest, ForgeResult } from '../../types/skinDoctor';
@@ -31,8 +31,19 @@ export default function ForgePreview({ file, hero, match, result, perform, suppl
   const [playing, play] = useState(false);
   const [motion, tune] = useState(defaultMotion);
   const [response,setResponse] = useState(0);
+  const [follow,setFollow]=useState(0);
+  const [surface,scope]=useState('');
+  const [reactive,react]=useState(false);
+  const [socket,attach]=useState('');
+  const [shape,choose]=useState('gem');
+  const [side,shift]=useState(0);
+  const [depth,move]=useState(0);
+  const [height,lift]=useState(12);
+  const [scale,resize]=useState(8);
+  const bones=model?.scene.getObjectsByProperty('isBone',true)??[];
   const [finish,setFinish] = useState('natural');
   const [contact,setContact] = useState(false);
+  const clearance=useRef<HTMLOutputElement>(null);
   const stats = useRef<HTMLOutputElement>(null);
   const renderer = useRef<THREE.WebGLRenderer | null>(null);
   useEffect(() => {
@@ -70,7 +81,8 @@ export default function ForgePreview({ file, hero, match, result, perform, suppl
       if (!(o instanceof THREE.Mesh)) return;
       for (const mat of [o.material].flat()) {
         if (!(mat instanceof THREE.MeshStandardMaterial) || originals.has(mat)) continue;
-        originals.set(mat,[mat.roughness,mat.metalness]);
+        if (surface && mat.name!==surface) continue;
+        originals.set(mat,[mat.roughness,mat.metalness,mat.emissive.r,mat.emissive.g,mat.emissive.b]);
         if (finish !== 'natural') {
           mat.roughness = finish === 'wet' ? .09 : finish === 'metal' ? .32 : .55;
           mat.metalness = finish === 'metal' ? .76 : .04;
@@ -88,13 +100,47 @@ export default function ForgePreview({ file, hero, match, result, perform, suppl
     const bounds = new THREE.Box3().setFromObject(model.scene, true);
     const center = bounds.getCenter(new THREE.Vector3());
     const size = bounds.getSize(new THREE.Vector3());
-    let radius = Math.max(size.x, size.y, size.z, 0.001) * 0.55;
+    let radius = Math.max(size.x, size.y, size.z, 0.001) * (socket ? 0.76 : 0.55);
     if (crop === 'face') {
       const head = model.scene.getObjectsByProperty('isBone', true).find(b => /head$|頭$/i.test(b.name));
       center.y += size.y * 0.32;
       if (head) head.getWorldPosition(center);
       radius = size.y * 0.19;
     } else if (crop === 'waist') radius = size.y * 0.23;
+    const anchor=socket ? model.scene.getObjectByName(socket) : undefined;
+    const charm=anchor ? new THREE.Mesh(shape==='halo' ? new THREE.TorusGeometry(1,.13,10,36)
+      : shape==='orb' ? new THREE.SphereGeometry(1,24,16) : new THREE.OctahedronGeometry(),
+      new THREE.MeshStandardMaterial({color,metalness:.32,roughness:.24})) : undefined;
+    const span=Math.max(size.x,size.y,size.z);
+    if (anchor && charm) {
+      scene.add(charm);
+      charm.scale.setScalar(scale*span/200);
+    }
+    const previous=new THREE.Vector3();
+    let pulse=0;
+    const driver=anchor ?? model.scene.getObjectsByProperty('isBone',true).find(b=>/head|spine|cog/i.test(b.name));
+    function updateStyle(initial=false) {
+      if (!driver) return;
+      const pos=driver.getWorldPosition(new THREE.Vector3());
+      if (charm) {
+        driver.getWorldQuaternion(charm.quaternion);
+        charm.position.copy(pos);
+        charm.position.add(new THREE.Vector3(side,height,depth).multiplyScalar(span/100).applyQuaternion(model!.scene.quaternion));
+      }
+      if (!initial && reactive) {
+        pulse=Math.max(.88*pulse,Math.min(1,pos.distanceTo(previous)*90/Math.max(span,.001)));
+        const glow=new THREE.Color(color).multiplyScalar(pulse*.45);
+        originals.forEach((v,mat)=>mat.emissive.setRGB(v[2],v[3],v[4]).add(glow));
+        charm?.material.emissive.copy(glow);
+      }
+      previous.copy(pos);
+    }
+    updateStyle(true);
+    if (charm && clearance.current) {
+      charm.updateMatrixWorld();
+      const {hits,samples}=accessoryContacts(model.scene,charm,shape);
+      clearance.current.textContent=t('foundry.skin.doctor.overlap',{hits,samples});
+    }
     const camera = new THREE.OrthographicCamera(-radius, radius, radius, -radius, 0.001, radius * 40);
     const angle = yaw * Math.PI / 180;
     camera.position.copy(center).addScaledVector(new THREE.Vector3(Math.sin(angle), 0, Math.cos(angle)), radius * 15);
@@ -108,7 +154,7 @@ export default function ForgePreview({ file, hero, match, result, perform, suppl
     if (contact) scene.add(dots);
     const dynamics = playing ? secondaryMotion(model.scene, motion,response,contact ? point=>{
       if (dots.count<128) dots.setMatrixAt(dots.count++,new THREE.Matrix4().setPosition(point));
-    } : undefined) : null;
+    } : undefined,follow) : null;
     let frame = 0, last = performance.now(), buffer = 0;
     function draw(now: number) {
       if (!dynamics || !model || !renderer.current) return;
@@ -124,6 +170,7 @@ export default function ForgePreview({ file, hero, match, result, perform, suppl
         mixer.update(1 / 60);
         dots.count = 0;
         const step = dynamics.step(1 / 60);
+        updateStyle();
         dots.instanceMatrix.needsUpdate = true;
         if (stats.current) stats.current.textContent = t(creature || !dynamics.skirt ? 'foundry.skin.doctor.petStats' : 'foundry.skin.doctor.motionStats', {
           count: dynamics.count, hem: dynamics.skirt ? (step.hemAngle * 180 / Math.PI).toFixed(1) : 'n/a', contacts: step.contacts,
@@ -140,12 +187,14 @@ export default function ForgePreview({ file, hero, match, result, perform, suppl
       dots.dispose();
       dots.geometry.dispose();
       dots.material.dispose();
-      originals.forEach(([rough,metal],mat)=>{ mat.roughness=rough; mat.metalness=metal; });
+      charm?.geometry.dispose();
+      charm?.material.dispose();
+      originals.forEach(([rough,metal,r,g,b],mat)=>{ mat.roughness=rough; mat.metalness=metal; mat.emissive.setRGB(r,g,b); });
       mixer.stopAllAction();
       mixer.uncacheRoot(model.scene);
       scene.remove(model.scene);
     };
-  }, [model, yaw, crop, pose, back, playing, motion, response, finish, contact, creature, t]);
+  }, [model, yaw, crop, pose, back, playing, motion, response, follow, finish, contact, creature, surface, socket, shape, color, height, side, depth, scale, reactive, t]);
   return <div className="space-y-2">
     <canvas ref={canvas} aria-label={file} className="mx-auto aspect-square w-full max-w-sm rounded-md bg-surface" />
     {error ? <p role="alert">{t('foundry.skin.doctor.failed')}</p> : !model ? <p role="status">{t('foundry.skin.doctor.working')}</p> : <>
@@ -162,16 +211,47 @@ export default function ForgePreview({ file, hero, match, result, perform, suppl
           {(['natural','wet','satin','metal'] as const).map(f=><option key={f} value={f}>{t(`foundry.skin.doctor.${f}`)}</option>)}
         </Select>
       </label>
+      <details className="space-y-2">
+        <summary className="cursor-pointer text-sm text-text-primary">{t('foundry.skin.doctor.charm')}</summary>
+        <p>{t('foundry.skin.doctor.previewStyle')}</p>
+        <Select inputSize="sm" aria-label={t('foundry.skin.doctor.surfaceScope')} value={surface} onChange={e=>scope(e.target.value)}>
+          <option value="">{t('foundry.skin.doctor.allSurfaces')}</option>
+          {materials.map((m,i)=>m.name && <option key={i} value={m.name}>{m.name}</option>)}
+        </Select>
+        <label className="block">{t('foundry.skin.doctor.socket')}
+          <Select inputSize="sm" value={socket} onChange={e=>attach(e.target.value)}>
+            <option value="">{t('foundry.skin.doctor.noSocket')}</option>
+            {bones.map(b=><option key={b.uuid} value={b.name}>{b.name}</option>)}
+          </Select>
+        </label>
+        {socket && <>
+          <output className="block" ref={clearance}/>
+          <Select aria-label={t('foundry.skin.doctor.charm')} value={shape} onChange={e=>choose(e.target.value)}>
+            {(['gem','orb','halo'] as const).map(k=><option key={k} value={k}>{t(`foundry.skin.doctor.${k}`)}</option>)}
+          </Select>
+          <label className="flex gap-2">{t('foundry.skin.doctor.sizeCharm')}<input type="range" min="1" max="35" value={scale} onChange={e=>resize(+e.target.value)}/></label>
+          <label className="flex gap-2">{t('foundry.skin.doctor.sideCharm')}<input type="range" min="-50" max="50" value={side} onChange={e=>shift(+e.target.value)}/></label>
+          <label className="flex gap-2">{t('foundry.skin.doctor.depthCharm')}<input type="range" min="-50" max="50" value={depth} onChange={e=>move(+e.target.value)}/></label>
+          <label className="flex gap-2">{t('foundry.skin.doctor.heightCharm')}<input type="range" min="-50" max="50" value={height} onChange={e=>lift(+e.target.value)}/></label>
+        </>}
+        <div className="flex items-center gap-2">
+          <input type="color" value={color} aria-label={t('foundry.skin.doctor.tint')} onChange={e=>setColor(e.target.value)}/>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={reactive} onChange={e=>react(e.target.checked)}/>{t('foundry.skin.doctor.reaction')}</label>
+        </div>
+      </details>
       <details className="space-y-2" onToggle={e => { if (!e.currentTarget.open) play(false); }}>
         <summary className="cursor-pointer text-sm text-text-primary">{t('foundry.skin.doctor.studio')}</summary>
         <p>{t(creature ? 'foundry.skin.doctor.petMotion' : 'foundry.skin.doctor.motionHint')}</p>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" aria-pressed={playing} onClick={() => play(!playing)}>{t(playing ? 'foundry.skin.doctor.stopMotion' : 'foundry.skin.doctor.startMotion')}</Button>
-          <Button size="sm" variant="secondary" onClick={() => { tune(defaultMotion); setResponse(0); setContact(false); }}>{t('foundry.skin.doctor.resetMotion')}</Button>
+          <Button size="sm" variant="secondary" onClick={() => { tune(defaultMotion); setResponse(0); setFollow(0); setContact(false); }}>{t('foundry.skin.doctor.resetMotion')}</Button>
         </div>
         <label className="flex items-center gap-2">{t('foundry.skin.doctor.bodyResponse')}
           <input type="range" className="min-w-0 flex-1" value={response} onChange={e=>setResponse(Number(e.target.value))}/>
           {response}
+        </label>
+        <label className="flex items-center gap-2">{t('foundry.skin.doctor.springBody')}
+          <input type="range" className="min-w-0 flex-1" value={follow} onChange={e=>setFollow(+e.target.value)}/>{follow}
         </label>
         {!creature && <label className="flex items-center gap-2"><input type="checkbox" checked={contact} onChange={e=>setContact(e.target.checked)}/>{t('foundry.skin.doctor.contact')}</label>}
         {playing && <output ref={stats} aria-live="off" className="block tabular-nums" />}

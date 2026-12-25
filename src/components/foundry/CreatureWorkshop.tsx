@@ -8,7 +8,8 @@ const Preview = lazy(()=>import('./ForgePreview'));
 const blank:CreatureSlots = {body:'',pet:'',portrait:'',effects:'',sound:''};
 type Slot = keyof CreatureSlots;
 type Props = Pick<CreatureRequest,'hero'>;
-type SetItem = {name:string;slots:CreatureSlots;repair:boolean};
+type Gravity = NonNullable<CreatureRequest['gravity']>;
+type SetItem = {gravity?:Gravity;name:string;slots:CreatureSlots;repair:boolean};
 const keys = Object.keys(blank) as Slot[];
 const pick = <T,>(items:T[]) => items[Math.floor(Math.random()*items.length)];
 
@@ -37,7 +38,7 @@ function Editor({hero}:Props) {
   const [repair,fix] = useState(false);
   const [catalog,list] = useState<CreatureSource[]>();
   const [target,view] = useState<'pet'|'body'>('pet');
-  const [model,show] = useState<ForgeResult>();
+  const [loaded,show] = useState<{key:string;result:ForgeResult}>();
   const [message,say] = useState('');
   const [busy,wait] = useState(false);
   const fail = t('foundry.skin.doctor.failedSet');
@@ -47,17 +48,29 @@ function Editor({hero}:Props) {
       .then(r=>{if(active) list(r.catalog??[]);}).catch(()=>{if(active) say(fail);});
     return ()=>{active=false;};
   },[hero,fail]);
+  const [gravity,tune] = useState<Gravity>('normal');
+  const [audit,report] = useState<ForgeResult['outfit']>();
+  const bodyGravity=target==='body' ? gravity : 'normal';
+  useEffect(()=>{
+    if (!catalog || !Object.values(slots).some(Boolean)) return;
+    let live=true;
+    const timer=setTimeout(()=>{
+      window.electronAPI.forge({action:'creature',hero,mode:'check',slots,repair:false,target:'body'})
+        .then(r=>{if(live) report(r.outfit);}).catch(()=>{if(live) say(fail);});
+    },180);
+    return ()=>{live=false;clearTimeout(timer);};
+  },[slots,catalog,hero,fail]);
   const id = slots[target];
+  const modelKey=JSON.stringify([target,id,bodyGravity,target==='pet' && repair]);
+  const model=loaded?.key===modelKey ? loaded.result : undefined;
   const patch = target==='pet' && repair;
   useEffect(()=>{
     if (!catalog) return;
     let active = true;
-    show(undefined);
-    say('');
-    window.electronAPI.forge({action:'creature',hero,mode:'preview',slots:{...blank,[target]:id},target,repair:patch})
-      .then(r=>{if(active) show(r);}).catch(()=>{if(active) say(fail);});
+    window.electronAPI.forge({action:'creature',hero,mode:'preview',slots:{...blank,[target]:id},target,repair:patch,gravity:bodyGravity})
+      .then(r=>{if(active) show({key:modelKey,result:r});}).catch(()=>{if(active) say(fail);});
     return ()=>{active=false;};
-  },[hero,target,id,catalog,patch,fail]);
+  },[hero,target,id,catalog,patch,bodyGravity,modelKey,fail]);
 
   const choices = (key:Slot)=>[
     ...(key==='pet'||key==='body' ? [{id:'@stock',name:t('foundry.skin.doctor.forceStock')}] : []),
@@ -65,6 +78,8 @@ function Editor({hero}:Props) {
   ];
   function apply(next:CreatureSlots,restore=false) {
     if (keys.some(k=>next[k] && !choices(k).some(c=>c.id===next[k]))) return say(t('foundry.skin.doctor.missing'));
+    if (next.body!==slots.body) tune('normal');
+    report(undefined);
     set(next);
     fix(!!next.pet && next.pet!=='@stock' && restore);
     say('');
@@ -86,13 +101,20 @@ function Editor({hero}:Props) {
     const next = {...item.slots};
     for (const k of locks) next[k]=slots[k];
     apply(next,locks.includes('pet') ? repair : item.repair);
+    if (!locks.includes('body')) tune(item.gravity??'normal');
   }
-  async function output() {
+  async function output(library=false) {
     wait(true);
     say('');
     try {
-      const r = await window.electronAPI.forge({action:'creature',hero,slots,repair,target,mode:'export'});
-      if (r.saved) say(t('foundry.skin.doctor.setExported'));
+      const r = await window.electronAPI.forge({action:'creature',hero,slots,repair,target,gravity,name:name.trim(),mode:library?'library':'export'});
+      if (r.saved) {
+        if (library) {
+          const {useAppStore}=await import('../../stores/appStore');
+          await useAppStore.getState().loadMods({silent:true,force:true});
+        }
+        say(t(library?'foundry.skin.doctor.added':'foundry.skin.doctor.setExported'));
+      }
     } catch {say(fail);} finally {wait(false);}
   }
   return <fieldset className="min-w-0 space-y-3" disabled={busy}>
@@ -122,7 +144,7 @@ function Editor({hero}:Props) {
       <div className="flex gap-2">
         <input className="min-w-0 flex-1 rounded border border-border bg-surface px-2 text-text-primary" maxLength={48}
           value={name} onChange={e=>rename(e.target.value)} aria-label={t('foundry.skin.doctor.setName')} placeholder={t('foundry.skin.doctor.setName')}/>
-        <Button size="sm" disabled={!name.trim()} onClick={()=>store([...sets.filter(s=>s.name!==name.trim()),{name:name.trim(),slots,repair}])}>{t('foundry.skin.doctor.saveSet')}</Button>
+        <Button size="sm" disabled={!name.trim()} onClick={()=>store([...sets.filter(s=>s.name!==name.trim()),{name:name.trim(),slots,repair,gravity}])}>{t('foundry.skin.doctor.saveSet')}</Button>
       </div>
       {sets.length>0 && <div className="flex flex-wrap gap-2">
         {sets.map(s=><Button key={s.name} size="sm" variant="secondary" className="max-w-full truncate" onClick={()=>select(s)}>{s.name}</Button>)}
@@ -132,13 +154,33 @@ function Editor({hero}:Props) {
         </Button>}
         <Button size="sm" variant="secondary" onClick={()=>select(pick(sets))}>{t('foundry.skin.doctor.roll')}</Button>
       </div>}
+      {slots.body && <label className="block space-y-1">{t('foundry.skin.doctor.gravity')}
+        <Select inputSize="sm" value={gravity} onChange={e=>{tune(e.target.value as Gravity);view('body');}}>
+          {(['normal','light','heavy'] as const).map(g=><option key={g} value={g}>{t(`foundry.skin.doctor.${g}`)}</option>)}
+        </Select>
+        <span className="block">{t('foundry.skin.doctor.rigHint')}</span>
+      </label>}
+      {audit && <div className="space-y-1 break-words">
+        <strong className="text-text-primary">{t('foundry.skin.doctor.score',audit)}</strong>
+        <p>{t('foundry.skin.doctor.sourceHint')}</p>
+        {audit.disabled.length>0 && <p>{t('foundry.skin.doctor.disabledSource')} · {audit.disabled.join(', ')}</p>}
+        {audit.masked.length>0 && <p>{t('foundry.skin.doctor.masked')} · {audit.masked.join(', ')}</p>}
+        {audit.conflicts.length>0 && <p className="break-all">{t('foundry.skin.doctor.different')} · {audit.conflicts.join(', ')}</p>}
+        {audit.unchecked && <p>{t('foundry.skin.doctor.unchecked')}</p>}
+      </div>}
+      <p>{t('foundry.skin.doctor.poolHint')}</p>
+      <div className="flex flex-wrap gap-2">
+      <Button size="sm" variant="secondary" disabled={!slots.body || !slots.pet || !name.trim() || !audit || audit.unchecked || !!audit.disabled.length || !!audit.conflicts.length}
+        onClick={()=>void output(true)}>{t('foundry.skin.doctor.library')}</Button>
       <Button size="sm" disabled={!Object.values(slots).some(Boolean)} onClick={()=>void output()}>{t('foundry.skin.doctor.exportSet')}</Button>
+      </div>
       <div className="flex gap-2 border-t border-border pt-3">
         {(['pet','body'] as const).map(k=><Button key={k} size="sm" aria-pressed={target===k}
           variant={target===k?'primary':'secondary'} onClick={()=>view(k)}>{t(`foundry.skin.doctor.${k}`)}</Button>)}
       </div>
     </>}
     {message && <p role="status">{message}</p>}
+    {model?.tuned && <p>{t('foundry.skin.doctor.tuned',{count:model.tuned})}</p>}
     {model?.weightedEars && <p>{t('foundry.skin.doctor.weighted',{count:model.weightedEars})}</p>}
     {model?.bytes ? <Suspense><Preview creature={target==='pet'} key={target+id+patch} supplied={model.bytes} file={hero+' '+target}
       hero={hero} match={false} perform={async()=>{}}/></Suspense> : !message && <p role="status">{t('foundry.skin.doctor.working')}</p>}

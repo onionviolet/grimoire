@@ -107,15 +107,39 @@ function skirtIsland(root: T.Object3D, mark?: (p:T.Vector3)=>void) {
   };
 }
 
-export function secondaryMotion(root: T.Object3D, m: Motion, response = 0, mark?: (p:T.Vector3)=>void) {
+// Check posed vertices, including skinning, in accessory-local coordinates.
+// This is a proximity warning, not a closed-volume or triangle intersection test.
+export function accessoryContacts(root:T.Object3D,charm:T.Mesh,shape:string) {
+  const inverse=charm.matrixWorld.clone().invert();
+  const point=new T.Vector3();
+  let hits=0, samples=0;
+  root.traverse(o=>{
+    if (!(o instanceof T.Mesh) || !o.visible || !o.geometry.attributes.position) return;
+    const count=o.geometry.attributes.position.count;
+    const matrix=inverse.clone().multiply(o.matrixWorld);
+    for (let i=0;i<count;i+=Math.max(1,Math.ceil(count/12000))) {
+      o.getVertexPosition(i,point).applyMatrix4(matrix);
+      samples++;
+      const {x,y,z}=point;
+      const inside=shape==='halo' ? (Math.hypot(x,y)-1)**2+z*z<=.13**2 :
+        shape==='gem' ? Math.abs(x)+Math.abs(y)+Math.abs(z)<=1 : point.lengthSq()<=1;
+      if (inside) hits++;
+    }
+  });
+  return {hits,samples};
+}
+
+export function secondaryMotion(root: T.Object3D, m: Motion, response = 0, mark?: (p:T.Vector3)=>void, follow = 0) {
   const bones = root.getObjectsByProperty('isBone', true);
   const head = bones.find(b => /^head$/i.test(b.name));
   const chest = bones.find(b => /^spine_3$/i.test(b.name));
   const breath = bones.filter(b => /^(rt|lf)_breath$/i.test(b.name));
   const torso = chest ?? bones.find(b => /^(spine2|cat_spine_2|inner_cog_scale)$/i.test(b.name));
   const soft = (breath.length ? breath : torso ? [torso] : []).map(b=>({b,scale:b.scale.clone()}));
+  const lean = {x:0,v:0};
+  const neutral = torso?.quaternion.clone();
   const bounce = {x:0,v:0};
-  const joints = bones.filter(b => /^(hair|ribbon|ponytail|scarf|tail|skirt|cape|earring|cat_tail|cat_ear|ear|tassel)[_.0-9]/i.test(b.name))
+  const joints = bones.filter(b => /^(hair|ribbon|ponytail|scarf|necktie|gun_strap|cloak_tail_[abc]|dress[A-Z]|tail|skirt|cape|earring|cat_tail|cat_ear|ear|tassel)[_.0-9]/i.test(b.name))
     .map(b => ({ b, q: b.quaternion.clone(), spring: { x: 0, v: 0 },
       gain: (/^(hair|ponytail)/i.test(b.name) ? m.hair : /^(skirt|cape)/i.test(b.name) ? m.skirt : m.accessory) / 100 }));
   const hem = skirtIsland(root,mark);
@@ -126,17 +150,22 @@ export function secondaryMotion(root: T.Object3D, m: Motion, response = 0, mark?
   let time = 0;
   function restore() {
     root.quaternion.copy(origin);
+    if (follow && torso && neutral) torso.quaternion.copy(neutral);
     for (const {b,scale} of soft) b.scale.copy(scale);
     for (const j of joints) j.b.quaternion.copy(j.q);
   }
   return {
-    count: joints.length + (response ? soft.length : 0), skirt: !!hem, restore,
+    count: joints.length + (response ? soft.length : 0) + (follow && torso && (!response || breath.length) ? 1 : 0), skirt: !!hem, restore,
     reset() { restore(); hem?.(0); },
     step(dt: number) {
       time += dt;
       const turn = Math.sin(time * 3.6);
       root.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(up, turn * 0.55));
       const force = turn * 12 + m.wind * (0.1 + 0.08 * Math.sin(time * 5));
+      if (follow && torso) {
+        stepSpring(lean,-turn*7*follow/100,dt,m);
+        torso.rotateX(T.MathUtils.clamp(lean.x,-.1,.1));
+      }
       if (response) {
         stepSpring(bounce, Math.sin(time*2.4)*8 + turn*3,dt,m);
         const swell = bounce.x * response / 100 * (breath.length ? 1 : .24);

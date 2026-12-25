@@ -58,7 +58,7 @@ export type ForgeScore = { hero: string; score: number; measured: number; weakes
 export type CreatureSlots = Record<'body'|'pet'|'portrait'|'effects'|'sound',string>;
 export type CreatureSource = { id:string; name:string; slots:(keyof CreatureSlots)[] };
 export type CreatureRequest = {action:'creature';hero:'Rem'|'Calico'|'Pocket';target:'pet'|'body';
-    mode:'list'|'preview'|'export';slots:CreatureSlots;repair:boolean};
+    mode:'list'|'preview'|'export'|'library'|'check';slots:CreatureSlots;repair:boolean;gravity?:'normal'|'light'|'heavy';name?:string};
 export type ForgeRequest =
     | CreatureRequest
     | { action: 'rank'; file: string; heroes: string[] }
@@ -75,6 +75,8 @@ export type ForgeRequest =
 export interface ForgeResult {
     catalog?: CreatureSource[];
     weightedEars?: number;
+    tuned?: number;
+    outfit?: {score:number; disabled:string[]; conflicts:string[]; masked:string[]; unchecked:boolean};
     scores?: ForgeScore[];
     skipped?: string[];
     saved?: boolean;
