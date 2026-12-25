@@ -64,3 +64,31 @@ the dependency versions from `8750591b`.
 - **Not run:** the GUI reorder on a real profile, Source 2 behavior, and CI.
 - `ensurePriorityMountConfigured` differs from upstream (no
   `requireGrimoireMount`) until upstream's `system.ts` is taken.
+
+## Slice 3, 2026-12-24
+
+Fork base d1d3c59a includes the three local Foundry commits after ec8d8880.
+Upstream main and nightly v1.36.1-nightly.20261215112843.213.ge3d60e9 both
+resolve to e3d60e9ae40d741bc3f7048a072f8e9780e426ca. The December 24 nightly
+run 51682268553 used the same revision. Keep the fork release feed.
+The 22 commits outside the fork's ancestry include prior manual ports.
+Earlier dispositions stand except where updated below.
+
+| Source | Decision | Rationale |
+|---|---|---|
+| 2e8331159bf88b75e3b0dd22f0fb18a8d6119809 | Take Spanish | Original MIT catalog, fork manifest regenerated. 3,452 of 5,718 English keys match. Missing text falls back to English. |
+| PR 630 at 5d9dbec898acfb4fed872aa96dfc831b9c1617b6 | Wait | Manual mirror selection bypasses the probe and keeps fallbacks. Revisit after upstream merge. |
+| PR 631 at 3d180b1f5a3703391bad60f585671430136e0d40 | Already adapted | 099c5e39 preserves checkpoint resume and skips reconnect on a complete body. |
+| PR 632 at 8746c3f83db5e27ce69ea305b604a3490a74ead6 | Wait | 78 files, including conflict cache invalidation and Installed state. Verify a priority reorder during an in-flight scan before adopting. |
+| PR 633 at 242d42290c5b093f69300f56f8368710a6f874fa | Adapt | Vite 8.3.7. Resolve against the fork's dependencies and retain its test environment. |
+
+The two other ahead default branches offered a partial Russian edit
+(VladikDroid 70890af6) and a Nix hash for a different lockfile
+(Doloro1978 cc8011e7). Skip both. Neither fork listed pull requests.
+
+Local Windows checks on the combined changes passed. Vitest reported 7,541
+passed and 35 skipped. All three nightly version tests passed. Typecheck,
+build, UI, locale, encoding, private notes, references, artwork and engine
+checks passed. Lint had 122 warnings and zero errors. Headless Edge loaded
+the built locale module, switched es to en and back, kept es on reload and
+used English for a missing entry. No packaged app or game launch was tested.
