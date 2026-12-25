@@ -27,7 +27,7 @@ export function buildProfileApplyPlan(profile: Profile, mods: Mod[], getMeta: Me
             return !entry.sha256 && mod.fileName === entry.fileName;
         });
         let status: ProfileApplyEntry['status'] = 'matched';
-        if (candidates.length > 1 && !candidates.some((mod) => mod.fileName === entry.fileName &&
+        if (resolution.via !== 'hash' && candidates.length > 1 && !candidates.some((mod) => mod.fileName === entry.fileName &&
             candidates.filter((candidate) => candidate.fileName === mod.fileName).length === 1)) {
             status = 'ambiguous';
         } else if (!resolution.mod) {

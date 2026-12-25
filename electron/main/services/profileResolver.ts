@@ -49,9 +49,13 @@ export function inferMissingVpkIndexes<T extends { metaKey: string; fileName: st
     for (const group of groups.values()) {
         if (group.length <= 1) continue;
         if (new Set(group.map((mod) => mod.size)).size <= 1) continue;
+        const reserved = new Set(group.map(mod => normalizeVpkIndex(getMeta(mod.metaKey)?.vpkIndex)));
         [...group]
             .sort((a, b) => a.size - b.size || a.fileName.localeCompare(b.fileName))
-            .forEach((mod, index) => {
+            .forEach((mod, index, sorted) => {
+                // Slot names can change on reinstall. Never invent a tie
+                // breaker or collapse a legacy sibling into a stamped one.
+                if (reserved.has(index) || sorted[index - 1]?.size === mod.size || sorted[index + 1]?.size === mod.size) return;
                 if (normalizeVpkIndex(getMeta(mod.metaKey)?.vpkIndex) === undefined) {
                     inferred.set(mod.metaKey, index);
                 }
@@ -211,6 +215,14 @@ export function buildProfileModResolver(
             ? byGbFile.get(`${profileGameBananaId}:${profileFileId}`) ?? []
             : [];
         if (profileHasStableIds) {
+            // Reinstallation can change both archive order and pak slots.
+            // Prefer unique byte identity within this upload, never an
+            // unrelated local copy of a linked file.
+            if (pm.sha256 && stableCandidates.length > 1) {
+                const exact = stableCandidates.filter(mod =>
+                    getMeta(mod.metaKey)?.sha256?.toLowerCase() === pm.sha256!.toLowerCase());
+                if (exact.length === 1) return take(exact[0], 'hash') ?? { via: 'miss', mod: undefined };
+            }
             const stable =
                 profileVpkIndex !== undefined
                     ? stableCandidates.find(
