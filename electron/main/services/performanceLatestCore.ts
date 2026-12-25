@@ -259,7 +259,7 @@ export function buildLatestRelease(input: BuildLatestInput): BuildLatestResult {
         sha256: configHash,
         fetchedAt: input.now.toISOString(),
         sectionOps: body.sectionOps,
-        authorNotes: body.authorNotes,
+        authorNotes: body.authorNotes ?? {},
         convars: body.convars,
         optIn: body.optIn,
         video: video.settings,
@@ -364,6 +364,7 @@ export function cachedLatestIsCurrent(
         cached.commit === commit &&
         cached.baselineCommit === baselineCommit &&
         cached.classification === CLASSIFICATION_HASH &&
+        cached.authorNotes !== undefined &&
         cached.video !== undefined &&
         (!family.upstream.videoFiles || cached.videoVariants !== undefined)
     );

@@ -309,6 +309,7 @@ describe('buildLatestRelease gates', () => {
             const { commit, baselineCommit } = built.release;
             const family = getFamily(ULTRA);
             expect(cachedLatestIsCurrent(family, built.release, commit, baselineCommit)).toBe(true);
+            expect(cachedLatestIsCurrent(family, { ...built.release, authorNotes: undefined }, commit, baselineCommit)).toBe(false);
             expect(
                 cachedLatestIsCurrent(family, { ...built.release, videoVariants: undefined }, commit, baselineCommit)
             ).toBe(false);
