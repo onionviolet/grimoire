@@ -462,12 +462,12 @@ describe('overrides', () => {
     });
 
     it('does not read a key the old rules excluded as one the user deleted', () => {
-        applyPerformanceConfig(gameRoot, { presetId: 'optilock-ultra-potato' });
+        applyPerformanceConfig(gameRoot, { presetId: 'optilock-ultra-potato', version: '5.6' });
         // The file as a build that still excluded r_render_portals wrote it.
         write(read().replace(/^.*\br_render_portals\b.*\n/m, ''));
         writeFileSync(sidecarPath, JSON.stringify({ ...sidecar(), classification: 'older-rules' }), 'utf-8');
 
-        const result = applyPerformanceConfig(gameRoot, { presetId: 'optilock-ultra-potato' });
+        const result = applyPerformanceConfig(gameRoot, { presetId: 'optilock-ultra-potato', version: '5.6' });
         expect(result.overrideCount).toBe(0);
         expect(activeHas(read(), 'r_render_portals')).toBe(true);
     });
@@ -1293,6 +1293,11 @@ describe('video.txt settings', () => {
         }
     });
 
+    it('flags the three verbatim display presets before selection', () => {
+        expect(PRESETS.filter(preset => preset.writesDisplaySettings).map(preset => preset.id).sort())
+            .toEqual(['optilock-fps', 'optilock-max', 'optilock-ultra-potato']);
+    });
+
     it('writes render settings but never the display ones', () => {
         applyPerformanceConfig(gameRoot, { presetId: 'sqooky-testing' });
         const text = readVideo();
@@ -1458,7 +1463,9 @@ describe('video.txt settings', () => {
 
         it('are listed only for a release that ships more than one video.txt', () => {
             expect(ultra.versions[0].videoVariants).toEqual(['noShadows', 'shadows']);
-            const single = PRESETS.flatMap((p) => p.versions).filter((v) => v !== ultra.versions[0]);
+            expect(ultra.versions.map(v => v.version)).toEqual(['6.1d', '5.6', '5.5']);
+            expect(ultra.versions[1].videoVariants).toEqual(['noShadows', 'shadows']);
+            const single = PRESETS.flatMap((p) => p.versions).filter(v => !ultra.versions.slice(0, 2).includes(v));
             expect(single.every((v) => v.videoVariants === undefined)).toBe(true);
         });
 
@@ -1466,6 +1473,18 @@ describe('video.txt settings', () => {
             applyPerformanceConfig(gameRoot, { presetId: ULTRA });
             expect(shadowQuality()).toBe('-1');
             expect(getPerformanceConfigStatus(gameRoot).appliedVideoVariant).toBe('noShadows');
+        });
+
+        it('keeps shadows and manual video settings when editing a HUD control', () => {
+            applyPerformanceConfig(gameRoot, { presetId: ULTRA, videoVariant: 'shadows' });
+            const before = readVideo().replace(/("setting\.defaultres"\t\t)"[^"]*"/, '$1"1920"');
+            expect(before).not.toBe(readVideo());
+            writeFileSync(videoPath, before, 'utf-8');
+            const result = setPerformanceHudConvars(gameRoot, { citadel_damage_offscreen_indicator_disabled: true });
+            expect(result.state).toBe('applied');
+            expect(getPerformanceConfigStatus(gameRoot).appliedVideoVariant).toBe('shadows');
+            expect(readVideo()).toBe(before);
+            expect(shadowQuality()).toBe('0');
         });
 
         it('switching variant rewrites only video.txt, and Remove restores both files', () => {
@@ -1487,7 +1506,7 @@ describe('video.txt settings', () => {
 
             applyPerformanceConfig(gameRoot, {
                 presetId: ULTRA,
-                version: ultra.versions[1].version,
+                version: '5.5',
                 videoVariant: 'shadows',
             });
             expect(shadowQuality()).toBe('-1');
@@ -1853,6 +1872,29 @@ describe('object detail switch', () => {
         expect(line()).toBeUndefined();
         setPerformanceConvarOverrideEnabled(gameRoot, KEY, true);
         expect(line()).toContain('0.9');
+    });
+
+    it.each(PRESETS.map(p => [p.id] as const))('%s: change one visibility setting at a time and recover after a wipe', id => {
+        const indicator = 'citadel_damage_offscreen_indicator_disabled';
+        const hasDetail = getPreset(id).convars.some(([key]) => key === KEY);
+        expect(applyPerformanceConfig(gameRoot, { presetId: id }).state).toBe('applied');
+        const before = status().managedConvarValues!;
+        expect(status().objectDetail).toBe(hasDetail ? 'reduced' : undefined);
+        expect(setPerformanceHudConvars(gameRoot, { [indicator]: true }).state).toBe('applied');
+        const withIndicators = status().managedConvarValues!;
+        expect(withIndicators).toEqual({ ...before, [indicator]: 'false' });
+        if (hasDetail) {
+            const expected = { ...withIndicators };
+            delete expected[KEY];
+            expect(keep(true).managedConvarValues).toEqual(expected);
+        }
+        const selected = status().managedConvarValues;
+        write(STOCK);
+        expect(reapplyWipedPerformanceConfig(gameRoot).state).toBe('applied');
+        expect(status().managedConvarValues).toEqual(selected);
+        if (hasDetail) expect(keep(false).managedConvarValues).toEqual(withIndicators);
+        removePerformanceConfig(gameRoot);
+        expect(read()).toBe(STOCK);
     });
 
     it('needs an applied preset', () => {

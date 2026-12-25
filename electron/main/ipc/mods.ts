@@ -75,6 +75,7 @@ import {
 } from '../services/unknownModDetection';
 import { downloadMod } from '../services/download';
 import { fetchAdoptedThumbnail, type AdoptedThumbnailTarget } from '../services/adoptedThumbnail';
+import { isGameBananaImageUrl } from '../utils/gamebananaImage';
 import { getModById } from '../services/modDatabase';
 import { extractArchive, isArchive, resolveInstallableVpk, type ExtractedVpk, type RejectedVpk } from '../services/extract';
 import {
@@ -202,15 +203,27 @@ function hasBodyModelDetection(mod: Mod, metadata: ModMetadata | undefined): boo
         && previous.modifiedAt === mod.installedAt && previous.sha256 === metadata?.sha256;
 }
 
+type CatalogCache = Map<string, ReturnType<typeof getModById>>;
+
 function enrichMod(
     mod: Mod,
     categoryPaths = new Map<string, CategoryPaths | undefined>(),
     sharedNsfw?: ReadonlySet<string>,
     savePatch: (metaKey: string, patch: ModMetadata) => void = setModMetadata,
+    catalog: CatalogCache = new Map(),
 ): WireMod {
     const metadata = getModMetadata(mod.metaKey) ?? {};
     const galleryOwned = isLocalMod(metadata) && !!metadata.localGroupId && hasLocalModGallery(metadata.localGroupId);
-    const nsfw = metadata.nsfw || galleryOwned && (sharedNsfw
+    // A migrated row can retain the submission ID but lose its display fields.
+    // Never persist catalog guesses or use a slot name as an identity.
+    const section = metadata.sourceSection ?? 'Mod';
+    const key = `${section}:${metadata.gameBananaId}`;
+    if (metadata.gameBananaId && (!metadata.modName?.trim() || !metadata.thumbnailUrl) && !catalog.has(key)) {
+        catalog.set(key, getModById(metadata.gameBananaId, section));
+    }
+    const cached = catalog.get(key);
+    const preview = isGameBananaImageUrl(cached?.thumbnailUrl) ? cached.thumbnailUrl : undefined;
+    const nsfw = metadata.nsfw || cached?.isNsfw || galleryOwned && (sharedNsfw
         ? sharedNsfw.has(metadata.localGroupId!)
         : Object.values(loadMetadata()).some(peer => peer.localGroupId === metadata.localGroupId && peer.nsfw));
     const isUnknown =
@@ -260,8 +273,8 @@ function enrichMod(
         outdatedVdata: outdatedVdataSnapshot(mod.path),
         staleModels: staleModelsSnapshot(mod.path),
         // Use the stored mod name from GameBanana if available
-        name: metadata.modName || mod.name,
-        thumbnailUrl: galleryOwned ? localModGalleryThumbnail(metadata.localGroupId!) : metadata.thumbnailUrl,
+        name: metadata.modName?.trim() ? metadata.modName : cached?.name || mod.name,
+        thumbnailUrl: galleryOwned ? localModGalleryThumbnail(metadata.localGroupId!) : metadata.thumbnailUrl || preview,
         ...(galleryOwned ? { hasLocalGallery: true } : {}),
         audioUrl: metadata.audioUrl,
         gameBananaId: metadata.gameBananaId,
@@ -309,14 +322,14 @@ function enrichMod(
     };
 }
 
-function enrichMods(mods: readonly Mod[], categoryPaths = new Map<string, CategoryPaths | undefined>()): WireMod[] {
+function enrichMods(mods: readonly Mod[], categoryPaths = new Map<string, CategoryPaths | undefined>(), catalog: CatalogCache = new Map()): WireMod[] {
     return withMetadataSnapshot(() => {
         const sharedNsfw = new Set(Object.values(loadMetadata()).filter(meta => meta.localGroupId && meta.nsfw).map(meta => meta.localGroupId!));
         // Classifying a new library patches every mod. Saving rewrites the whole
         // sidecar, so collect the patches and write it once.
         const patches: [string, ModMetadata][] = [];
         try {
-            return mods.map(mod => enrichMod(mod, categoryPaths, sharedNsfw, (key, patch) => patches.push([key, patch])));
+            return mods.map(mod => enrichMod(mod, categoryPaths, sharedNsfw, (key, patch) => patches.push([key, patch]), catalog));
         } finally {
             if (patches.length) {
                 const metadata = loadMetadata();
@@ -448,6 +461,7 @@ ipcMain.handle('get-mods', async (): Promise<Mod[]> => {
     let mods = await scanModsAfterMutations(deadlockPath);
     assertActiveModInstallation(deadlockPath, devMode);
     const categoryPaths = new Map<string, CategoryPaths | undefined>();
+    const catalog: CatalogCache = new Map();
     const categoriesByMod = new Map<string, { id: number; name: string } | undefined>();
     // Repair saved categories using existing catalog data. Unchanged entries
     // need no write; library loads never fetch individual mod details.
@@ -456,6 +470,7 @@ ipcMain.handle('get-mods', async (): Promise<Mod[]> => {
         const key = `${section}:${metadata.gameBananaId}`;
         if (categoriesByMod.has(key)) return categoriesByMod.get(key);
         const cached = getModById(metadata.gameBananaId!, section);
+        catalog.set(key, cached);
         const model = categoryModelForSection(section);
         if (!categoryPaths.has(model)) categoryPaths.set(model, readCachedCategoryPaths(model));
         const id = cached?.subCategoryId ?? cached?.categoryId;
@@ -498,7 +513,7 @@ ipcMain.handle('get-mods', async (): Promise<Mod[]> => {
         categoryPaths.clear();
     }
     ensureMetadataRecoveryResolved(deadlockPath);
-    const enriched = enrichMods(visible, categoryPaths);
+    const enriched = enrichMods(visible, categoryPaths, catalog);
     notifyModChanges();
     void checkOutdatedVdata(deadlockPath, visible.map((m) => m.path));
     if (settings.verboseModTrace) {

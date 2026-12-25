@@ -27,7 +27,7 @@ export function buildProfileApplyPlan(profile: Profile, mods: Mod[], getMeta: Me
             return !entry.sha256 && mod.fileName === entry.fileName;
         });
         let status: ProfileApplyEntry['status'] = 'matched';
-        if (candidates.length > 1 && !candidates.some((mod) => mod.fileName === entry.fileName &&
+        if (resolution.via !== 'hash' && candidates.length > 1 && !candidates.some((mod) => mod.fileName === entry.fileName &&
             candidates.filter((candidate) => candidate.fileName === mod.fileName).length === 1)) {
             status = 'ambiguous';
         } else if (!resolution.mod) {
@@ -71,7 +71,7 @@ export function buildProfileApplyPlan(profile: Profile, mods: Mod[], getMeta: Me
         toEnable: mods.filter(mod => !mod.enabled && matches.get(mod.id)?.enabled).map(mod => mod.name),
         toDisable: mods.filter(mod => mod.enabled && mod.mountOrder !== -1 && !matches.get(mod.id)?.enabled).map(mod => mod.name),
         localMods: mods.filter(mod => mod.mountOrder !== -1 && !mod.activationDormant).map(mod => ({ id: mod.id, name: mod.name, fileName: mod.fileName })) };
-    return { preview, matches };
+    return { preview, matches, rank };
 }
 
 export function assertProfileReview(preview: ProfileApplyPreview, reviewToken?: string): void {

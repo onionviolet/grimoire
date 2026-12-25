@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Profile, ProfileMod } from '../../../src/types/electron';
 import type { Mod } from '../../../src/types/mod';
 import { assertProfileReview, buildProfileApplyPlan } from './profileApplyPlan';
-import type { VpkIndexMeta } from './profileResolver';
+import { dedupeEnabledForProfile, type VpkIndexMeta } from './profileResolver';
 
 const mod = (id: string, extra: Partial<Mod> = {}): Mod => ({
     id, metaKey: id, fileName: `${id}.vpk`, name: id, path: `/mods/${id}.vpk`,
@@ -16,6 +16,39 @@ const plan = (saved: Profile, mods: Mod[], metadata: Record<string, VpkIndexMeta
     buildProfileApplyPlan(saved, mods, (key) => metadata[key]);
 
 describe('profile apply review', () => {
+    it('keeps an unstamped sibling whose inferred rank would collide with a stamped file', () => {
+        const mods = [mod('small'), mod('large', { size: 50 })];
+        expect(dedupeEnabledForProfile(mods, key => ({
+            gameBananaId: 8, gameBananaFileId: 20, vpkIndex: key === 'small' ? 1 : undefined,
+        }))).toEqual(mods);
+    });
+
+    it('matches reinstalled siblings by unique content even when slots and indexes trade places', () => {
+        const common = { gameBananaId: 8, gameBananaFileId: 20 };
+        const a = 'a'.repeat(64), b = 'b'.repeat(64);
+        const saved = profile([
+            { ...common, fileName: 'left.vpk', sha256: a, vpkIndex: 0 },
+            { ...common, fileName: 'right.vpk', sha256: b, vpkIndex: 1, enabled: false },
+        ]);
+        const metadata = { left: { ...common, sha256: b, vpkIndex: 0 }, right: { ...common, sha256: a, vpkIndex: 1 } };
+        for (const mods of [[mod('left'), mod('right')], [mod('right'), mod('left')]]) {
+            const result = plan(saved, mods, metadata);
+            expect(result.matches.get('right')).toBe(saved.mods[0]);
+            expect(result.matches.get('left')).toBe(saved.mods[1]);
+            expect(result.preview.issues).toEqual([]);
+        }
+    });
+
+    it('resolves equal-size legacy siblings after a rename without guessing between copies', () => {
+        const common = { gameBananaId: 8, gameBananaFileId: 20 };
+        const saved = profile([{ ...common, sha256: 'aa' }]);
+        const mods = [mod('a'), mod('b')];
+        const metadata = { a: { ...common, sha256: 'bb' }, b: { ...common, sha256: 'AA' } };
+        expect(plan(saved, mods, metadata).preview.entries[0]).toMatchObject({ modId: 'b', status: 'matched' });
+        metadata.a.sha256 = 'aa';
+        expect(plan(saved, mods, metadata).preview.entries[0].status).toBe('ambiguous');
+    });
+
     it('binds explicit local mappings to the review and rejects duplicate or disappeared targets', () => {
         const saved = profile([{ fileName: 'missing.vpk' }]);
         const mods = [mod('local')];

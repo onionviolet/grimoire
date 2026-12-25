@@ -23,6 +23,8 @@ import { visibleInstalledMods } from '../lib/visibleMods';
 import { installedModRequirements, modRequirementRefs, requiredModClosure } from '../lib/modRequirements';
 import { requestRequirementToggle, useRequirementsStore, type RequirementToggleChoice, type RequirementToggleSession } from './requirementsStore';
 import {
+  PAUSED_HEROES_KEY,
+  readPausedHeroes,
   SHUFFLE_ON_LAUNCH_KEY,
   SHUFFLE_INCLUDE_VANILLA_KEY,
   SOUND_SHUFFLE_INCLUDED_KEY,
@@ -362,6 +364,8 @@ interface AppState {
   // mirrored to localStorage so the Locker and launch path share one source of truth. See
   // src/lib/lockerRandomizer.ts.
   shuffleOnLaunch: boolean;
+  pausedShuffleHeroes: Set<string>;
+  toggleHeroShufflePaused: (name: string) => void;
   shuffleIncluded: Set<string>;
   shuffleVariants: Map<string, VariantChoice>;
   shuffleIncludeVanilla: boolean;
@@ -593,6 +597,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   soundVolume: readPersistedSoundVolume(),
   previewAudioPlaying: false,
   shuffleOnLaunch: readStoredShuffleOnLaunch(),
+  pausedShuffleHeroes: readPausedHeroes(),
+  toggleHeroShufflePaused: (name) => {
+    const pausedShuffleHeroes = new Set(get().pausedShuffleHeroes);
+    if (pausedShuffleHeroes.has(name)) pausedShuffleHeroes.delete(name);
+    else pausedShuffleHeroes.add(name);
+    try { localStorage.setItem(PAUSED_HEROES_KEY, JSON.stringify([...pausedShuffleHeroes])); } catch { /* Session only */ }
+    set({ pausedShuffleHeroes });
+  },
   shuffleIncluded: readStoredShuffleIncluded(),
   shuffleVariants: readStoredShuffleVariants(),
   shuffleIncludeVanilla: readStoredShuffleIncludeVanilla(),
@@ -1327,6 +1339,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   runLaunchShuffle: async (): Promise<{ failures: number }> => {
     const { shuffleOnLaunch, shuffleIncluded, soundShuffleIncluded, cardShuffleIncluded, foundryShuffleIncluded } = get();
     if (!shuffleOnLaunch || (shuffleIncluded.size === 0 && soundShuffleIncluded.size === 0 && cardShuffleIncluded.size === 0 && foundryShuffleIncluded.size === 0)) return { failures: 0 };
+    // Isolation compares a fixed set against its baseline. Keep every pool
+    // armed, but do not change the trial or invalidate its restore token.
+    if (await api.getModIsolationSession()) return { failures: 0 };
     let heroList: HeroCategory[] = [];
     try {
       heroList = buildHeroList(await api.getGamebananaCategories('ModCategory'));
@@ -1343,7 +1358,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     // derived from the mods state after any in-flight manual toggle has settled,
     // not from a pre-launch snapshot that a concurrent rename could invalidate.
     return enqueueToggle(async () => {
-      const { mods: allMods, shuffleIncluded: included, shuffleVariants: variants, soundShuffleIncluded: soundIncluded, shuffleIncludeVanilla: includeVanilla, cardShuffleIncluded, foundryShuffleIncluded: foundryIncluded } = get();
+      const { mods: allMods, pausedShuffleHeroes, shuffleIncluded: included, shuffleVariants: variants, soundShuffleIncluded: soundIncluded, shuffleIncludeVanilla: includeVanilla, cardShuffleIncluded, foundryShuffleIncluded: foundryIncluded } = get();
       const mods = visibleInstalledMods(allMods);
       // The Foundry pool is resolved FIRST and owns every mod it manages. A
       // Foundry sound swap is also `isLockerManagedSound`, so without this the
@@ -1354,8 +1369,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       const foundryOwned = new Set([...foundry.enableIds, ...foundry.disableIds]);
       const lockerMods = foundryOwned.size ? mods.filter((mod) => !foundryOwned.has(mod.id)) : mods;
       const loadedFiles = readStoredShuffleLoadedFiles();
-      const plan = planLaunchShuffle({ mods: lockerMods, heroList, included, variants, loadedFiles, soundIncluded, includeVanilla });
-      const cardChoices = planCardShuffle(cardShuffleIncluded);
+      const plan = planLaunchShuffle({ pausedHeroes: pausedShuffleHeroes, mods: lockerMods, heroList, included, variants, loadedFiles, soundIncluded, includeVanilla });
+      const cardChoices = planCardShuffle(cardShuffleIncluded).filter(choice => !pausedShuffleHeroes.has(choice.heroName));
       const enableIds = [...plan.enableIds, ...foundry.enableIds];
       const disableIds = [...plan.disableIds, ...foundry.disableIds];
       let failures = 0;

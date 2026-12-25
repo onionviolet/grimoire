@@ -33,6 +33,7 @@ export interface SyncProgress {
 }
 
 let isSyncing = false;
+const failedSections = new Set<string>();
 const pendingHeadRequests = new Map<string, Promise<void>>();
 
 /**
@@ -45,13 +46,14 @@ export function isSyncInProgress(): boolean {
 /**
  * Get sync status for all sections
  */
-export function getSyncStatus(): Record<string, { lastSync: number; count: number } | null> {
-    const status: Record<string, { lastSync: number; count: number } | null> = {};
+export function getSyncStatus(): Record<string, { lastSync: number; count: number; failed?: boolean } | null> {
+    const status: Record<string, { lastSync: number; count: number; failed?: boolean } | null> = {};
     for (const section of SECTIONS) {
         const state = getSyncState(section);
-        if (state) {
+        if (state || failedSections.has(section)) {
             status[section] = {
-                lastSync: state.lastSync,
+                ...(failedSections.has(section) ? { failed: true } : {}),
+                lastSync: state?.lastSync ?? 0,
                 count: getModCount(section),
             };
         } else {
@@ -132,6 +134,11 @@ async function syncSection(section: SectionType): Promise<void> {
         // First fetch to get total count
         const first = await fetchSubmissions(section, 1, SYNC_PER_PAGE);
         totalCount = first.totalCount;
+        // A provider error can be a 200 JSON response with no records.
+        // Never advance freshness over an empty or incomplete mirror.
+        if (!first.records.length || !Number.isSafeInteger(totalCount) || totalCount < first.records.length) {
+            throw new Error(`Invalid catalog response for ${section}`);
+        }
         const totalPages = Math.ceil(totalCount / SYNC_PER_PAGE);
 
         console.debug(`[SyncService] ${section}: Total ${totalCount} mods, ${totalPages} pages`);
@@ -153,6 +160,7 @@ async function syncSection(section: SectionType): Promise<void> {
         // Fetch remaining pages
         for (page = 2; page <= totalPages; page++) {
             const response = await fetchSubmissions(section, page, SYNC_PER_PAGE);
+            if (!response.records.length) throw new Error(`Missing ${section} catalog page ${page}`);
             const mods = response.records.map(mod => mapToCache(mod, section));
             timedUpsert(section, page, mods);
             modsProcessed += mods.length;
@@ -171,6 +179,7 @@ async function syncSection(section: SectionType): Promise<void> {
             await new Promise(resolve => setTimeout(resolve, 100));
         }
 
+        if (modsProcessed < totalCount) throw new Error(`Incomplete ${section} catalog`);
         // Update sync state
         updateSyncState({
             section,
@@ -178,6 +187,7 @@ async function syncSection(section: SectionType): Promise<void> {
             totalCount,
             pagesSynced: totalPages,
         });
+        failedSections.delete(section);
         void mergeCatalogJournal();
 
         emitProgress({
@@ -191,6 +201,7 @@ async function syncSection(section: SectionType): Promise<void> {
 
         console.debug(`[SyncService] ${section}: Sync complete, ${modsProcessed} mods cached`);
     } catch (error) {
+        failedSections.add(section);
         console.error(`[SyncService] ${section}: Sync error`, error);
         emitProgress({
             section,
@@ -250,6 +261,7 @@ export async function syncCatalogHead(sections: readonly string[] = SECTIONS): P
             await pending;
         } catch (err) {
             // Retain the existing mirror and try the remaining selected sections.
+            emitProgress({ section, currentPage: 1, totalPages: 1, modsProcessed: 0, totalMods: 0, phase: 'error', error: String(err) });
             console.warn(`[SyncService] ${section}: head sync failed`, err);
             failure = err;
         } finally {
@@ -272,14 +284,16 @@ export async function syncAllSections(): Promise<void> {
     console.debug('[SyncService] Starting full sync for all sections');
 
     try {
+        const failed: string[] = [];
         for (const section of SECTIONS) {
             try {
                 await syncSection(section);
             } catch (err) {
-                // Log error but continue with other sections
+                failed.push(section);
                 console.error(`[SyncService] Failed to sync ${section}, continuing with others:`, err);
             }
         }
+        if (failed.length) throw new Error(`Catalog sync failed for ${failed.join(', ')}`);
         console.debug('[SyncService] Full sync complete');
     } finally {
         isSyncing = false;
@@ -313,7 +327,7 @@ export async function syncSingleSection(section: string): Promise<void> {
 export function needsSync(): boolean {
     for (const section of SECTIONS) {
         const state = getSyncState(section);
-        if (!state) return true;
+        if (!state || failedSections.has(section) || state.totalCount <= 0) return true;
 
         // Consider stale if older than 24 hours
         const staleThreshold = 24 * 60 * 60; // 24 hours in seconds

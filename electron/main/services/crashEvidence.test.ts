@@ -38,6 +38,18 @@ describe('fatal crash diagnostics', () => {
             .toMatchObject({ entry: 'panorama/layout/citadel_hud_top_bar_player.vxml_c' });
     });
 
+    it('attributes wrapped child failures to the explicitly named layout, never nearby paths', () => {
+        const fatal = "FATAL ERROR: Unable to find child 'BotDrillDropdown'";
+        expect(fatalResourceError(fatal + '\nin layout file: panorama/layout/menu.vxml_c'))
+            .toMatchObject({ entry: 'panorama/layout/menu.vxml_c' });
+        expect(fatalResourceError(fatal + " in layout file:\n'file://{resources}/layout/menu.xml'"))
+            .toMatchObject({ entry: 'panorama/layout/menu.vxml_c' });
+        expect(fatalResourceError(fatal + "\nWarning: 'panorama/layout/elsewhere.xml'")).toBeNull();
+        expect(fatalResourceError(fatal + ' in layout file panorama/layout/../bad.xml')).toBeNull();
+        expect(fatalResourceError(fatal + ' in layout file scripts/data.vdata')).toBeNull();
+        expect(fatalResourceError(fatal + ' in layout a.xml in layout panorama/layout/b.xml')).toBeNull();
+    });
+
     it('reads a required layout the engine marks corrupt (Dec 14 startup crash, real dump lines)', () => {
         const comments = [
             "Assert( Content being marked corrupt.  bMissingFilesOnly = false, pFile specified as 'file://{resources}/layout/hud.xml', reason: 'Failed to load a layout that is required.' ) basefilesystem.cpp(6414)",

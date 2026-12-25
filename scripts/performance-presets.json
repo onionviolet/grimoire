@@ -30,14 +30,14 @@
     "A preset added upstream after a source's older releases records null for",
     "those releases: the file did not exist yet, so there is nothing to bundle."
   ],
-  "historyDepth": 3,
+  "historyDepth": 4,
   "$historyDepthComment": "How many upstream releases to bundle per source, newest first. --refresh prepends the new release and ages out the oldest. Raising it grows the main-process bundle by roughly 25 KB per preset per release; lowering it shortens how far a user can roll back.",
   "baseline": {
     "$comment": "Stock gameinfo.gi. Every preset is stored as a diff against this, which is what lets Grimoire patch in place instead of replacing the user's file.",
     "repo": "Sqooky/OptimizationLock",
-    "commit": "e2e9925cdd9d564a1a0bb19f28185211fb0dea75",
+    "commit": "235825230e0d1a2402fc4ce26ca2de7af5a38c0e",
     "path": "clean gameinfo.gi/gameinfo.gi",
-    "sha256": "b96954f5607e381b94b3d5ba2214bf1bcee2b65a16bb1a231b5f840586466955"
+    "sha256": "0bbe26c81b6abaaa4cab742ae4d2051974ed55657e969cb2dfc17c1fc89b0ee9"
   },
   "sources": {
     "optimizationlock": {
@@ -47,6 +47,11 @@
       "credit": "OptimizationLock by Sqooky and contributors",
       "refKind": "prose",
       "releases": [
+        {
+          "ref": "4.2",
+          "commit": "235825230e0d1a2402fc4ce26ca2de7af5a38c0e",
+          "date": "2026-12-14"
+        },
         {
           "ref": "3.4",
           "commit": "e2e9925cdd9d564a1a0bb19f28185211fb0dea75",
@@ -63,7 +68,7 @@
           "date": "2026-09-30"
         }
       ],
-      "$comment": "Upstream publishes no git tags or releases; each 'ref' is the version stated in that release's commit message and in the config's own header comment. Pins are the commit SHAs. Sqooky follows a release with fix-up pushes (3.3 was fixed by \"IWRONG VALUE\" minutes later), so each pin is the last commit of that release's push burst, not the commit titled with the version. The newest release is also the baseline pin. If Sqooky starts tagging, switch refKind to 'tag' and pin the tags' resolved SHAs. 3.4 is pinned past its push burst to e2e9925c (2026-10-05): those later commits only reformatted the bundled files (no key changes) and added Eskay's config, and upstream still states 3.4."
+      "$comment": "Upstream publishes no git tags or releases; each 'ref' is the version stated in that release's commit message and in the config's own header comment. Pins are the commit SHAs. Sqooky follows a release with fix-up pushes (3.3 was fixed by \"IWRONG VALUE\" minutes later), so each pin is the last commit of that release's push burst, not the commit titled with the version. The newest release is also the baseline pin. If Sqooky starts tagging, switch refKind to 'tag' and pin the tags' resolved SHAs. 4.2 is the upstream default config header at 23582523. 3.4 is pinned past its push burst to e2e9925c (2026-10-05): those later commits only reformatted the bundled files (no key changes) and added Eskay's config, and upstream still states 3.4."
     },
     "optilock": {
       "repo": "dacooderr/OptiLock",
@@ -74,6 +79,11 @@
       "$verbatimVideoComment": "dacooder's README says to delete everything under DeviceID in your video.txt and paste his in whole; tested 2026-10-16, the configs only look right that way. So video.exclude (display keys) and video.max (dacooder asked for his mip bias 6/8 as shipped, not capped) do not apply to OptiLock video.txt bodies. exclude.keys/patterns and the opt-in dedupe (r_citadel_outlines follows its gameinfo.gi toggle) still apply. Display keys are restored on Remove from the sidecar's undo record, and a value changed in game afterwards is kept on reapply.",
       "refKind": "tag",
       "releases": [
+        {
+          "ref": "v6.1d",
+          "commit": "77489664c3e2367c486a81ffd62b0f3f28d3454d",
+          "date": "2026-11-01"
+        },
         {
           "ref": "v5.6",
           "commit": "95485f6369832ddbe5402375333907ce6f1696e3",
@@ -102,6 +112,7 @@
       "source": "optimizationlock",
       "path": "Sqooky's .gi/gameinfo.gi",
       "sha256": {
+        "4.2": "bf784fa056475fe4e12b2a8460f9cefc8bc48ae0033f21a570ab998de49c186b",
         "3.4": "c1e451134cd1d4d57d0f665673f9bbe732d6335c2b48ee6617079c23254222c7",
         "3.3": "dbb91f6e0ba60e9e9493fa823108036f13f2cf90997766f589296520319fb925",
         "3.2": "6bcc472f5f4132f9c39efbf88e747f266805952b3d00d8ab96bec5ae87d181f5"
@@ -116,6 +127,7 @@
       "path": "Eskay's config/gameinfo.gi",
       "$comment": "Added upstream after 3.3, so older releases are null. A minor fork of Sqooky's default that drops the far-clip and fade-distance culling (r_farz, r_mapextents, sc_fade_distance_scale_override), so no building or player pop-in.",
       "sha256": {
+        "4.2": "4bf68ba6bce1f5926b1692446d8d55aec5017f6e922bb4e02b5680a3b668aabd",
         "3.4": "c7a496cd9c4b62de03ae03f4bbfda9cd8228bf97cdd1a0824aafe441809dd3ba",
         "3.3": null,
         "3.2": null
@@ -134,11 +146,13 @@
         "3.2": "test_cfg/gameinfo.gi"
       },
       "sha256": {
+        "4.2": "1bd1c76af18e3a49335629e634da3e1a9422fe1db2ed6677c631baef221e6698",
         "3.4": "b6419de8e6aa5fede1e0e70f0ff6fa18c43c7f6ab884f0ec26bf30c418f368c4",
         "3.3": "b7b2d540fdb74d91ca8544cb50354ca6ef1cc78dd9a24bc59ad0f5180e29abe1",
         "3.2": "93a375143673eae81e98adb0ddf7f24aeeb428a9bd7c696717d2db6ddaf46808"
       },
       "videoSha256": {
+        "4.2": "3eac767a751db000ba2400c07eeb2bd1dd509a60a35f33ceb4f29ff0954f26f3",
         "3.4": "3eac767a751db000ba2400c07eeb2bd1dd509a60a35f33ceb4f29ff0954f26f3",
         "3.3": "3eac767a751db000ba2400c07eeb2bd1dd509a60a35f33ceb4f29ff0954f26f3",
         "3.2": "3eac767a751db000ba2400c07eeb2bd1dd509a60a35f33ceb4f29ff0954f26f3"
@@ -153,6 +167,7 @@
       "source": "optimizationlock",
       "path": "boot's maxium fps config/gameinfo.gi",
       "sha256": {
+        "4.2": "f09e6cea24a0f01b549d3b0b87277de51a7f0f1802305cfb9e6da63bce2d2a09",
         "3.4": "f09e6cea24a0f01b549d3b0b87277de51a7f0f1802305cfb9e6da63bce2d2a09",
         "3.3": "f09e6cea24a0f01b549d3b0b87277de51a7f0f1802305cfb9e6da63bce2d2a09",
         "3.2": "f09e6cea24a0f01b549d3b0b87277de51a7f0f1802305cfb9e6da63bce2d2a09"
@@ -166,6 +181,7 @@
       "source": "optimizationlock",
       "path": "kaizuchanerus minimum spec/gameinfo.gi",
       "sha256": {
+        "4.2": "d90c4cdc6cfec6d10d113f8b67164a6358127a73f8c04051d924ce85d5885724",
         "3.4": "46abb89c15bebdabef6234959cbe597df289176d3e2a19cf826381107e103bc6",
         "3.3": "e85b31c337752597faaf25a4e628d687f67684fdf5284607141b13e2554c7b74",
         "3.2": "e1a58a6dc07df47a0e08bdc031fefec90da89070094e5c4a248872bc020cc80d"
@@ -186,11 +202,13 @@
         "v4.0d": "OptiLock FPS Preset/gameinfo.gi"
       },
       "sha256": {
+        "v6.1d": "2c2ea84fa48bbdaaaea1d9b516b41eb6487371fb530cdd7edf1c6bebb94990b1",
         "v5.6": "2397d40e611fedd071c0fe2118dc64a92e49d4bbb98aa92f7cd1cde74996ac8d",
         "v5.5": "ec6c180e3324bd514f20d41c6783b21cce0b93b13faf0c3dad45dc6b208e3b17",
         "v5.2": "eb536ee8ae87a121d3769e2f516d144fc47d77cd37fc79e568c162e836c98969"
       },
       "videoSha256": {
+        "v6.1d": "5294c63ce0e371ae2696dfc1f2e6acf84c4601cc8d7d39f0f1398719dba8825d",
         "v5.6": "d8530b937e4075900162dccb1fca216f2bc535f569cb9e40295a400bdc3d0593",
         "v5.5": "d8530b937e4075900162dccb1fca216f2bc535f569cb9e40295a400bdc3d0593",
         "v5.2": "d8530b937e4075900162dccb1fca216f2bc535f569cb9e40295a400bdc3d0593"
@@ -210,11 +228,13 @@
         "v4.0d": "OptiLock Max FPS Preset/gameinfo.gi"
       },
       "sha256": {
+        "v6.1d": "3a7b171b10d85ae18adafcec90926e2967092496db4bd8b3973e04c1a70feda2",
         "v5.6": "f1062402dfea81891a0e8444fb9dff6f1728b97f23918dc21f678e59cdf99cde",
         "v5.5": "53575dca846da5dd743f821f241813c35db30f605ce03605c581ca18cf38a180",
         "v5.2": "1245876877243994ba181b03b3f93124c5fc1c545d403f8513aef62f8e45f305"
       },
       "videoSha256": {
+        "v6.1d": "bc61a54bb9de14c57d3b84a10983b0f7f1b0ac9946f44e57a18bac1326d99b60",
         "v5.6": "3c2a9b5658e02d87f493b2da4c9f79909baaf2b4fe9cbc2ef235bf73e770238a",
         "v5.5": "3c2a9b5658e02d87f493b2da4c9f79909baaf2b4fe9cbc2ef235bf73e770238a",
         "v5.2": "3c2a9b5658e02d87f493b2da4c9f79909baaf2b4fe9cbc2ef235bf73e770238a"
@@ -227,11 +247,12 @@
       "tier": "ultraPotato",
       "source": "optilock",
       "path": "OptiLock Ultra Potato Config/gameinfo.gi",
-      "$comment": "Added upstream in v5.5 as 'OptiLock Ultra Potato Config (No Shadows)' with one video.txt; v5.6 dropped the suffix from the folder and shipped two video.txt files, the original renamed to 'video(No Shadows).txt' plus a 'video(Shadows).txt' that is byte-identical to the Potato Config's video.txt. Its gameinfo.gi is the Potato Config pushed further: tracers off, particle draw distance 5000 (Potato: 150000), impact effects off, character decals at 16px.",
+      "$comment": "Added upstream in v5.5 as 'OptiLock Ultra Potato Config (No Shadows)' with one video.txt; v5.6 dropped the suffix from the folder and shipped two video.txt files, the original renamed to 'video(No Shadows).txt' plus a 'video(Shadows).txt' that is byte-identical to the Potato Config's video.txt. In v6.1d the shadows file is video.txt. Its gameinfo.gi is the Potato Config pushed further: tracers off, particle draw distance 5000 (Potato: 150000), impact effects off, character decals at 16px.",
       "pathByRef": {
         "v5.5": "OptiLock Ultra Potato Config (No Shadows)/gameinfo.gi"
       },
       "sha256": {
+        "v6.1d": "ac46951a8d1ba878dd4ecd3f78588125094aa937342ecfdb00a03cab136baf02",
         "v5.6": "74c77d56c04b901ee4aa4c41ccb92dca773156064cf918be43725190dd81db97",
         "v5.5": "a550289cd34fe388221359c3167fb2d2b65d233b432199943dd3b4a6a4f9d20b",
         "v5.2": null
@@ -244,6 +265,7 @@
             "v5.5": "video.txt"
           },
           "sha256": {
+            "v6.1d": "e7952b87befac30b3fd1d0268d6b2113017acb10e7844a0ad116dc0a4dbd73ca",
             "v5.6": "181bc312c6a5de6c87cc368e8d6c6e9498a9d3f0373959a119de38adf5c400b1",
             "v5.5": "181bc312c6a5de6c87cc368e8d6c6e9498a9d3f0373959a119de38adf5c400b1",
             "v5.2": null
@@ -251,8 +273,13 @@
         },
         {
           "id": "shadows",
-          "file": "video(Shadows).txt",
+          "file": "video.txt",
+          "fileByRef": {
+            "v5.6": "video(Shadows).txt",
+            "v5.5": "video(Shadows).txt"
+          },
           "sha256": {
+            "v6.1d": "241679d9a503791c56df43719314fccbd5c4b830db6110df219d5913872dba35",
             "v5.6": "3c2a9b5658e02d87f493b2da4c9f79909baaf2b4fe9cbc2ef235bf73e770238a",
             "v5.5": null,
             "v5.2": null
@@ -510,6 +537,11 @@
       {
         "key": "citadel_unit_status_allies_see_thru_walls_max_distance",
         "group": "visibility"
+      },
+      {
+        "key": "citadel_unit_status_healthbar_highlight_speed",
+        "group": "visibility",
+        "why": "Health bar highlight timing affects how players read damage. Keep it individually selectable."
       },
       {
         "key": "citadel_unit_status_hide_names",

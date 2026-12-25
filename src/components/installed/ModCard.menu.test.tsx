@@ -470,7 +470,7 @@ describe('installed card menu mounting', () => {
     expect(onViewDetails).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps Choose files as the local group picker action', async () => {
+  it('shows that the local group picker supports renaming', async () => {
     const onOpenPicker = vi.fn();
     input = { ...input, onOpenDetails: onOpenPicker, group: {
       variantCount: 2, enabledCount: 1, enabledLabels: [], onOpenPicker, opensPicker: true,
@@ -478,10 +478,10 @@ describe('installed card menu mounting', () => {
     await act(async () => root.render(<ModCard {...input} />));
     expect(host.querySelector('[aria-label="installed.card.chooseFilesFor"]')).not.toBeNull();
     await openMenu('context');
-    expect(menuItemLabels()).toContain('installed.card.chooseFiles');
+    expect(menuItemLabels()).toContain('installed.card.filesAndRename');
     expect(menuItemLabels()).not.toContain('installed.card.viewDetails');
     expect(menuItemLabels()).not.toContain('installed.card.ungroupVariants');
-    const files = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === 'installed.card.chooseFiles')!;
+    const files = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === 'installed.card.filesAndRename')!;
     await act(async () => files.click());
     expect(onOpenPicker).toHaveBeenCalledOnce();
   });

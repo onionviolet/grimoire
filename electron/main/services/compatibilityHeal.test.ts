@@ -28,7 +28,7 @@ vi.mock('./vpk', () => ({
     parseVpkDirectoriesAsync: async () => h.trees,
 }));
 
-import { repairModCompatibility, hasOtherAnimationOverrides } from './compatibilityHeal';
+import { repairModCompatibility, hasOtherAnimationOverrides, fileHash } from './compatibilityHeal';
 
 const entry = 'scripts/abilities.vdata_c';
 let dir = '';
@@ -59,13 +59,16 @@ it('keeps a durable original backup, replaces the archive and updates profile id
     if (result.kind !== 'repaired') throw new Error('Expected a repair');
     expect(await fs.readFile(result.backupPath, 'utf8')).toBe('original');
     expect(await fs.readFile(h.path, 'utf8')).toBe('repaired');
-    expect(h.setHash).toHaveBeenCalled();
+    const game = await fs.stat(join(dir, 'pak01_dir.vpk'));
+    expect(h.setHash).toHaveBeenCalledWith(expect.any(String), { compatibilityRepair: {
+        original: await fileHash(result.backupPath), repaired: await fileHash(h.path),
+        gameSize: game.size, gameMtime: game.mtimeMs,
+    } }, h.path);
     expect(h.retarget).toHaveBeenCalledWith('old', 'new');
     await expect(fs.stat(h.staged)).rejects.toThrow();
 });
 
 it('rejects a changed source or different rebuilt output before replacing an approved mod', async () => {
-    const { fileHash } = await import('./compatibilityHeal');
     const approved = { validate: vi.fn(), sourceHash: 'stale', resultHash: 'unexpected' };
     await expect(repairModCompatibility(dir, 'skin', approved)).rejects.toThrow('selected mod changed');
     expect(h.run).not.toHaveBeenCalled();

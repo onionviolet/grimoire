@@ -87,6 +87,21 @@ describe('sanitize', () => {
         expect(out).toBe(String.raw`Z:\home\<user>\.steam\steam\steamapps and Z:\\home\\<user>\\x and Z:/home/<user>/y`);
     });
 
+    it('redacts mixed separators, case and other users with spaces in diagnostic paths', () => {
+        const out = sanitize(String.raw`file:///D:/users/Other Person/AppData/x C:\Users\Other Person/Documents/a /Users/Other Person/Library/x`);
+        expect(out).not.toMatch(/Other|Person/);
+        expect(out).toContain('/AppData/x');
+        expect(out).toContain('/Documents/a');
+        expect(out).toContain('/Library/x');
+    });
+
+    it('does not expose the suffix of another account sharing the home prefix', () => {
+        homedir.mockReturnValueOnce(String.raw`C:\Users\Ann`);
+        homedir.mockReturnValueOnce(String.raw`C:\Users\Ann`);
+        expect(sanitize(String.raw`C:\Users\Ann Marie\Temp`)).toBe(String.raw`C:\Users\<user>\Temp`);
+        expect(sanitize(String.raw`C:\Users\Anna\Temp`)).toBe(String.raw`C:\Users\<user>\Temp`);
+    });
+
     it('redacts SteamID3 and SteamID2 account ids', () => {
         expect(sanitize('player [U:1:12345678] joined')).toBe('player <steamid3> joined');
         expect(sanitize('owner U:1:42 and STEAM_0:1:4242')).toBe('owner <steamid3> and <steamid2>');

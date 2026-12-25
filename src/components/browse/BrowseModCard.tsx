@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Download, Eye, ThumbsUp, Volume2, VolumeX, AlertTriangle, Power, Play } from 'lucide-react';
+import { Download, Eye, ThumbsUp, Volume2, VolumeX, Clock, AlertTriangle, Power, Play } from 'lucide-react';
 import type { GameBananaMod } from '../../types/gamebanana';
 import { getModThumbnail, getSoundPreviewUrl, formatDate, isModOutdated, modContentDate } from '../../types/gamebanana';
 import { RemovedTag } from '../installed/RemovedTag';
@@ -495,12 +495,12 @@ function ModCard({ mod, installed, installedDisabled, downloading, queuePosition
               )}
               {!installed && isOutdated && (
                 <Tag
-                  tone="warning"
+                  tone="neutral"
                   variant="overlay"
-                  icon={AlertTriangle}
+                  icon={Clock}
                   title={t('browse.card.lastUpdated', { date: formatDate(modContentDate(mod)) })}
                 >
-                  {t('browse.card.outdated')}
+                  {formatDate(modContentDate(mod))}
                 </Tag>
               )}
             </div>
@@ -538,11 +538,11 @@ function ModCard({ mod, installed, installedDisabled, downloading, queuePosition
             </div>
             {modContentDate(mod) > 0 && isModOutdated(modContentDate(mod)) && (
               <IconText
-                icon={AlertTriangle}
-                className="mt-1 max-w-full text-state-warning text-sm"
+                icon={Clock}
+                className="mt-1 max-w-full text-text-secondary text-sm"
                 iconClassName="browse-meta-icon"
               >
-                <span className="truncate">{t('browse.card.outdatedPrefix')}{formatDate(modContentDate(mod))}</span>
+                <span className="truncate">{t('browse.card.lastUpdated', { date: formatDate(modContentDate(mod)) })}</span>
               </IconText>
             )}
           </div>
@@ -566,12 +566,12 @@ function ModCard({ mod, installed, installedDisabled, downloading, queuePosition
           )}
           {!installed && isOutdated && (
             <Tag
-              tone="warning"
+              tone="neutral"
               variant="overlay"
-              icon={AlertTriangle}
-              title={t('browse.card.lastUpdated', { date: formatDate(mod.dateModified) })}
+              icon={Clock}
+              title={t('browse.card.lastUpdated', { date: formatDate(modContentDate(mod)) })}
             >
-              {t('browse.card.outdated')}
+              {formatDate(modContentDate(mod))}
             </Tag>
           )}
         </div>

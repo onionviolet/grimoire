@@ -118,6 +118,8 @@ export interface ModMetadata {
      *  when that slot is still free, so re-enabling returns the mod to roughly
      *  where it was in load order. */
     lastPriority?: number;
+    /** Live byte hashes, never the embedded pre-imprint identity. */
+    compatibilityRepair?: { original: string; repaired: string; gameSize: number; gameMtime: number };
     /** Set once this VPK has been re-packed in place with a self-identifying
      *  `addoninfo.txt` embed (path B imprinting, see imprintMods.ts). A UI / idempotency
      *  hint only: it does NOT affect canonical identity (metadata.sha256 stays the

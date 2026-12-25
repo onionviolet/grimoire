@@ -1,5 +1,18 @@
 import type { ModConflict } from './api';
 
+// An ignore preference covers a whole identity pair. A submission can
+// install several VPKs with the same identity, each with its own card.
+// Resolve collisions before filtering so a narrower query keeps the same keys.
+export function conflictRowKeys(conflicts: readonly ModConflict[]) {
+  const counts = new Map<string, number>();
+  for (const { ignoreKey } of conflicts) counts.set(ignoreKey, (counts.get(ignoreKey) ?? 0) + 1);
+  return new Map(conflicts.map(conflict => {
+    const { ignoreKey, conflictType, modA, modB } = conflict;
+    const pair = !ignoreKey || counts.get(ignoreKey)! > 1 ? [modA, modB].sort() : undefined;
+    return [conflict, JSON.stringify([ignoreKey, conflictType, pair])] as const;
+  }));
+}
+
 export interface ConflictSearchCandidate {
   conflictType: 'priority' | 'file';
   details: string;

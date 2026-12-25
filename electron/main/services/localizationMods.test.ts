@@ -71,3 +71,35 @@ describe('standalone localization export', () => {
         await expect(reviewLocalizationMods('game', ['a', 'b'])).rejects.toThrow('missing');
     });
 });
+
+describe('local game text history', () => {
+    it('marks an earlier stock value after a patch and still exports a deliberate reversion', async () => {
+        const review = () => reviewLocalizationMods('game', ['a', 'b'], directory);
+        const first = await review();
+        expect(first.files[0].changes[0].candidates.every(c => !c.previousStock)).toBe(true);
+        writeFileSync(join(directory, 'pak01_dir.vpk'), vpk('Patched'));
+        writeFileSync(modA, vpk('Current'));
+        const patched = await review();
+        expect(patched.files[0].changes[0].candidates).toEqual([
+            { value: 'Current', sourceIds: ['a'], previousStock: true },
+            { value: 'B', sourceIds: ['b'] },
+        ]);
+        expect(await review()).toEqual(patched);
+        const exported = join(directory, 'reverted_dir.vpk');
+        writeFileSync(exported, await buildLocalizationMods('game', ['a', 'b'], patched.reviewToken,
+            [{ path, key: 'Hero', sourceModId: 'a' }]));
+        expect(readLocalizationVpkEntry(exported, path)).toEqual(doc('Current'));
+    });
+
+    it('never learns user overrides as game text and tolerates an unavailable cache', async () => {
+        mkdirSync(join(directory, 'resource/localization'), { recursive: true });
+        writeFileSync(join(directory, path), doc('Loose'));
+        await reviewLocalizationMods('game', ['a', 'b'], directory);
+        rmSync(join(directory, path));
+        writeFileSync(modA, vpk('Loose'));
+        for (const root of [directory, modB]) {
+            const result = await reviewLocalizationMods('game', ['a', 'b'], root);
+            expect(result.files[0].changes[0].candidates.some(c => c.previousStock)).toBe(false);
+        }
+    });
+});

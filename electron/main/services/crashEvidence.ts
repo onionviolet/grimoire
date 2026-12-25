@@ -23,6 +23,7 @@ export function crashResourcePath(value: string): string | null {
     let path = value.replace(/\\/g, '/').toLowerCase();
     path = path.replace(/^file:\/\/\{resources\}\//, 'panorama/').replace(/^s2r:\/\//, '');
     if (!/^(panorama\/layout|scripts)\/[a-z0-9_./-]+$/.test(path) || path.split('/').includes('..')) return null;
+    if (path.endsWith('.vxml')) path += '_c';
     if (path.endsWith('.xml')) path = path.slice(0, -4) + '.vxml_c';
     if (path.endsWith('.vdata')) path += '_c';
     return /\.(vxml_c|vdata_c)$/.test(path) ? path : null;
@@ -68,10 +69,22 @@ export function scriptError(comments: string): string | null {
 export function fatalResourceError(comments: string): Pick<CrashEvidence, 'entry' | 'error'> | null {
     if (scriptError(comments)) return null;
     const lines = comments.replace(/\0/g, '').split(/\r?\n/);
-    for (const line of lines) {
+    for (const [index, line] of lines.entries()) {
         const fatal = fatalStart(line);
         if (fatal === -1) continue;
-        const message = line.slice(fatal).slice(0, 1200);
+        let message = line.slice(fatal).slice(0, 1200);
+        // Child IDs can look like paths. Only attribute the layout explicitly
+        // named by the engine, including its wrapped continuation line.
+        if (/unable to find child\b/i.test(message)) {
+            const next = lines[index + 1]?.trim() ?? '';
+            if (/^(?:in\s+)?layout(?: file)?\s*:?$/i.test(message.split(/['"]/).at(-1)?.trim() ?? '') ||
+                /^in layout\b/i.test(next)) message += ' ' + next.slice(0, 400);
+            const layout = message.match(/\bin layout(?: file)?\s*:?\s*['"]?([^'"\s,;()]+)/i);
+            const entry = layout && crashResourcePath(layout[1].replace(/\.$/, ''));
+            if (!entry?.startsWith('panorama/layout/')) continue;
+            if (message.match(/\bin layout\b/gi)?.length !== 1) continue;
+            return { entry, error: message };
+        }
         for (const quote of message.matchAll(/['"]([^'"\r\n]+)['"]/g)) {
             const entry = crashResourcePath(quote[1]);
             if (!entry) continue;

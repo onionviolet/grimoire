@@ -1404,6 +1404,10 @@ export function conflictPairKey(a: string, b: string): string {
 export type { Profile, ProfileMod, ProfileCrosshairSettings, ApplyProfileResult } from '../types/electron';
 import type { GameinfoStatus, Profile, ProfileCrosshairSettings, ApplyProfileResult, ProfileApplyPreview, PerformanceConfigStatus, GameConvarAvailability, PerformancePresetSummary, PerformanceLatestInfo, EditorCandidate, LockerImageVariant, LockerImageEdit, CropRect } from '../types/electron';
 
+export function compareProfileHud(id: string) {
+  return window.electronAPI.compareProfileHud(id);
+}
+
 export async function getProfiles(): Promise<Profile[]> {
   return window.electronAPI.getProfiles();
 }

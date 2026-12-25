@@ -8,7 +8,7 @@ import { useRequirementsStore } from '../../stores/requirementsStore';
 import { useInstalledIssuesStore } from '../../stores/installedIssuesStore';
 import { useToastStore } from '../../stores/toastStore';
 import { collectInstalledIssueGroups, installedIssuesScope } from '../../lib/installedIssues';
-import { healModAttachments, repairModCompatibility, revealPath, reviewModCompatibility } from '../../lib/api';
+import { compareProfileHud, getProfiles, healModAttachments, repairModCompatibility, revealPath, reviewModCompatibility } from '../../lib/api';
 import type { CompatibilityReview } from '../../lib/modCompatibility';
 import type { AppSettings, Mod } from '../../types/mod';
 
@@ -18,6 +18,7 @@ vi.mock('react-i18next', () => ({
 }));
 vi.mock('../../i18n', () => ({ default: { t: (key: string) => key }, applyLanguagePreference: vi.fn() }));
 vi.mock('../../lib/api', () => ({
+  getProfiles: vi.fn(), compareProfileHud: vi.fn(),
   healModAttachments: vi.fn(), repairModCompatibility: vi.fn(), revealPath: vi.fn(), reviewModCompatibility: vi.fn(),
   isGameRunningModLockError: (error: unknown) => String(error).includes('Game is running'),
 }));
@@ -95,6 +96,29 @@ describe('Installed issues dialog', () => {
       root.render(<InstalledIssuesModal {...props} />);
     });
   };
+
+  it('compares on demand, ignores a late result and opens isolation only on request', async () => {
+    const isolate = vi.fn();
+    const slow = deferred<Awaited<ReturnType<typeof compareProfileHud>>>();
+    vi.mocked(getProfiles).mockResolvedValue(['first', 'second'].map(id => ({ id, name: id, mods: [], createdAt: '', updatedAt: '' })));
+    vi.mocked(compareProfileHud).mockReturnValueOnce(slow.promise).mockResolvedValue({
+      unresolved: 1, total: 1, changes: [{ path: 'panorama/current', changedFile: true }],
+    });
+    await render([mod('hud')], { onIsolate: isolate });
+    expect(getProfiles).not.toHaveBeenCalled();
+    const details = [...document.querySelectorAll('details')].find(d => d.textContent?.includes('installed.issues.hudTitle'))!;
+    await act(async () => { details.open = true; details.dispatchEvent(new Event('toggle')); });
+    const select = details.querySelector('select')!;
+    for (const id of ['first', 'second']) {
+      await act(async () => { select.value = id; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    }
+    await act(async () => slow.resolve({ total: 0, unresolved: 0, changes: [] }));
+    expect(details.textContent).toContain('panorama/current');
+    expect(details.textContent).toContain('installed.issues.hudPartial');
+    expect(isolate).not.toHaveBeenCalled();
+    await act(async () => button('recovery.tools.isolationTitle').click());
+    expect(isolate).toHaveBeenCalledOnce();
+  });
 
   it('groups camera, data and unknown actions without requirement findings', async () => {
     const first = camera('a', { gameBananaId: 11, variantLabel: 'Camera variant' });

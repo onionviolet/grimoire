@@ -22,6 +22,9 @@ export function CrashAdvisoryHost() {
   const { findings, detailId, closeDetail, refresh, dismiss } = useCrashAdvisoryStore();
   const finding = findings.find(item => item.id === detailId);
   const script = finding?.kind === 'script-error';
+  const child = finding?.kind === 'crash' && finding.entry.startsWith('panorama/layout/')
+    ? finding.error.match(/unable to find child\s+['"]?([\w.:-]{1,160})(?=['"]|\s|$)/i)?.[1]
+    : undefined;
   useEffect(() => {
     // Findings also arrive mid-match. Wait until Grimoire is in front, or the notice expires unseen.
     if (!document.hasFocus()) return;
@@ -54,6 +57,9 @@ export function CrashAdvisoryHost() {
         {finding.attribution === 'last-known' && <p className="text-sm text-text-secondary">{t('scriptErrorNotice.lastKnown')}</p>}
       </> : <>
         <p className="text-sm text-text-secondary">{finding.attribution === 'recorded' ? t('crashAdvisory.recorded') : t('crashAdvisory.lastKnown')}</p>
+        {child && <p className="text-sm text-text-primary [overflow-wrap:anywhere]">
+          {t('crashAdvisory.missingChild', { child, entry: finding.entry })}
+        </p>}
         <p className="text-sm text-text-secondary">{t('crashAdvisory.tryDisabling')}</p>
       </>}
       <div className="text-xs text-text-secondary">

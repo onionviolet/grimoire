@@ -1,3 +1,7 @@
+import { stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fingerprintFile } from './fileMatch';
+import { getCitadelPath } from './deadlock';
 import type { BrowserWindow } from 'electron';
 import type { DownloadModArgs, RestoreLocalVariantGroupReplacementArgs } from '../../../src/types/electron';
 import type { Mod } from '../../../src/types/mod';
@@ -146,6 +150,17 @@ function replacementSources(installed: readonly Mod[], sources: readonly Mod[], 
     return targets;
 }
 
+/** A reinstall can deliver the exact file a local repair already fixed.
+ * Only keep the repaired archive when both live files and the game still match. */
+async function matchesSavedRepair(game: string, old: Mod, fresh: Mod): Promise<boolean> {
+    const repair = getModMetadata(old.metaKey)?.compatibilityRepair;
+    if (!repair) return false;
+    const [installed, incoming] = await Promise.all([fingerprintFile(old.path), fingerprintFile(fresh.path)]);
+    if (installed.sha256 !== repair.repaired || incoming.sha256 !== repair.original) return false;
+    const base = await stat(join(getCitadelPath(game), 'pak01_dir.vpk'));
+    return base.size === repair.gameSize && base.mtimeMs === repair.gameMtime;
+}
+
 /** Enqueues synchronously. Capture and validation happen when this FIFO job starts. */
 export function queueModReplacement(
     deadlockPath: string,
@@ -164,12 +179,14 @@ export function queueModReplacement(
     };
     let sources: Mod[] = [];
     let promoted: Mod[] = [];
+    let existingIds: Set<string>;
     let enabled: ReturnType<typeof createEnabledVpkRestoreSnapshot>;
     let global: ReturnType<typeof createGlobalVpkRestoreSnapshot>;
     return enqueueManagedDownload(deadlockPath, { ...args, replacementModIds: [...sourceModIds] }, mainWindow, {
         beforeStart: async () => {
             assertContext();
             const installed = await readReplacementMods(deadlockPath);
+            existingIds = new Set(installed.map(mod => mod.id));
             sources = modsByIds([...new Set(sourceModIds)], installed);
             if (sources.length === 0 || sources.length !== new Set(sourceModIds).size || sources.some((source) =>
                 source.gameBananaId !== args.modId || !sameSection(source) ||
@@ -211,6 +228,22 @@ export function queueModReplacement(
                     mod.gameBananaId === args.modId && mod.gameBananaFileId === args.fileId,
                 );
                 if (replacements.length === 0) throw new Error('The replacement mod was not installed.');
+
+                // No positional guessing across variants, promotions or existing downloads.
+                if (!options.promoteExisting && targets.length === 1 && replacements.length === 1 &&
+                    !existingIds.has(replacements[0].id) && !replacements[0].enabled && !targets[0].enabled &&
+                    targets[0].gameBananaFileId === args.fileId && !targets[0].localGroupId) {
+                    const [old] = targets;
+                    const [fresh] = replacements;
+                    if (await matchesSavedRepair(deadlockPath, old, fresh)) {
+                        const { skipped } = await deleteModsUnlocked(deadlockPath, [fresh]);
+                        if (skipped.length) throw new Error('The downloaded copy changed during reinstall.');
+                        result.installedVpks = [old.fileName];
+                        return [];
+                    }
+                    const lastPriority = getModMetadata(old.metaKey)?.lastPriority;
+                    if (lastPriority != null) setModMetadata(fresh.metaKey, { lastPriority });
+                }
 
                 if (options.promoteExisting) {
                     const categoryPaths = new Map<string, CategoryPaths | undefined>();

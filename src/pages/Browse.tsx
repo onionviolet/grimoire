@@ -2881,9 +2881,9 @@ export default function Browse() {
                         </div>
 
                         <div className="block">
-                          <span className="block text-xs font-medium text-text-secondary mb-1.5">{t('browse.viewOptions.outdatedContent')}</span>
+                          <span className="block text-xs font-medium text-text-secondary mb-1.5">{t('browse.viewOptions.olderContent')}</span>
                           <ViewOptionControl<'show' | 'hide'>
-                            label={t('browse.viewOptions.outdatedContent')}
+                            label={t('browse.viewOptions.olderContent')}
                             value={(settings?.hideOutdatedMods ?? false) ? 'hide' : 'show'}
                             onChange={(mode) => setBrowseHideOutdated(mode === 'hide')}
                             options={[

@@ -32,7 +32,8 @@ import {
 import { generateCrosshairCommands, normalizeCrosshairSettings } from '../../../src/lib/crosshair';
 import { assertProfileReview, buildProfileApplyPlan } from './profileApplyPlan';
 import { fingerprintFile } from './fileMatch';
-import { findChunkSiblingNames } from './vpk';
+import { compareHudWinners } from './profileHud';
+import { findChunkSiblingNames, parseVpkDirectoriesAsync } from './vpk';
 import { resolveVpkIdentity } from './vpkIdentity';
 import type { ProfileApplyEntry, ProfileApplyPreview, ProfileApplyMapping } from '../../../src/types/electron';
 import { applyProfileOrder } from '../../../src/lib/profileOrder';
@@ -479,6 +480,23 @@ async function mappedCanonicalMetadata(mods: Mod[], mappings: ProfileApplyMappin
     }
     return metadata;
 }
+export function compareProfileHud(deadlockPath: string, id: string) {
+    return runExclusiveModMutation(async () => {
+        const profile = loadProfiles().find(entry => entry.id === id);
+        if (!profile) throw new Error('Profile not found');
+        const mods = (await scanMods(deadlockPath)).filter(mod => !isLockerManaged(mod.metaKey));
+        const { matches, preview, rank } = buildProfileApplyPlan(profile, mods, getModMetadata);
+        const saved = mods.filter(mod => matches.get(mod.id)?.enabled).sort((a, b) => rank(a.id) - rank(b.id));
+        const current = mods.filter(mod => mod.enabled && mod.mountOrder !== -1)
+            .sort((a, b) => (a.mountOrder ?? 0) - (b.mountOrder ?? 0));
+        const paths = [...new Set([...saved, ...current].map(mod => mod.path))];
+        const changed = new Set(preview.issues.filter(issue => issue.status === 'changed').map(issue => issue.modId!));
+        const result = compareHudWinners(saved, current, await parseVpkDirectoriesAsync(paths), changed);
+        result.unresolved += preview.issues.filter(issue => issue.status !== 'changed').length;
+        return result;
+    });
+}
+
 export async function previewProfile(deadlockPath: string, profileId: string, mappings: ProfileApplyMapping[] = []): Promise<ProfileApplyPreview> {
     return runExclusiveModMutation(async () => {
     const profile = loadProfiles().find((entry) => entry.id === profileId);

@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ fetch: vi.fn(), upsert: vi.fn(), updateState: vi.fn(), send: vi.fn() }));
 vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [{ webContents: { send: mocks.send } }] } }));
 vi.mock('./gamebanana', () => ({ fetchSubmissions: mocks.fetch }));
-vi.mock('./modDatabase', () => ({ upsertMods: mocks.upsert, getSyncState: vi.fn(), updateSyncState: mocks.updateState, getModCount: () => 0 }));
-import { isSyncInProgress, syncCatalogHead } from './syncService';
+vi.mock('./modDatabase', () => ({ mergeCatalogJournal: vi.fn(), upsertMods: mocks.upsert, getSyncState: () => ({ lastSync: 123, totalCount: 1 }), updateSyncState: mocks.updateState, getModCount: () => 0 }));
+import { isSyncInProgress, syncCatalogHead, syncAllSections, getSyncStatus, syncSingleSection } from './syncService';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -39,4 +39,20 @@ describe('catalog head refresh', () => {
     await expect(syncCatalogHead(['Gui'])).rejects.toThrow('Invalid catalog section');
     expect(mocks.fetch).not.toHaveBeenCalled();
   });
+});
+
+it('keeps the last good checkpoint through partial sync and clears the error on retry', async () => {
+  const ok = { records: [{ id: 1, name: 'Example' }], totalCount: 1 };
+  mocks.fetch.mockResolvedValue(ok)
+    .mockResolvedValueOnce({ ...ok, totalCount: 51 })
+    .mockResolvedValueOnce({ records: [], totalCount: 0 });
+  await expect(syncAllSections()).rejects.toThrow('Mod');
+  expect(mocks.updateState.mock.calls.map(([s]) => s.section)).toEqual(['Sound', 'Wip']);
+  expect(getSyncStatus().Mod).toMatchObject({ lastSync: 123, failed: true });
+  expect(isSyncInProgress()).toBe(false);
+  mocks.fetch.mockResolvedValueOnce({ records: [], totalCount: 0 });
+  await expect(syncSingleSection('Mod')).rejects.toThrow('Invalid catalog response');
+  await syncSingleSection('Mod');
+  expect(getSyncStatus().Mod?.failed).toBeUndefined();
+  expect(mocks.updateState).toHaveBeenCalledTimes(3);
 });

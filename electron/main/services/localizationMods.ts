@@ -1,3 +1,4 @@
+import { annotateStockHistory } from './localizationHistory';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
@@ -41,26 +42,35 @@ async function capture(gamePath: string, modIds: string[]) {
     for (const [path, sources] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
         // A current loose localization file takes precedence over the stock pak.
         let baseline: Buffer;
+        let packaged = false;
         try {
             const loose = join(citadel, path);
             if ((await fs.stat(loose)).size > 8 * 1024 * 1024) throw new Error('Stock localization file exceeds 8 MiB');
             baseline = account(await fs.readFile(loose));
         } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+            packaged = true;
             baseline = account(readLocalizationVpkEntry(join(citadel, 'pak01_dir.vpk'), path));
         }
         const plan = planLocalizationMerge(baseline, sources);
         changeCount += plan.changes.length;
         if (changeCount > 100_000) throw new Error('Localization review supports up to 100,000 changed tokens');
         hash.update(JSON.stringify([path, createHash('sha256').update(baseline).digest('hex'), sources.map(source => [source.id, createHash('sha256').update(source.bytes).digest('hex')])]));
-        captured.push({ path, baseline, sources, plan });
+        captured.push({ path, baseline, sources, plan, packaged });
     }
     if (!captured.length || !captured.some(file => file.plan.changes.length)) throw new Error('Selected mods contain no localization changes');
     return { captured, reviewToken: hash.digest('hex') };
 }
 
-export async function reviewLocalizationMods(gamePath: string, modIds: string[]): Promise<LocalizationModsReview> {
+export async function reviewLocalizationMods(gamePath: string, modIds: string[], historyRoot?: string): Promise<LocalizationModsReview> {
     const { captured, reviewToken } = await capture(gamePath, modIds);
+    if (historyRoot) {
+        for (const { path, plan, baseline, packaged } of captured) {
+            if (!packaged) continue;
+            // History is only a hint. Never block a review or alter the export token.
+            await annotateStockHistory(historyRoot, gamePath, { path, ...plan }, baseline).catch(() => {});
+        }
+    }
     return { reviewToken, files: captured.map(({ path, plan }) => ({ path, ...plan })) };
 }
 

@@ -39,6 +39,13 @@ async function render(children = <CrashAdvisoryHost />) {
 }
 
 describe('advisory crash UI', () => {
+  it('explains a named HUD child in a fatal layout error', async () => {
+    api.getCrashAdvisories.mockResolvedValue([{ ...finding, error: 'FATAL ERROR: Unable to find child Health in layout hud.vxml' }]);
+    await render();
+    act(() => useCrashAdvisoryStore.getState().openDetail(finding.id));
+    expect(document.body.textContent).toContain('crashAdvisory.missingChild');
+  });
+
   it('shows a local suspect on the Installed index route from another page', async () => {
     api.getCrashAdvisories.mockResolvedValue([finding]);
     function InstalledTarget() {

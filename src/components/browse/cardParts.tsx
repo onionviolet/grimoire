@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { Check, Download, Eye, ThumbsUp, Clock, Power } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { GameBananaMod } from '../../types/gamebanana';
-import { isModOutdated } from '../../types/gamebanana';
 import { IconText } from '../common/IconText';
 import { formatAbsoluteDate, formatRelativeDate } from '../../lib/dates';
 import type { BrowseReadableDensity } from './cardGeometry';
@@ -29,22 +28,17 @@ export function BrowseReadableUpdatedLine({
   const iso = gameBananaTimestampToIso(timestamp);
   const relative = iso ? formatRelativeDate(iso).replace(/(\d+)\s+(mo|yr)\s+ago/g, '$1$2 ago') : null;
   const absolute = iso ? formatAbsoluteDate(iso) : null;
-  const isOutdated = typeof timestamp === 'number' && timestamp > 0 && isModOutdated(timestamp);
 
   if (!relative) return null;
 
   const title = absolute
-    ? isOutdated
-      ? t('browse.card.outdatedLastUpdatedOnGameBanana', { date: absolute })
-      : t('browse.card.lastUpdatedOnGameBanana', { date: absolute })
+    ? t('browse.card.lastUpdatedOnGameBanana', { date: absolute })
     : undefined;
 
   if (variant === 'block') {
     return (
       <p
-        className={`mt-1 truncate text-[clamp(9px,3.5714cqw,11px)] font-normal leading-[1.05] ${
-          isOutdated ? 'text-state-warning/85' : 'text-text-tertiary/75'
-        }`}
+        className={`mt-1 truncate text-[clamp(9px,3.5714cqw,11px)] font-normal leading-[1.05] text-text-tertiary/75`}
         title={title}
       >
         ↻ {relative}
@@ -54,9 +48,7 @@ export function BrowseReadableUpdatedLine({
 
   return (
     <span
-      className={`inline-flex min-w-0 shrink items-center gap-0.5 truncate font-normal leading-none ${
-        isOutdated ? 'text-state-warning/85' : 'text-text-tertiary/75'
-      }`}
+      className={`inline-flex min-w-0 shrink items-center gap-0.5 truncate font-normal leading-none text-text-tertiary/75`}
       title={title}
     >
       ↻ {relative}

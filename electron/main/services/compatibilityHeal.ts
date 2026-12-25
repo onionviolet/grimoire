@@ -141,17 +141,27 @@ export function repairModCompatibility(deadlockPath: string, modId: string, appr
             if (await fileHash(backupPath) !== originalHash || await fileHash(mod.path) !== originalHash) {
                 throw new Error('The mod changed while its backup was being saved. Try again.');
             }
+            const repairedHash = await fileHash(staged);
             if (approved) {
-                if (await fileHash(staged) !== approved.resultHash) throw new Error('The reviewed output changed.');
+                if (repairedHash !== approved.resultHash) throw new Error('The reviewed output changed.');
                 await approved.validate(mod.path);
             }
             const metaKey = metaKeyFor(mod.path);
-            const previousSha = getModMetadata(metaKey)?.sha256 ?? originalHash;
+            const previous = getModMetadata(metaKey);
+            const previousSha = previous?.sha256 ?? originalHash;
+            const prior = previous?.compatibilityRepair;
+            const compatibilityRepair = {
+                original: prior?.repaired === originalHash && prior.gameSize === baseStamp.size && prior.gameMtime === baseStamp.mtimeMs
+                    ? prior.original : originalHash,
+                repaired: repairedHash,
+                gameSize: baseStamp.size,
+                gameMtime: baseStamp.mtimeMs,
+            };
             let replacementSha: string | undefined;
             let retargetStarted = false;
             await fs.rename(staged, mod.path);
             try {
-                await setModMetadataWithHash(metaKey, {}, mod.path);
+                await setModMetadataWithHash(metaKey, { compatibilityRepair }, mod.path);
                 replacementSha = getModMetadata(metaKey)?.sha256;
                 retargetStarted = true;
                 retargetProfileModSha(previousSha, replacementSha);
@@ -160,7 +170,7 @@ export function repairModCompatibility(deadlockPath: string, modId: string, appr
             } catch (error) {
                 try {
                     await fs.copyFile(backupPath, mod.path);
-                    await setModMetadataWithHash(metaKey, {}, mod.path);
+                    await setModMetadataWithHash(metaKey, { compatibilityRepair: previous?.compatibilityRepair }, mod.path);
                     if (retargetStarted && replacementSha) retargetProfileModSha(replacementSha, previousSha);
                 } catch (rollbackError) {
                     throw new AggregateError([error, rollbackError], `Repair could not finish. The original backup is saved at ${backupPath}`, { cause: rollbackError });

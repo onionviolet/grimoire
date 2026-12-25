@@ -79,7 +79,7 @@ function preset(
 }
 
 // The newest release ships two video.txt variants, the older one a single file.
-const ULTRA = preset('optilock-ultra-potato', 'OptiLock Ultra Potato', 'ultraPotato', 'dacooder');
+const ULTRA = preset('optilock-ultra-potato', 'OptiLock Ultra Potato', 'ultraPotato', 'dacooder', { writesDisplaySettings: true });
 ULTRA.versions[0] = { ...ULTRA.versions[0], videoSettingCount: 50, videoVariants: ['noShadows', 'shadows'] };
 ULTRA.versions[1] = { ...ULTRA.versions[1], videoSettingCount: 50 };
 
@@ -538,6 +538,14 @@ describe('PerformanceConfigCard', () => {
 
   describe('video.txt variants', () => {
     const shadowsLabel = 'performance.video.variant.label';
+
+    it('discloses display changes before selection and in the selected video details', async () => {
+      await render({ performanceConfigPresetId: ULTRA.id });
+      expect([...host.querySelectorAll('label')].filter(label => label.textContent?.includes('performance.video.displayNotice'))).toHaveLength(1);
+      await click(button('performance.advanced'));
+      expect(host.textContent).toContain('performance.video.withDisplay');
+      expect(host.textContent).not.toContain('performance.video.description');
+    });
 
     it('offers no choice for a config with a single video.txt', async () => {
       await render();

@@ -285,6 +285,7 @@ export interface PerformancePresetVersion {
  *  ignores `versions` behaves exactly as it did before version selection
  *  existed. */
 export interface PerformancePresetSummary {
+    writesDisplaySettings?: boolean;
     id: string;
     name: string;
     /** Upstream version of the newest bundled release, e.g. '2.8.2' or '4.2'. */
@@ -743,6 +744,8 @@ export interface GameBananaFileServerDiagnostics {
     directoryCheckedAt?: number;
     directoryExpiresAt?: number;
     preferredServer?: string;
+    /** Online mirrors from the last directory check, in name order. */
+    servers: string[];
     needsProbe: boolean;
     localProbeCheckedAt?: number;
     testedServers: Array<{
@@ -1714,6 +1717,7 @@ export interface ElectronAPI {
     createProfile: (name: string, crosshairSettings?: ProfileCrosshairSettings, shuffle?: ProfileShuffle) => Promise<Profile>;
     createProfileFromGameBananaIds: (args: { name: string; gameBananaIds: number[] }) => Promise<Profile>;
     updateProfile: (profileId: string, crosshairSettings?: ProfileCrosshairSettings, shuffle?: ProfileShuffle, backupName?: string) => Promise<Profile & { previousName?: string }>;
+    compareProfileHud: (profileId: string) => Promise<HudComparison>;
     previewProfile: (profileId: string, mappings?: ProfileApplyMapping[]) => Promise<ProfileApplyPreview>;
     applyProfile: (profileId: string, reviewToken?: string, mappings?: ProfileApplyMapping[]) => Promise<ApplyProfileResult>;
     listProfileRecoveryPoints: () => Promise<import('./profileRecovery').ProfileRecoverySummary[]>;
@@ -1769,7 +1773,7 @@ export interface ElectronAPI {
      *  cadence (`needsSync`) untouched. */
     refreshCatalogHead: (sections?: string[]) => Promise<{ success: boolean }>;
     wipeModCache: () => Promise<{ success: boolean }>;
-    getSyncStatus: () => Promise<Record<string, { lastSync: number; count: number } | null>>;
+    getSyncStatus: () => Promise<Record<string, { lastSync: number; count: number; failed?: boolean } | null>>;
     needsSync: () => Promise<boolean>;
     isSyncInProgress: () => Promise<boolean>;
     searchLocalMods: (options: SearchLocalModsOptions) => Promise<LocalSearchResult>;
@@ -2235,6 +2239,12 @@ export interface ProfileApplyEntry {
     status: 'matched' | 'changed' | 'missing' | 'replaced' | 'ambiguous' | 'mapped' | 'dormant';
     modName?: string;
     modId?: string;
+}
+
+export interface HudComparison {
+    unresolved: number;
+    total: number;
+    changes: { path: string; saved?: string; current?: string; changedFile: boolean }[];
 }
 
 export interface ProfileApplyPreview {

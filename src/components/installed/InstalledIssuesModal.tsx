@@ -1,3 +1,4 @@
+import { ProfileHudComparison } from './ProfileHudComparison';
 import { PatchDashboard } from './PatchDashboard';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -19,6 +20,7 @@ interface InstalledIssuesModalProps {
   open: boolean;
   onClose: () => void;
   mods: Mod[];
+  onIsolate?: () => void;
   onIdentifyUnknown: (mods: Mod[]) => void;
 }
 type ReviewState = { scope: string | null } & ({ kind: 'loading' } | { kind: 'failed'; error: string } | { kind: 'ready'; reports: CompatibilityReview[] });
@@ -85,7 +87,7 @@ function CompatibilityFindingRow({ finding, replaced }: { finding: Compatibility
   </li>;
 }
 
-export function InstalledIssuesModal({ open, onClose, mods, onIdentifyUnknown }: InstalledIssuesModalProps) {
+export function InstalledIssuesModal({ open, onClose, mods, onIdentifyUnknown, onIsolate }: InstalledIssuesModalProps) {
   const { t } = useTranslation();
   const settings = useAppStore(state => state.settings);
   const loaded = useAppStore(state => state.modsLoaded);
@@ -260,6 +262,7 @@ export function InstalledIssuesModal({ open, onClose, mods, onIdentifyUnknown }:
     </div>}
     <ModalBody>
       {open && <PatchDashboard busy={busy} />}
+      {open && ready && <ProfileHudComparison key={path} mods={activeMods} busy={busy} onIsolate={onIsolate} />}
       {(!ready || !currentReview || currentReview.kind === 'loading') && <p className="mb-3 text-xs text-text-secondary" role="status">{t('installed.repairs.checking')}</p>}
       {currentReview?.kind === 'failed' && <div className="mb-3 space-y-2">
         <p className="text-xs text-state-warning" role="alert">{t('installed.repairs.failed', { error: currentReview.error })}</p>

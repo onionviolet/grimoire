@@ -36,7 +36,8 @@ export default function MaintenanceSection() {
   // and the reset reloads, so a live subscription would buy nothing.
   const [changedPrefs] = useState(changedPrefCount);
 
-  const [syncStatus, setSyncStatus] = useState<Record<string, { lastSync: number; count: number } | null> | null>(null);
+  const [syncStatus, setSyncStatus] = useState<Record<string, { lastSync: number; count: number; failed?: boolean } | null> | null>(null);
+  const [syncError, setSyncError] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncProgress, setSyncProgress] = useState<{ section: string; modsProcessed: number; totalMods: number } | null>(null);
   const [isWipingCache, setIsWipingCache] = useState(false);
@@ -78,13 +79,12 @@ export default function MaintenanceSection() {
     const unsub = window.electronAPI.onSyncProgress((data) => {
       if (data.phase === 'fetching') {
         setSyncProgress({ section: data.section, modsProcessed: data.modsProcessed, totalMods: data.totalMods });
-      } else if (data.phase === 'complete') {
+        setIsSyncing(true);
+      } else {
         setSyncProgress(null);
-        // Also clears the button for a sync we adopted on mount rather than
-        // started ourselves: that one has no handler waiting on it to finish.
-        setIsSyncing(false);
-        // Reload sync status after completion
-        window.electronAPI.getSyncStatus().then(setSyncStatus);
+        // A terminal event belongs to a section, not the whole operation.
+        void window.electronAPI.isSyncInProgress().then(setIsSyncing).catch(() => setIsSyncing(false));
+        void window.electronAPI.getSyncStatus().then(setSyncStatus).catch(() => setSyncError(true));
       }
     });
     return unsub;
@@ -118,9 +118,12 @@ export default function MaintenanceSection() {
   const handleSyncDatabase = async () => {
     setIsSyncing(true);
     setSyncProgress(null);
+    setSyncError(false);
     try {
       await window.electronAPI.syncAllMods();
+      setSyncStatus(await window.electronAPI.getSyncStatus());
     } catch (err) {
+      setSyncError(true);
       console.error('Sync failed:', err);
     } finally {
       setIsSyncing(false);
@@ -159,6 +162,8 @@ export default function MaintenanceSection() {
     }
   };
 
+  const failedSections = Object.keys(syncStatus ?? {}).filter(section => syncStatus?.[section]?.failed);
+  const retrySync = syncError || failedSections.length > 0;
   const totalCachedMods = syncStatus
     ? Object.values(syncStatus).reduce((sum, s) => sum + (s?.count ?? 0), 0)
     : 0;
@@ -264,7 +269,16 @@ export default function MaintenanceSection() {
         </div>
       </Card>
 
-      <FilterItem id="settings-download-servers"><DownloadServersCard key={downloadRouteVersion} /></FilterItem>
+      <FilterItem id="settings-download-servers"><DownloadServersCard
+        key={downloadRouteVersion}
+        chosenServer={settings?.gameBananaFileServer}
+        onChosenServerChange={settings
+          ? async (server) => {
+            await saveSettings({ ...settings, gameBananaFileServer: server });
+            return useAppStore.getState().settings?.gameBananaFileServer === server;
+          }
+          : undefined}
+      /></FilterItem>
       <FilterItem id="settings-download-proxy"><DownloadProxyCard onSaved={() => setDownloadRouteVersion((version) => version + 1)} /></FilterItem>
 
       <Card id="settings-maintenance-settings-sections-modDatabaseCache-card" title={<Tx k="settings.sections.modDatabaseCache" fallback="Mod Database Cache" />} icon={Database}>
@@ -284,7 +298,10 @@ export default function MaintenanceSection() {
                 : t('settings.cache.neverSynchronized')}
             </p>
 
-            {syncProgress && (
+            {retrySync && !isSyncing && <p role="status" className="mt-2 text-sm text-state-warning">
+              {t('settings.cache.syncIncomplete')} {failedSections.join(', ')}
+            </p>}
+            {syncProgress && syncProgress.totalMods > 0 && (
               <div className="mt-4 animate-fade-in">
                 <div className="flex justify-between text-xs text-text-secondary mb-1">
                   <span>{t('settings.cache.syncingSection', { section: syncProgress.section })}</span>
@@ -320,7 +337,7 @@ export default function MaintenanceSection() {
               isLoading={isSyncing}
               icon={RefreshCw}
             >
-              <Tx k="settings.cache.syncDatabase" fallback="Sync Database" />
+              {retrySync ? t('settings.cache.retrySync') : <Tx k="settings.cache.syncDatabase" fallback="Sync Database" />}
             </Button>
           </div>
         </div>

@@ -769,7 +769,10 @@ export default function VariantPickerModal({
                                     }
                                 }}>{modName}</span> : <button type="button" disabled={isUpdating || !!pending}
                                 onClick={() => setTitleDraft(modName)} title={t('variantPicker.renameMod')}
-                                className="max-w-full cursor-text truncate text-left disabled:opacity-60">{modName}</button>
+                                className="inline-flex max-w-full items-center gap-2 text-left hover:text-accent disabled:opacity-60">
+                                <span className="truncate">{modName}</span>
+                                <Pencil aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-text-secondary" />
+                              </button>
                         ) : onOpenModDetails ? (
                             <button
                                 type="button"

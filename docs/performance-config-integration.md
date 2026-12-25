@@ -235,9 +235,13 @@ config path. A release that ships one file (Ultra Potato v5.5) has no
 `performanceVideoVariants[presetId]` in settings (missing, or one the release
 does not ship, means the default) and rides every apply as `videoVariant`; the
 sidecar records which variant was written so wipe recovery and Undo restore it.
-Switching variant reapplies like a version pick: gameinfo.gi is rewritten to the
-same body and video.txt moves to the other file's values, minus anything changed
-in game since. Track-latest entries cached before variant support have no
+Editing HUD, advanced, pin or object detail controls on the same release and
+variant keeps the current video file and its undo record. This avoids resetting
+a resolved custom resolution to automatic during an unrelated edit.
+
+Switching variant rewrites the same gameinfo.gi body and applies the other
+video.txt values, including keys changed in game since the previous apply.
+Track-latest entries cached before variant support have no
 `videoVariants` and are rebuilt on the next check (`cachedLatestIsCurrent`).
 
 ### Marker grammar
@@ -340,9 +344,8 @@ guessed. Left open deliberately.
 
 - Generic ingestion of arbitrary GameBanana gameinfo.gi configs (unsafe, see
   evidence above).
-- Writing `video.txt` display settings (resolution, window mode, monitor,
-  refresh rate, gamma, V-Sync, frame cap). Render settings are written; these
-  never are.
+- Writing display settings for sources without `verbatimVideo`. The three
+  OptiLock families use that exception and disclose it on their preset cards.
 - dyson and other full-file replacement configs (no manifest, no relationship,
   per-patch churn; would force the unsafe auto-diff path).
 
@@ -363,6 +366,15 @@ guessed. Left open deliberately.
   Light Fix, so these configs currently rely on the user installing it.
 - **Ask Sqooky to cut git tags.** It costs them one command and upgrades four of
   the six pins from a bare SHA to a real release.
+
+## Bundled December refresh
+
+OptiLock 6.1d uses commit `77489664`. Ultra Potato ships the shadows-on variant
+as `video.txt`, a name used for the default in 5.5. Resolve each file only once.
+The five OptimizationLock presets share commit `23582523`, labelled 4.2 from
+the default config header. Individual variants can have different author
+version numbers. Health bar highlight speed appears in the visibility controls.
+Keep four source revisions so existing rollback choices survive this refresh.
 
 ## Updating presets
 

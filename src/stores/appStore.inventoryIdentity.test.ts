@@ -6,6 +6,7 @@ import { useAppStore } from './appStore';
 
 vi.mock('../i18n', () => ({ default: { t: (key: string) => key }, applyLanguagePreference: vi.fn() }));
 vi.mock('../lib/api', () => ({
+  getModIsolationSession: vi.fn(async () => null),
   swapModPriority: vi.fn(), reorderMods: vi.fn(), applyModToggleBatch: vi.fn(),
   getMods: vi.fn(async () => []), getGamebananaCategories: vi.fn(async () => []),
 }));
@@ -88,7 +89,7 @@ describe('appStore inventory identity after mutations', () => {
     expect(useAppStore.getState().soloRestore).toBeNull();
   });
 
-  it('reuses untouched records when launch shuffle enables a pooled mod', async () => {
+  it('pauses launch shuffle during isolation and resumes without replacing untouched records', async () => {
     const picked: Mod = { ...mod('picked'), gameBananaId: 42, globalType: 'hud', sourceSection: 'Mod' };
     const untouched = mod('untouched');
     useAppStore.setState({
@@ -99,6 +100,16 @@ describe('appStore inventory identity after mutations', () => {
       mods: [{ ...picked, enabled: true }, { ...untouched }], failures: [],
     });
 
+    vi.mocked(api.getModIsolationSession).mockResolvedValueOnce({
+      id: 'trial', recoveryPointId: 'restore', createdAt: '', phase: 'testing',
+      candidates: [], testIds: [], steps: 1, reviewToken: 'review',
+    });
+    expect(await useAppStore.getState().runLaunchShuffle()).toEqual({ failures: 0 });
+    expect(api.applyModToggleBatch).not.toHaveBeenCalled();
+    expect(api.getGamebananaCategories).not.toHaveBeenCalled();
+    expect(useAppStore.getState().shuffleOnLaunch).toBe(true);
+
+    // The saved pool resumes after restoration without rearming shuffle.
     expect(await useAppStore.getState().runLaunchShuffle()).toEqual({ failures: 0 });
     expect(api.applyModToggleBatch).toHaveBeenCalledWith(['picked'], []);
     expect(useAppStore.getState().mods[0].enabled).toBe(true);

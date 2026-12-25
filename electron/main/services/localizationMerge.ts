@@ -103,6 +103,10 @@ function parse(bytes: Buffer): Document {
     return { text, encoding, bom, language, tokens, close };
 }
 
+export function stockLocalizationTokens(bytes: Buffer) {
+    return parse(bytes).tokens;
+}
+
 function prepare(baseline: Buffer, sources: LocalizationSource[]) {
     if (!sources.length || sources.length > 100 || new Set(sources.map(source => source.id)).size !== sources.length || sources.some(source => !source.id)) throw new Error('Expected unique localization sources');
     if (sources.reduce((sum, source) => sum + source.bytes.length, baseline.length) > 64 * 1024 * 1024) throw new Error('Localization merge inputs exceed 64 MiB');

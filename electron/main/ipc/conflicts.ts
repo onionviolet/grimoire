@@ -1,3 +1,4 @@
+import { getUserDataPath } from '../utils/paths';
 import { ipcMain } from 'electron';
 import { open, unlink } from 'node:fs/promises';
 import type { LocalizationTokenChoice } from '../../../src/types/localizationMerge';
@@ -26,7 +27,7 @@ ipcMain.handle('get-conflicts', async (): Promise<ModConflict[]> => {
 ipcMain.handle('review-localization-merge', async (_, modIds: string[]) => {
     const gamePath = getActiveDeadlockPath();
     if (!gamePath) throw new Error('No Deadlock path configured');
-    return reviewLocalizationMods(gamePath, modIds);
+    return reviewLocalizationMods(gamePath, modIds, getUserDataPath());
 });
 
 ipcMain.handle('export-localization-merge', async (_, modIds: string[], reviewToken: string, choices: LocalizationTokenChoice[]) => {

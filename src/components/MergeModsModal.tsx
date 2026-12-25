@@ -1,3 +1,7 @@
+import {
+  buildSourceGroups, initialPicks, resolveEffectiveSources, defaultVariantForGroup,
+  mergeSelectionKey, type MergeDraft, type SourceGroup,
+} from '../lib/mergeSelection';
 import { useCallback, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -14,7 +18,8 @@ import { Modal, ModalBody, ModalFooter } from './common/Modal';
 interface Props {
   sources: Mod[];
   hideNsfw?: boolean;
-  onCancel: () => void;
+  draft?: MergeDraft;
+  onCancel: (draft: MergeDraft) => void;
   onConfirm: (args: {
     modIds: string[];
     name: string;
@@ -30,8 +35,8 @@ interface Props {
 /**
  * Confirmation modal for combining multiple installed mods into a single
  * merged VPK. Sources that share a GameBanana submission (color variants,
- * preset versions, etc.) collapse into a variant picker. One variant is
- * selected by default, and users can include more from the same group.
+ * preset versions, etc.) collapse into a variant picker. Keep all enabled
+ * variants selected unless the user already chose a different set.
  *
  * The merger itself orders inputs by priority so the highest-priority source
  * (the lowest pakNN) wins on collisions, matching Deadlock's lower-pakNN-wins
@@ -40,20 +45,21 @@ interface Props {
  * No thumbnail upload here. Users can override the merged mod's thumbnail
  * from the mod details modal after the fact if they want to.
  */
-export default function MergeModsModal({ sources, hideNsfw, onCancel, onConfirm }: Props) {
+export default function MergeModsModal({ sources, hideNsfw, draft, onCancel, onConfirm }: Props) {
   const { t } = useTranslation();
   const titleId = useId();
   const groups = useMemo(() => buildSourceGroups(sources), [sources]);
 
   // Picks: selected variant ids per multi-variant group. Singles + single-
   // variant groups have no picker (they're always-on).
-  const [picks, setPicks] = useState<Record<string, string[]>>(() => initialPicks(groups));
+  const [picks, setPicks] = useState<Record<string, string[]>>(() => initialPicks(groups, sources, draft));
 
   const effectiveSources = useMemo(
     () => resolveEffectiveSources(groups, picks),
     [groups, picks]
   );
 
+  const cancel = () => onCancel({ key: mergeSelectionKey(sources), ids: effectiveSources.map(source => source.id) });
   const [name, setName] = useState<string>(() => suggestMergeName(effectiveSources, t));
   // Pin the name the user has actually typed so changing variants below
   // doesn't clobber their edit. An empty trimmed value means "regenerate
@@ -150,11 +156,11 @@ export default function MergeModsModal({ sources, hideNsfw, onCancel, onConfirm 
   };
 
   return (
-    <Modal onClose={onCancel} labelledBy={titleId} size="none" panelClassName="max-w-xl">
+    <Modal onClose={cancel} labelledBy={titleId} size="none" panelClassName="max-w-xl">
         <ModalHeader
           title={t('mergeMods.title', { count: effectiveSources.length })}
           titleId={titleId}
-          onClose={onCancel}
+          onClose={cancel}
           closeLabel={t('common.actions.close')}
         />
 
@@ -346,7 +352,7 @@ export default function MergeModsModal({ sources, hideNsfw, onCancel, onConfirm 
         </ModalBody>
 
         <ModalFooter>
-          <Button variant="secondary" onClick={onCancel} disabled={submitting}>
+          <Button variant="secondary" onClick={cancel} disabled={submitting}>
             {t('common.actions.cancel')}
           </Button>
           <Button
@@ -360,98 +366,6 @@ export default function MergeModsModal({ sources, hideNsfw, onCancel, onConfirm 
         </ModalFooter>
     </Modal>
   );
-}
-
-type SourceGroup =
-  | { kind: 'single'; mod: Mod; key: string }
-  | {
-      kind: 'variants';
-      gameBananaId: number;
-      modName: string;
-      variants: Mod[];
-      key: string;
-    };
-
-/**
- * Group sources by GameBanana submission id so variants of the same mod
- * collapse into one pick. Local mods (no gameBananaId) and singleton GB mods
- * stay as `single` entries: there's nothing to pick.
- */
-function buildSourceGroups(sources: Mod[]): SourceGroup[] {
-  const byGb = new Map<number, Mod[]>();
-  const singles: Mod[] = [];
-  for (const m of sources) {
-    if (typeof m.gameBananaId === 'number' && m.gameBananaId > 0) {
-      const arr = byGb.get(m.gameBananaId) ?? [];
-      arr.push(m);
-      byGb.set(m.gameBananaId, arr);
-    } else {
-      singles.push(m);
-    }
-  }
-  for (const [gb, variants] of Array.from(byGb.entries())) {
-    if (variants.length === 1) {
-      singles.push(variants[0]);
-      byGb.delete(gb);
-    }
-  }
-
-  const groups: SourceGroup[] = [];
-  for (const m of singles) {
-    groups.push({ kind: 'single', mod: m, key: `single:${m.id}` });
-  }
-  for (const [gameBananaId, variants] of byGb) {
-    variants.sort((a, b) => a.priority - b.priority);
-    groups.push({
-      kind: 'variants',
-      gameBananaId,
-      // Use the first variant's display name: they all came from the same
-      // GameBanana submission so the mod name is identical.
-      modName: variants[0].name,
-      variants,
-      key: `gb:${gameBananaId}`,
-    });
-  }
-  // Sort groups so the rendered order is stable across re-renders. Use the
-  // primary variant's priority for groups, the mod's priority for singles.
-  groups.sort((a, b) => primaryPriority(a) - primaryPriority(b));
-  return groups;
-}
-
-function primaryPriority(group: SourceGroup): number {
-  if (group.kind === 'single') return group.mod.priority;
-  // First enabled variant wins, else first by priority.
-  const firstEnabled = group.variants.find((v) => v.enabled);
-  return (firstEnabled ?? group.variants[0]).priority;
-}
-
-/** Pick the most reasonable default variant for each multi-variant group:
- *  the first enabled variant if any, else the first by priority. */
-function initialPicks(groups: SourceGroup[]): Record<string, string[]> {
-  const picks: Record<string, string[]> = {};
-  for (const g of groups) {
-    if (g.kind !== 'variants') continue;
-    picks[g.key] = [defaultVariantForGroup(g).id];
-  }
-  return picks;
-}
-
-function defaultVariantForGroup(group: Extract<SourceGroup, { kind: 'variants' }>): Mod {
-  return group.variants.find((v) => v.enabled) ?? group.variants[0];
-}
-
-function resolveEffectiveSources(groups: SourceGroup[], picks: Record<string, string[]>): Mod[] {
-  const out: Mod[] = [];
-  for (const g of groups) {
-    if (g.kind === 'single') {
-      out.push(g.mod);
-    } else {
-      const pickedIds = new Set(picks[g.key] ?? [defaultVariantForGroup(g).id]);
-      const picked = g.variants.filter((v) => pickedIds.has(v.id));
-      out.push(...(picked.length > 0 ? picked : [defaultVariantForGroup(g)]));
-    }
-  }
-  return out;
 }
 
 function variantLabelOf(mod: Mod): string {
