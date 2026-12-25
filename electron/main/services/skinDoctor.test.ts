@@ -92,6 +92,37 @@ describe.skipIf(!process.env.DOCTOR_GAME)('local game fixtures, isolated install
         await fs.copyFile(h.output, join(dl, 'game', 'citadel', 'addons', 'pak03_dir.vpk'));
         expect((await run('status')).state).toBe('conflict');
     }, 120000);
+    it('packs body and weapon models, replaces only owned files and restores the exact model', async () => {
+        const model = (action: PoseRequest['action'], expected: string | null = null, part = 'body') =>
+            runSkinDoctor(dl, { action, heroName: 'Holliday', skinSources: [], fingerprint: h.fingerprint,
+                clip: 'none', degrees: 0, expected, peak: 0, part });
+        const entry = 'models/heroes_staging/astro/astro.vmdl_c';
+        const addons = join(dl,'game','citadel','addons');
+        h.input = '';
+        expect((await model('modelInstall')).state).toBe('cancelled');
+        h.input = resolve('.local/tmp/doctor/skin14.glb');
+        h.output = join(h.root,'body_dir.vpk');
+        const exported = await model('modelExport');
+        expect(exported.triangles).toBeGreaterThan(1000);
+        const body = readVpkEntryBytes(h.output,entry)!;
+        expect(body.length).toBeGreaterThan(10000);
+        h.input = resolve('.local/tmp/doctor/skin83.glb');
+        const active = await model('modelInstall');
+        expect(active.triangles).toBeGreaterThan(1000);
+        h.input = resolve('.local/tmp/doctor/skin14.glb');
+        expect(active.hash).toBeTruthy();
+        expect((await model('modelStatus')).hash).toBe(active.hash);
+        await expect(model('modelUndo')).rejects.toThrow('changed');
+        const weapon = await model('modelInstall',active.hash,'gun');
+        expect(weapon.triangles).toBeGreaterThan(100);
+        expect((await model('modelUndo',weapon.hash)).state).toBe('undone');
+        expect((await model('modelStatus')).hash).toBe(active.hash);
+        expect((await model('modelUndo',active.hash)).state).toBe('undone');
+        expect((await model('modelStatus')).state).toBe('ready');
+        await fs.copyFile(h.output, join(addons,'pak07_dir.vpk'));
+        expect((await model('modelStatus')).state).toBe('conflict');
+        expect((await model('modelInstall')).state).toBe('conflict');
+    }, 300000);
     it('fits a source mesh to the hero in background Blender', async () => {
         h.input = resolve('.local/tmp/doctor/skin14.glb');
         h.output = join(h.root, 'template.glb');

@@ -42,7 +42,15 @@ bpy.context.view_layer.update()
 
 def bounds(obj):
     pts = [obj.matrix_world @ Vector(corner) for corner in obj.bound_box]
-    return sum(pts, Vector()) / 8, max(obj.dimensions)
+    center = sum(pts, Vector()) / 8
+    if part == 'body':
+        # Props like Holliday's lasso move the box midpoint far behind the pelvis.
+        from statistics import median
+        points = [obj.matrix_world @ v.co for v in obj.data.vertices]
+        for axis in (0, 1):
+            center[axis] = median(p[axis] for p in points)
+        return center, max(p.z for p in pts) - min(p.z for p in pts)
+    return center, max(obj.dimensions)
 
 center, size = bounds(donor)
 origin, extent = bounds(mesh)

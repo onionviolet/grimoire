@@ -93,10 +93,14 @@ fn fix(s: &Skeleton, c: &mut Clip, f: usize, deg: f32) {
             .unwrap()[f] = v;
     }
 }
+mod replacement;
 fn main() -> Result<()> {
     use anyhow::ensure;
     use morphic::kv3::Seg::{Index, Key};
     let args: Vec<_> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("replace") {
+        return replacement::run(&args);
+    }
     ensure!(
         args.len() == 7,
         "Expected stock, skin, model, clip, degrees and destination"

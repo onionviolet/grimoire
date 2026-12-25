@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, SegmentedControl } from '../common/ui';
+import { Button } from '../common/ui';
 import { useAppStore } from '../../stores/appStore';
 import type { PoseRequest, PoseResult } from '../../types/skinDoctor';
 import type { PoseReading } from '../../lib/skinDoctor';
@@ -15,7 +15,6 @@ export function DoctorActions({ source, reading, limit, onChange }: Props) {
   const [revision, refresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [part, setPart] = useState<'body' | 'gun'>('body');
   const clip = reading?.name ?? 'none';
   const peak = reading?.peak ?? 0;
   const { heroName, fingerprint, skinSources } = source;
@@ -39,7 +38,7 @@ export function DoctorActions({ source, reading, limit, onChange }: Props) {
     setError('');
     setResult(undefined);
     try {
-      const value = await window.electronAPI.skinDoctor({ ...source, clip, peak, degrees: limit, expected: status?.hash ?? null, action, part });
+      const value = await window.electronAPI.skinDoctor({ ...source, clip, peak, degrees: limit, expected: status?.hash ?? null, action });
       if (value.state === 'conflict' || value.state === 'unsupported') setStatus(value);
       else if (value.state !== 'cancelled') setResult(value);
       if (value.state === 'installed' || value.state === 'undone') {
@@ -69,22 +68,9 @@ export function DoctorActions({ source, reading, limit, onChange }: Props) {
       <Button size="sm" disabled={!canBuild} onClick={() => void act('install')}>{t('foundry.skin.doctor.install')}</Button>
       {status?.hash && <Button size="sm" variant="secondary" onClick={() => void act('undo')}>{t('foundry.skin.doctor.undo')}</Button>}
     </div>}
-    <details>
-      <summary className="cursor-pointer text-sm text-text-primary">{t('foundry.skin.doctor.template')}</summary>
-      <div className="space-y-2 pt-2">
-        <p>{t('foundry.skin.doctor.transfer')}</p>
-        <SegmentedControl label={t('foundry.skin.doctor.part')} value={part} onChange={setPart}
-          options={[{ value: 'body', label: t('foundry.skin.doctor.body') }, { value: 'gun', label: t('foundry.skin.doctor.gun') }]} />
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="secondary" onClick={() => void act('template')}>{t('foundry.skin.doctor.rig')}</Button>
-          <Button size="sm" variant="secondary" onClick={() => void act('fit')}>{t('foundry.skin.doctor.fit')}</Button>
-        </div>
-      </div>
-    </details>
     {busy && <p role="status">{t('foundry.skin.doctor.working')}</p>}
     {result?.state === 'undone' && <p role="status">{t('foundry.skin.doctor.undone')}</p>}
     {result?.path && <p role="status" className="break-all text-state-success">{result.path}</p>}
-    {!!result?.clips && <p>{t('foundry.skin.doctor.rigReport', { clips: result.clips, attachments: result.attachments, weighted: result.weighted })}</p>}
     {error && <div role="alert" className="space-y-1 break-words text-state-danger">
       <p title={error}>{t(error.includes('running') ? 'foundry.skin.doctor.running' : error.includes('changed') ? 'foundry.skin.doctor.changed' : 'foundry.skin.doctor.failed')}</p>
       <Button variant="secondary" size="sm" onClick={() => { setStatus(undefined); setError(''); refresh(n => n + 1); }}>{t('foundry.skin.doctor.retry')}</Button>

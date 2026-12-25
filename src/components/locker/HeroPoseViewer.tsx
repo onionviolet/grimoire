@@ -20,6 +20,7 @@ import { Canvas, events, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls as DreiOrbitControls } from '@react-three/drei';
 import { Leva, folder, useControls } from 'leva';
 import * as THREE from 'three';
+import { inspectWeights, jointPeaks } from '../../lib/rigHealth';
 import { inspectHeadRoll, type PosePreview } from '../../lib/skinDoctor';
 import { HDRCubeTextureLoader } from 'three/examples/jsm/loaders/HDRCubeTextureLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -1846,6 +1847,8 @@ export default function HeroPoseViewer({
   const limit = doctorClip?.name === posePreview?.clip ? posePreview?.limit ?? 0 : 0;
   const diagnosis = useMemo(() => scene && doctorClip ? inspectHeadRoll(scene, doctorClip, limit) : null,
     [scene, doctorClip, limit]);
+  const weights = useMemo(() => diagnosing && current && scene ? inspectWeights(scene) : undefined, [diagnosing, current, scene]);
+  const joints = useMemo(() => scene && doctorClip ? jointPeaks(scene, doctorClip) : undefined, [scene, doctorClip]);
   const report = posePreview?.report;
   const samples = useMemo(() => {
     if (!diagnosing || !current || !scene) return [];
@@ -1865,8 +1868,8 @@ export default function HeroPoseViewer({
       setPlayback(p => ({ ...p, paused: true }));
       setSeek(s => ({ time: sample.time ?? 0, revision: s.revision + 1 }));
     };
-    report(diagnosis ? { ...diagnosis.reading, samples, inspect } : null);
-  }, [report, diagnosis, samples, setPlayback]);
+    report(diagnosis ? { ...diagnosis.reading, samples, inspect, joints, weights } : null);
+  }, [report, diagnosis, samples, setPlayback, joints, weights]);
   const hideoutDefault = useAppStore((state) => state.settings?.experimentalHideoutDefault === true);
   // Fixed for this open: the hideout cache finishing mid-view never swaps the scene. A viewer shared
   // between pages takes each page's fixed scene as it changes.

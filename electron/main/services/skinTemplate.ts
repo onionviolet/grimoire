@@ -57,8 +57,9 @@ async function blenderPath() {
 
 export async function buildHeroTemplate(source: { base: string; entry: string }, req: PoseRequest, dir: string): Promise<PoseResult> {
     const { base, entry } = source;
+    const packing = req.action === 'modelExport' || req.action === 'modelInstall';
     const part = req.part ?? 'body';
-    if (req.action === 'fit') {
+    if (packing || req.action === 'fit') {
         const { canceled, filePaths } = await showOpenDialog({ properties: ['openFile'], filters: [{ name: 'GLB', extensions: ['glb'] }] });
         if (canceled || !filePaths[0]) return { state: 'cancelled' };
         if ((await fs.stat(filePaths[0])).size > 128 * 1024 * 1024) throw new Error('glb');
@@ -80,7 +81,7 @@ export async function buildHeroTemplate(source: { base: string; entry: string },
     const template = join(dir, 'template.glb');
     await fs.writeFile(template, out);
     let output = template, weighted = 0;
-    if (req.action === 'fit') {
+    if (packing || req.action === 'fit') {
         const script = join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'), 'vpkmerge', 'skin-doctor-fit.py');
         await promisify(execFile)(await blenderPath(), ['-b', '--factory-startup', '--disable-autoexec', '--python-exit-code', '1', '--python', script, '--', part],
             { cwd: dir, windowsHide: true, timeout: 180000, maxBuffer: 4000000 });
@@ -93,6 +94,7 @@ export async function buildHeroTemplate(source: { base: string; entry: string },
     if (!rig.nodes.some(n => n.name === part && n.mesh !== undefined && n.skin !== undefined)
         || !clips.every(name => rig.animations?.some(a => a.name === name))
         || rig.nodes.filter(n => n.name?.startsWith('socket_')).length < count) throw new Error('rig');
+    if (packing) return { state: 'validated', weighted, attachments: count, clips: clips.length };
     const choice = await showSaveDialog({ defaultPath: req.heroName.replace(/[^\w-]/g, '_') + '_' + part + '_' + req.action + '.glb',
         filters: [{ name: 'GLB', extensions: ['glb'] }] });
     if (choice.canceled || !choice.filePath) return { state: 'cancelled' };

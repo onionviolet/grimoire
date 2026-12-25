@@ -6,6 +6,7 @@ edition="2021"
 morphic={path="../../../vpkmerge/morphic"}
 vpkmerge-core={path="../../../vpkmerge/vpkmerge-core"}
 anyhow="1"
+gltf="1"
 valve_pak="0.1"
 [profile.dev]
 debug=0

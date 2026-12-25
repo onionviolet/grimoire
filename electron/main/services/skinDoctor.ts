@@ -27,9 +27,14 @@ const recipe = z.object({
     version: z.literal(1), entry: z.string(), clip: z.string(), degrees: z.number().positive().max(15),
     fingerprint: hash, stock: hash, path: z.string(),
 }).strict();
+const modelRecipe = z.object({
+    version: z.literal(2), entry: z.string(), path: z.string(), part: z.enum(['body','gun']),
+    fingerprint: hash, stock: hash, model: hash,
+}).strict();
 type Recipe = z.infer<typeof recipe>;
+type Replacement = z.infer<typeof modelRecipe>;
 type Source = { vpk: string; base: string; entry: string; fingerprint: string };
-type Receipt = { recipe: Recipe; previous?: string; metadata?: ModMetadata };
+type Receipt = { recipe: Recipe | Replacement; previous?: string; metadata?: ModMetadata };
 const originalTrial = 'c03c5ad8585067758983ac888009cab2be03e302949a167559c2b500fbd4f767';
 const archive = () => join(app.getPath('userData'), 'skin-doctor');
 const receiptFile = (id: string) => join(archive(), hash.parse(id) + '.json');
@@ -42,7 +47,7 @@ async function receipt(id: string): Promise<Receipt | null> {
     });
     if (!text) return null;
     const saved = JSON.parse(text);
-    return { recipe: recipe.parse(saved.recipe), previous: hash.optional().parse(saved.previous), metadata: saved.metadata };
+    return { recipe: z.union([recipe, modelRecipe]).parse(saved.recipe), previous: hash.optional().parse(saved.previous), metadata: saved.metadata };
 }
 
 export function posePath(entry: string, name: string): string | null {
@@ -64,7 +69,7 @@ async function mounted(mods: Mod[], path: string) {
     if (providers.length > 1) throw new Error('conflict');
     const mod = providers[0];
     if (!mod) return null;
-    if ((await fs.stat(mod.path)).size > 32 * 1024 * 1024) throw new Error('conflict');
+    if ((await fs.stat(mod.path)).size > (path.endsWith('.vmdl_c') ? 96 : 32) * 1024 * 1024) throw new Error('conflict');
     const data = await fs.readFile(mod.path);
     const id = digest(data);
     const saved = await receipt(id);
@@ -129,7 +134,7 @@ async function commitBytes(dest: string, data: Buffer, metadata: ModMetadata, pr
     } finally { await fs.rm(tmp, { force: true }); }
 }
 
-async function mutate(dl: string, req: PoseRequest, r: Recipe, bytes?: Buffer): Promise<PoseResult> {
+async function mutate(dl: string, req: PoseRequest, r: Recipe | Replacement, bytes?: Buffer): Promise<PoseResult> {
     const result = await runExclusiveModMutation(async (): Promise<PoseResult> => {
         if (await isDeadlockRunning()) throw new Error('running');
         const active = await mounted(await scanMods(dl), r.path);
@@ -147,7 +152,7 @@ async function mutate(dl: string, req: PoseRequest, r: Recipe, bytes?: Buffer): 
         }
         if (await heroSkinSourceFingerprint(dl, req.skinSources, r.entry) !== r.fingerprint) throw new Error('changed');
         const id = digest(bytes);
-        if (active?.id === id || (active?.saved && JSON.stringify(active.saved.recipe) === JSON.stringify(r))) return { state: 'installed', hash: active.id, degrees: r.degrees };
+        if (active?.id === id || (active?.saved && JSON.stringify(active.saved.recipe) === JSON.stringify(r))) return { state: 'installed', hash: active.id, degrees: r.version === 1 ? r.degrees : undefined };
         const dest = active?.mod.path ?? await allocateEnabledVpkPath(dl);
         await fs.mkdir(archive(), { recursive: true });
         if (active) await fs.writeFile(backupFile(active.id), active.data);
@@ -156,11 +161,59 @@ async function mutate(dl: string, req: PoseRequest, r: Recipe, bytes?: Buffer): 
         const pending = file + '.' + randomUUID();
         await fs.writeFile(pending, JSON.stringify(record), { flag: 'wx' });
         await fs.rename(pending, file);
-        await commitBytes(dest, bytes, { modUid: record.metadata?.modUid, modName: req.heroName + ' · Skin Doctor · ' + r.degrees + '° ' + req.clip }, active);
-        return { state: 'installed', hash: id, degrees: r.degrees };
+        await commitBytes(dest, bytes, { modUid: record.metadata?.modUid, modName: r.version === 2
+            ? req.heroName + ' · Model Forge · ' + r.part
+            : req.heroName + ' · Skin Doctor · ' + r.degrees + '° ' + req.clip }, active);
+        return { state: 'installed', hash: id, degrees: r.version === 1 ? r.degrees : undefined };
     }, { healPath: dl });
     notifyModChanges();
     return result;
+}
+
+async function replacement(dl: string, source: Source, req: PoseRequest, dir: string): Promise<PoseResult> {
+    const { base, entry, fingerprint } = source;
+    const part = req.part ?? 'body';
+    const mods = await scanMods(dl);
+    if (req.action !== 'modelExport') {
+        const active = await mounted(mods, entry);
+        if (req.action === 'modelStatus') return active ? { state: 'installed', hash: active.id } : { state: 'ready' };
+        if ((active?.id ?? null) !== req.expected) throw new Error('changed');
+        if (req.action === 'modelUndo') {
+            if (active?.saved?.recipe.version !== 2) throw new Error('changed');
+            return mutate(dl, req, active.saved.recipe);
+        }
+    }
+    const report = await buildHeroTemplate(source, req, dir);
+    if (report.state === 'cancelled') return report;
+    const out = join(dir, 'replacement_dir.vpk');
+    const { stdout } = await execute(worker(), ['replace', base, entry, part, join(dir,'fit.glb'), out],
+        { windowsHide: true, timeout: 180000, maxBuffer: 65536 });
+    const [triangles, materials, atlas] = z.tuple([z.number().int().positive(), z.number().int().positive(),
+        z.number().int().positive()]).parse(stdout.trim().split(/\s+/).map(Number));
+    const prefix = entry.slice(0,entry.lastIndexOf('/')) + '/materials/forge_' + part;
+    const entries = parseVpkDirectoryCached(out);
+    if (entries?.length !== 3 || ![entry, prefix + '.vmat_c', prefix + '.vtex_c'].every(path =>
+        entries.includes(path) && readVpkEntryBytes(out, path)?.length)) throw new Error('validation');
+    await assertVpkSafety(out, { context: 'installation', name: 'Model Forge' });
+    const result = { ...report, triangles, materials, atlas };
+    if (req.action === 'modelExport') {
+        const saved = await exportVpkViaDialog(out, exportVpkFileName(req.heroName + '_' + part), [base, ...mods.map(m => m.path)]);
+        return saved.exported ? { ...result, state: 'exported', path: saved.path } : { state: 'cancelled' };
+    }
+    if (req.action !== 'modelInstall') throw new Error('action');
+    const payload = new Map(entries.map(path => [path, readVpkEntryBytes(out, path)!]));
+    payload.set('model_forge/revision.json', Buffer.from(JSON.stringify({ revision: randomUUID() })));
+    const bytes = writeNativeVpk(payload);
+    const stock = readVpkEntryBytes(base, entry);
+    if (!stock || bytes.length > 96 * 1024 * 1024) throw new Error('validation');
+    const staged = join(dir, 'install_dir.vpk');
+    await fs.writeFile(staged, bytes, { flag: 'wx' });
+    await assertVpkSafety(staged, { context: 'installation', name: 'Model Forge' });
+    for (const [path, data] of payload) {
+        if (!readVpkEntryBytes(staged, path)?.equals(data)) throw new Error('validation');
+    }
+    const record: Replacement = { version: 2, entry, path: entry, part, fingerprint, stock: digest(stock), model: digest(await fs.readFile(out)) };
+    return { ...result, ...await mutate(dl, req, record, bytes) };
 }
 
 export async function runSkinDoctor(dl: string, input: unknown): Promise<PoseResult> {
@@ -170,12 +223,14 @@ export async function runSkinDoctor(dl: string, input: unknown): Promise<PoseRes
         return await withHeroSkinSource(dl, req.heroName, req.skinSources, async (source): Promise<PoseResult> => {
             if (source.fingerprint !== req.fingerprint) throw new Error('changed');
             if (req.action === 'template' || req.action === 'fit') return buildHeroTemplate(source, req, dir);
+            if (req.action.startsWith('model')) return replacement(dl, source, req, dir);
             const path = posePath(source.entry, req.clip);
             if (!path) return { state: 'unsupported' };
             const stock = readVpkEntryBytes(source.base, path);
             const mods = await scanMods(dl);
             const active = await mounted(mods, path);
             const saved = active?.saved?.recipe;
+            if (saved?.version === 2) throw new Error('conflict');
             const r: Recipe = { version: 1, entry: source.entry, clip: req.clip, degrees: req.degrees,
                 fingerprint: source.fingerprint, stock: stock ? digest(stock) : '', path };
             if (req.action === 'undo') return mutate(dl, req, r);

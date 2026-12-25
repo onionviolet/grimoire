@@ -3,6 +3,7 @@ import { ChevronDown, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { PoseReading } from '../../lib/skinDoctor';
 import { DoctorActions, type DoctorSource } from './DoctorActions';
+import { ModelReplacement } from './ModelReplacement';
 import { IconButton } from '../common/ui';
 
 interface Props {
@@ -27,6 +28,8 @@ export function SkinDoctor({ source, open, disabled, reading, limit, onToggle, o
       <span className="ml-auto text-2xs font-normal text-text-secondary">{t('foundry.skin.doctor.scope')}</span>
     </button>
     <div id={id} hidden={!open} className="space-y-2 py-2 text-xs text-text-secondary">
+      {open && source && typeof window.electronAPI?.skinDoctor === 'function' &&
+        <ModelReplacement key={source.fingerprint} source={source} />}
       {!reading ? <p role="status">{t('foundry.skin.doctor.unavailable')}</p> : <>
         {!!reading.samples?.length && <div className="space-y-1">
           <p>{t('foundry.skin.doctor.scan', { count: reading.samples.length })}</p>
@@ -47,6 +50,19 @@ export function SkinDoctor({ source, open, disabled, reading, limit, onToggle, o
             {reading.corrected < reading.peak - 0.05 && <span className="text-accent"> → {reading.corrected.toFixed(1)}°</span>}
           </output>
         </div>
+        <details className="space-y-1">
+          <summary className="cursor-pointer text-text-primary">{t('foundry.skin.doctor.rigHealth')}</summary>
+          {!!reading.weights?.vertices && <p className={reading.weights.invalid ? 'text-state-warning' : undefined}>
+            {t('foundry.skin.doctor.weightHealth', { count: reading.weights.invalid, vertices: reading.weights.vertices })}
+          </p>}
+          <p>{t('foundry.skin.doctor.jointHint')}</p>
+          {reading.joints?.length ? reading.joints.map(j => <button type="button" key={j.joint}
+            className="flex w-full justify-between gap-2 rounded-sm px-2 py-1 hover:bg-hl/5"
+            onClick={() => reading.inspect?.({ ...reading, worst: j.frame, time: j.time })}>
+            <span>{j.joint.replaceAll('_', ' ')}</span>
+            <span className="tabular-nums">{t('foundry.skin.doctor.frame', { frame: j.frame + 1, angle: j.angle.toFixed(1) })}</span>
+          </button>) : <p>{t('foundry.skin.doctor.noJointData')}</p>}
+        </details>
         <label className="block">
           <span className="flex justify-between gap-2">{t('foundry.skin.doctor.amount')}<span className="tabular-nums">{limit}°</span></span>
           <input type="range" min={0} max={15} step={0.5} value={limit} className="w-full accent-accent"

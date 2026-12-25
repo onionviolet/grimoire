@@ -719,6 +719,7 @@ name = "skin-doctor"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "gltf",
  "morphic",
  "valve_pak",
  "vpkmerge-core",

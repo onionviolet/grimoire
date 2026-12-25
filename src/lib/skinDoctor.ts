@@ -7,6 +7,8 @@ export interface PoseReading {
   frames: number;
   worst?: number;
   time?: number;
+  joints?: import('./rigHealth').JointPeak[];
+  weights?: { vertices: number; invalid: number };
   samples?: PoseReading[];
   inspect?: (sample: PoseReading) => void;
 }
