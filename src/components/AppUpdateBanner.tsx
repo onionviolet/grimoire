@@ -9,6 +9,10 @@ import type { UpdateStatus } from '../types/electron';
 // React state, so navigating between pages doesn't resurrect a banner the user
 // already waved off. A new launch reloads the module and the flag resets.
 let appUpdateBannerDismissed = false;
+const portableKey = 'grimoire.portable.dismissedVersion';
+function lastDismissal() {
+  try { return localStorage.getItem(portableKey); } catch { return null; }
+}
 
 /**
  * Global call-out for an available Grimoire app update (the Electron
@@ -19,7 +23,8 @@ let appUpdateBannerDismissed = false;
 export default function AppUpdateBanner() {
   const { t } = useTranslation();
   const [status, setStatus] = useState<UpdateStatus | null>(null);
-  const [managed, setManaged] = useState(false);
+  const [source, setSource] = useState<string>();
+  const [hiddenVersion, setHiddenVersion] = useState(lastDismissal);
   const [dismissed, setDismissed] = useState(appUpdateBannerDismissed);
   const [modalOpen, setModalOpen] = useState(false);
 
@@ -30,16 +35,17 @@ export default function AppUpdateBanner() {
     // safe now because the publish feed targets onionviolet/grimoire.
     window.electronAPI.updater
       .getInstallSource()
-      .then((src) => setManaged(src === 'managed'))
-      .catch(() => {});
+      .then(setSource)
+      .catch(() => setSource('unknown'));
     window.electronAPI.updater.getStatus().then(setStatus).catch(() => {});
     return window.electronAPI.updater.onStatus(setStatus);
   }, []);
 
   const downloaded = !!status?.downloaded;
   const updateReady = !!status && (status.downloaded || status.available);
-  const showBanner = updateReady && !managed && !dismissed;
   const version = status?.updateInfo?.version;
+  const portable = source === 'manual' && window.electronAPI.platform === 'win32' && !!version && !downloaded;
+  const showBanner = source && source !== 'managed' && updateReady && !dismissed && !(portable && version === hiddenVersion);
 
   return (
     <>
@@ -81,11 +87,16 @@ export default function AppUpdateBanner() {
             <button
               type="button"
               onClick={() => {
+                if (portable) {
+                  setHiddenVersion(version);
+                  try { localStorage.setItem(portableKey, version); } catch { /* session only */ }
+                  return;
+                }
                 appUpdateBannerDismissed = true;
                 setDismissed(true);
               }}
-              aria-label={t('appUpdateBanner.hideBannerUntilNextLaunch')}
-              title={t('appUpdateBanner.hideUntilNextLaunch')}
+              aria-label={portable ? t('appUpdateBanner.hidePortable') : t('appUpdateBanner.hideBannerUntilNextLaunch')}
+              title={portable ? t('appUpdateBanner.hidePortable') : t('appUpdateBanner.hideUntilNextLaunch')}
               className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-hl/5 hover:text-text-primary cursor-pointer"
             >
               <X className="h-4 w-4" />

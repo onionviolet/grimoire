@@ -5594,6 +5594,7 @@
     "repairFailedToast": "Repair failed: {{error}}"
   },
   "appUpdateBanner": {
+    "hidePortable": "Hide this portable release until a newer version is available",
     "readyToInstallVersion": "Grimoire {{version}} is ready to install",
     "readyToInstall": "Grimoire is ready to install",
     "updateAvailableVersion": "Grimoire update available ({{version}})",
