@@ -125,12 +125,29 @@ for part in parts:
     matches = [o for o in meshes if o.name.lower().split('.')[0] == part]
     if full and not matches:
         raise ValueError('Name both body and gun meshes for a full replacement')
-    if matches:
+    if not full and part == 'body' and 'match' in sys.argv:
+        import re
+        meshes = [o for o in meshes if not re.match(r'^(gun|weapon|sword|bow|prop)([._ -]|$)', o.name, re.I)]
+    elif matches:
         meshes = matches
     if not meshes or sum(len(o.data.vertices) for o in meshes) > 300000:
         raise ValueError('No usable geometry or vertex budget exceeded')
     bpy.ops.object.select_all(action='DESELECT')
     weights = compatible_weights(meshes[0]) if len(meshes) == 1 else None
+    # Orient foreign bind poses from their left/right upper arms when available.
+    yaw = 0
+    if not weights and 'match' in sys.argv:
+        import math
+        source = next((o.find_armature() for o in meshes if o.find_armature()), None)
+        if source:
+            aliases = {re.sub('[^a-z0-9左右腕]', '', b.name.lower()).removeprefix('mixamorig'): b for b in source.data.bones}
+            for left, right in [('leftarm','rightarm'), ('leftupperarm','rightupperarm'), ('upperarml','upperarmr'), ('左腕','右腕')]:
+                if left in aliases and right in aliases and all(n in arm.data.bones for n in ('arm_upper_L','arm_upper_R')):
+                    line = source.matrix_world.to_3x3() @ (aliases[left].head_local-aliases[right].head_local)
+                    target = arm.matrix_world.to_3x3() @ (arm.data.bones['arm_upper_L'].head_local-arm.data.bones['arm_upper_R'].head_local)
+                    if line.xy.length > .001:
+                        yaw = math.atan2(target.y,target.x)-math.atan2(line.y,line.x)
+                    break
     for obj in meshes:
         obj.select_set(True)
         obj.animation_data_clear()
@@ -145,6 +162,11 @@ for part in parts:
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     bpy.context.view_layer.update()
 
+    if yaw:
+        mesh.rotation_euler.z = yaw
+        bpy.ops.object.transform_apply(location=False, rotation=True, scale=False)
+        bpy.context.view_layer.update()
+
     def bounds(obj):
         pts = [obj.matrix_world @ Vector(corner) for corner in obj.bound_box]
         center = sum(pts, Vector()) / 8
@@ -157,6 +179,11 @@ for part in parts:
             return center, max(p.z for p in pts) - min(p.z for p in pts)
         return center, max(obj.dimensions)
 
+    native = 'native' in sys.argv and part == 'body'
+    if native:
+        if not weights:
+            raise ValueError('Native repair requires a matching rig')
+        bind = [v.co.copy() for v in mesh.data.vertices]
     center, size = bounds(donor)
     origin, extent = bounds(mesh)
     if min(size, extent) <= 0:
@@ -194,6 +221,13 @@ for part in parts:
     mesh.matrix_parent_inverse = arm.matrix_world.inverted()
     if part == 'body' and passes:
         relax_weights(mesh, passes)
+        if native:
+            with (root / 'repair.txt').open('w') as stream:
+                print(factor, *(-origin*factor+center), file=stream)
+                for v, p, original in zip(mesh.data.vertices, bind, weights):
+                    row = {mesh.vertex_groups[g.group].name: g.weight for g in v.groups if g.weight > 0}
+                    if any(abs(w-original.get(n, 0)) > .005 for n, w in row.items()):
+                        print(-p.y/.0254, p.x/.0254, p.z/.0254, *(f'{n}:{w}' for n,w in row.items()), file=stream)
     donor.name = 'reference'
     mesh.name = part
     fitted.append(mesh)

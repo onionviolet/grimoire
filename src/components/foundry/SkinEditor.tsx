@@ -483,7 +483,7 @@ export function SkinEditorSession({ heroName, forgeSkins, sources, draftKey = `s
         {saved === 'enabled' && thumbnailFailed && <p role="status" className="text-xs text-state-warning">{t('foundry.skin.thumbnailFailed')}</p>}
         {error && <p role="alert" title={skinEditErrorDetail(error)} className="break-words text-xs text-state-danger">{skinEditErrorMessage(error, t)}</p>}
       </>}>
-      {formAvailable && form.id === 'default' && !!forgeSkins?.length && typeof window.electronAPI.forge === 'function' &&
+      {formAvailable && form.id === 'default' && forgeSkins && typeof window.electronAPI.forge === 'function' &&
         <ForgeTools key={JSON.stringify(forgeSkins.map(s => s.id))} skins={forgeSkins} hero={heroName} initial={sources[0]?.metaKey} />}
       {formAvailable && <SkinDoctor source={current && form.id === 'default' ? { heroName, fingerprint: current.fingerprint, skinSources: sources } : undefined} open={doctorOpen} disabled={exporting} reading={reading}
         limit={comparison === 'edited' && correction.clip === reading?.name ? correction.limit : 0}

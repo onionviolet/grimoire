@@ -17,7 +17,7 @@ const clips = z.array(z.object({
 })).min(1).max(3);
 
 export async function reviewModel(dir: string, base: string, entry: string, vpk: string,
-    current?: () => boolean): Promise<NonNullable<PoseResult['review']>> {
+    current?: () => boolean, nativeRig = false): Promise<NonNullable<PoseResult['review']>> {
     const tools = join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'), 'vpkmerge');
     const options = { cwd: dir, windowsHide: true, timeout: 180000, maxBuffer: 4000000 };
     const reader = join(tools, 'forge-reader', process.platform === 'win32' ? 'ForgeReader.exe' : 'ForgeReader');
@@ -37,10 +37,10 @@ export async function reviewModel(dir: string, base: string, entry: string, vpk:
         await runVpkmerge(['model','export','--vpk',vpk,'--base',base,'--entry',entry,
             ...names.flatMap(name => ['--clip',name]), '--max-texture','128','--out',file]);
         const packed = inspectGlb(await fs.readFile(file));
-        if (!names.every(name => packed.animations?.some(a => a.name === name))) throw new Error('clips');
+        if (!nativeRig && !names.every(name => packed.animations?.some(a => a.name === name))) throw new Error('clips');
         stage = 'blender';
         await execute(await blenderPath(), ['-b','--factory-startup','--disable-autoexec','--python-exit-code','1',
-            '--python',join(tools,'skin-doctor-review.py'),'--',dir], options);
+            '--python',join(tools,'skin-doctor-review.py'),'--',...(nativeRig ? ['native'] : []),dir], options);
         const rows = clips.parse(JSON.parse(await fs.readFile(join(dir, 'review.json'), 'utf8')));
         if (rows.length !== names.length) throw new Error('coverage');
         stage = 'save';

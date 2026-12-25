@@ -39,6 +39,7 @@ export interface PoseResult {
     weighted?: number;
     attachments?: number;
     clips?: number;
+    physics?: { hair: number; moved: number; lod: number };
     autoFit?: {
         selected: number;
         trials: { passes: number; flags: number; worst: number; total: number; image?: string }[];
@@ -53,12 +54,17 @@ export interface PoseResult {
 
 export type ForgeRequest =
     | { action: 'files' }
-    | { action: 'stage'; file?: string; hero: string; modId: string; weaponModId?: string; autoFit: boolean; nativeMaterials: boolean }
+    | { action: 'preview'; file: string }
+    | { action: 'import' }
+    | { action: 'portrait'; png: string }
+    | { action: 'stage'; match?: boolean; nativeRig?: boolean; file?: string; hero: string; modId: string; weaponModId?: string; autoFit: boolean; nativeMaterials: boolean }
     | { action: 'batch'; hero: string; modIds: string[] }
     | { action: 'install'; id: string; sha256: string; expected: string | null }
     | { action: 'review'; image: string };
 export interface ForgeResult {
     files?: string[];
+    file?: string;
+    bytes?: Uint8Array;
     id?: string;
     sha256?: string;
     output?: string;

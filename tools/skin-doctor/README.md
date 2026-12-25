@@ -24,7 +24,7 @@ The optional Windows integration test reads the local game and writes only to te
 
 ## Desktop Model Forge
 
-Open Door Stuck, Appearance, Skin parts and expand Model Forge above Skin Doctor. The tools appear when this hero has installed skin sources. Auto Fit can use a compatible workspace GLB in place of the source mesh. Skin Mixer uses a second skin for the weapon. Batch Doctor reviews up to eight source skins. Build for review before installing. Open comparison shows the packed poses. The staged model belongs to the originating window for 30 minutes or until another build starts. Undo model remains in Skin Doctor under Replace hero model. Desktop builds work with MCP disabled.
+Open Door Stuck, Appearance, Skin parts and expand Model Forge above Skin Doctor. Match a character can start without a donor. The other build modes need an installed skin source. Auto Fit can use a compatible workspace GLB in place of the source mesh. Skin Mixer uses a second skin for the weapon. Batch Doctor reviews up to eight source skins. Build for review before installing. Open comparison shows the packed poses. The staged model belongs to the originating window for 30 minutes or until another build starts. Undo model remains in Skin Doctor under Replace hero model. Desktop builds work with MCP disabled.
 
 ## Cool Mita wardrobe experiment
 
@@ -34,4 +34,10 @@ Use a local vpkmerge skin export and a stock Holliday rig export with primary an
 
 The experiment identifies the Cool Mita skirt by connected topology, writes original and flared NPZ position sets and builds two GLBs. Add `--skirt output/flared.npz` to reapply a compatible position set and produce custom.glb. The recipe keeps the existing UVs, normals and weights. It requires matching vertex IDs. It does not sew arbitrary garments onto a different body.
 
-The GLBs preserve the extra hair chains. The worker bakes damped rotation from head acceleration with a rest-angle correction for the jacket. It has no runtime collisions. The stock VPK fitter maps extra bones to the nearest shared parent, so independent hair motion is available only in the animated GLBs.
+The GLBs preserve the extra hair chains. The worker bakes damped rotation from head acceleration with a rest-angle correction for the jacket. It has no runtime collisions. The stock VPK fitter maps extra bones to the nearest shared parent.
+
+Wardrobe & portraits uses the native route. Select Cool Mita as the source and Cool-Mita-flared.glb as the variant. The equivalent model_forge_build options are kind model, part both, modId, file, nativeRig true and nativeMaterials true with Auto Fit off. The worker checks the cloth indices, applies the displacement to the source and lower detail meshes, fits the feet and transfers 12-pass weight repairs onto the detailed body. It checks that PHYS, CTRL and DATA remain byte-identical. Keep the original skin enabled for its materials. The packed review maps the stock animation tracks by name. It cannot simulate native hair dynamics. Test turns, stops and crouch in game. The local Cool Mita trial reduced peak run foot deviation from 5.12 to 2.89 cm and severe run edges from 124 to 4.
+
+Match a character imports a self-contained GLB from disk. Use an upright neutral pose. Body-only matching joins mesh pieces, excludes common weapon names and uses recognized upper arm pairs to correct facing before transferring weights from the hero. The MCP equivalent uses kind model, part body, file and autoFit true without a modId. Check the baked textures and joint bends in the comparison. Dedicated game archive extraction, live cloth simulation and expression transfer are outside this path.
+
+Select Portrait in either preview to save a square PNG from the current input pose and background. Use the existing Portrait editor to crop and apply it. Shader effects can differ from the game.

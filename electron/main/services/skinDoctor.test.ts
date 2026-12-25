@@ -26,14 +26,37 @@ it('allows known hero motions and rejects user-supplied paths', () => {
     expect(posePath(entry, '../../gun')).toBeNull();
     expect(posePath('../hero.vmdl_c', 'movement_cornerLean')).toBeNull();
 });
-it('parents sockets to the specified joint and rejects external model files', () => {
-    function glb(uri?: string) {
-        const json = Buffer.from(JSON.stringify({ nodes: [{ name: 'head' }], skins: [{ joints: [0] }], images: [{ uri }] }));
-        const header = Buffer.alloc(20);
-        header.write('glTF'); header.writeUInt32LE(2, 4); header.writeUInt32LE(20 + json.length, 8);
-        header.writeUInt32LE(json.length, 12); header.write('JSON', 16);
-        return Buffer.concat([header, json]);
+function glb(uri?: string) {
+    const json = Buffer.from(JSON.stringify({ nodes: [{ name: 'head' }], skins: [{ joints: [0] }], images: [{ uri }] }));
+    const header = Buffer.alloc(20);
+    header.write('glTF'); header.writeUInt32LE(2, 4); header.writeUInt32LE(20 + json.length, 8);
+    header.writeUInt32LE(json.length, 12); header.write('JSON', 16);
+    return Buffer.concat([header, json]);
+}
+it('imports self-contained models once, bounds previews and cancels portrait export', async () => {
+    const { desktopForge } = await import('./forgeMcp');
+    const root = await fs.mkdtemp(join(tmpdir(), 'wardrobe-'));
+    h.userData = root;
+    const invoke = (args: unknown) => desktopForge(root, 7, args);
+    try {
+        expect(await invoke({ action: 'import' })).toEqual({});
+        h.input = join(root, 'foreign.glb');
+        await fs.writeFile(h.input, glb('https://example.org/external'));
+        await expect(invoke({ action: 'import' })).rejects.toThrow('external');
+        await fs.writeFile(h.input, glb());
+        const { file } = await invoke({ action: 'import' });
+        expect(file).toMatch(/^Model-foreign-/);
+        expect((await invoke({ action: 'import' })).files).toEqual([file]);
+        expect((await invoke({ action: 'preview', file })).bytes).toEqual(glb());
+        await expect(invoke({ action: 'preview', file: '../foreign.glb' })).rejects.toThrow();
+        await expect(invoke({ action: 'portrait', png: 'bad' })).rejects.toThrow('image');
+        expect(await invoke({ action: 'portrait', png: 'iVBORw0KGgo=' })).toEqual({});
+    } finally {
+        h.input = h.userData = '';
+        await fs.rm(root, { recursive: true, force: true });
     }
+});
+it('parents sockets to the specified joint and rejects external model files', () => {
     expect(() => inspectGlb(glb('file:///outside'))).toThrow();
     const { out, count } = attachSockets(glb(), [{ name: 'hat', bone: 'head', position: [1,2,3], rotation: [0,0,0,1] }]);
     expect(count).toBe(1);

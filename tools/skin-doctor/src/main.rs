@@ -126,10 +126,17 @@ fn relax(rest: Quat, value: Quat, scale: f32) -> Quat {
     )
 }
 mod replacement;
+mod wardrobe;
+mod error { pub use morphic::DecodeError; }
+#[path = "../../../../vpkmerge/morphic/src/meshopt/vertex.rs"]
+mod vertex;
 fn main() -> Result<()> {
     use anyhow::ensure;
     use morphic::kv3::Seg::{Index, Key};
     let args: Vec<_> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("wardrobe") {
+        return wardrobe::run(&args);
+    }
     if args.get(1).map(String::as_str) == Some("replace") {
         return replacement::run(&args);
     }

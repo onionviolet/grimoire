@@ -1,6 +1,7 @@
 """Compare evaluated packed meshes to stock on matching animation samples."""
 from collections import Counter
 import json
+import struct
 import math
 import sys
 from pathlib import Path
@@ -177,6 +178,45 @@ def render(rows):
     bpy.ops.render.render(write_still=True)
 
 
-rows = compare(scan('rig.glb'), scan('packed.glb'))
+def attach_reference_tracks():
+    # A native donor can carry physics but no clips. Reuse stock motion only
+    # on shared named bones in a disposable copy, never in the game VPK.
+    def load(name):
+        data = (root / name).read_bytes()
+        end = 20 + struct.unpack_from('<I', data, 12)[0]
+        return json.loads(data[20:end]), data[end + 8:]
+
+    rig, motion = load('rig.glb')
+    model, mesh = load('packed.glb')
+    names = {node['name']: i for i, node in enumerate(model['nodes']) if 'name' in node}
+    offset = len(model['accessors'])
+    views = len(model['bufferViews'])
+    for view in rig['bufferViews']:
+        view['byteOffset'] = view.get('byteOffset', 0) + len(mesh)
+        model['bufferViews'].append(view)
+    for accessor in rig['accessors']:
+        accessor['bufferView'] += views
+        model['accessors'].append(accessor)
+    for clip in rig['animations']:
+        for channel in clip['channels']:
+            target = channel['target']
+            target['node'] = names[rig['nodes'][target['node']]['name']]
+        for sampler in clip['samplers']:
+            sampler['input'] += offset
+            sampler['output'] += offset
+    model['animations'] = rig['animations']
+    binary = mesh + motion
+    model['buffers'][0]['byteLength'] = len(binary)
+    header = json.dumps(model, separators=(',', ':')).encode()
+    header += b' ' * (-len(header) % 4)
+    (root / 'reference.glb').write_bytes(
+        struct.pack('<4sIII4s', b'glTF', 2, 28 + len(header) + len(binary), len(header), b'JSON') +
+        header + struct.pack('<I4s', len(binary), b'BIN\0') + binary)
+
+
+native = sys.argv[-2] == 'native'
+if native:
+    attach_reference_tracks()
+rows = compare(scan('rig.glb'), scan('reference.glb' if native else 'packed.glb'))
 render(rows)
 (root / 'review.json').write_text(json.dumps([r[0] for r in rows], allow_nan=False))

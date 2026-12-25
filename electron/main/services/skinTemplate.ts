@@ -59,6 +59,7 @@ export interface ForgeIO {
     input?: Buffer;
     weapon?: Buffer;
     passes?: number;
+    nativeRig?: boolean;
     save: (data: Buffer) => Promise<string>;
 }
 export async function buildHeroTemplate(source: { base: string; entry: string }, req: PoseRequest, dir: string, io?: ForgeIO): Promise<PoseResult> {
@@ -100,7 +101,7 @@ export async function buildHeroTemplate(source: { base: string; entry: string },
     let output = template, weighted = 0;
     if (packing || req.action === 'fit') {
         const script = join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'), 'vpkmerge', 'skin-doctor-fit.py');
-        await promisify(execFile)(await blenderPath(), ['-b', '--factory-startup', '--disable-autoexec', '--python-exit-code', '1', '--python', script, '--', part, String(io?.passes ?? 0)],
+        await promisify(execFile)(await blenderPath(), ['-b', '--factory-startup', '--disable-autoexec', '--python-exit-code', '1', '--python', script, '--', part, String(io?.nativeRig ? 12 : io?.passes ?? 0), ...(io?.nativeRig ? ['native'] : part === 'body' && io?.input && !req.skinSources.length ? ['match'] : [])],
             { cwd: dir, windowsHide: true, timeout: 180000, maxBuffer: 4000000 });
         output = join(dir, 'fit.glb');
         weighted = z.number().int().positive().parse(JSON.parse(await fs.readFile(join(dir, 'result.json'), 'utf8')).weighted);

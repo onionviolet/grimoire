@@ -2,7 +2,7 @@ import { autoFit } from './forgeAutoFit';
 import { app, shell } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { z } from 'zod/v4';
 import { hasPendingMetadataRecovery, scanModsReadOnly } from './mods';
 import { getActiveDeadlockPath, loadSettings } from './settings';
@@ -20,7 +20,7 @@ const clip = z.string().regex(/^[a-zA-Z0-9_]{1,100}$/);
 export const inspect = z.strictObject({ ...source, clip: clip.optional(), joint: joint.optional(), nativeMaterials: z.boolean().optional() });
 export const build = z.strictObject({
     ...source, kind: z.enum(['rig','skin','fit','model','pose','batch']), file: file.optional(),
-    autoFit: z.boolean().optional(), weaponModId: source.modId,
+    nativeRig: z.boolean().optional(), autoFit: z.boolean().optional(), weaponModId: source.modId,
     modIds: z.array(z.string().min(1).max(300)).min(1).max(8).optional(),
     part: z.enum(['body','gun','both']).optional(), nativeMaterials: z.boolean().optional(),
     clip: clip.optional(), corrections: z.array(z.strictObject({ joint, degrees: z.number().positive().max(15) })).min(1).max(19).optional(),
@@ -148,6 +148,9 @@ async function produce(task: Task, args: Work, epoch: number, reviewOnly = false
             return;
         }
     } else if (args.file) io.input = await read(file.parse(args.file));
+    if (args.nativeRig && (!args.file || !args.modId || args.kind !== 'model' || args.part !== 'both'
+        || !args.nativeMaterials || args.autoFit || args.weaponModId)) throw new Error('source');
+    io.nativeRig = args.nativeRig;
     const [first, ...also] = args.corrections ?? [];
     const action = args.kind === 'model' ? 'modelInstall' : args.kind === 'pose' ? 'install' : args.kind === 'fit' ? 'fit' : 'template';
     const run = (trial: BackgroundForge) => runSkinDoctor(task.game, { ...input, action, part: args.part,
@@ -210,16 +213,52 @@ export function forgetDesktopForge(sender: number) { desktopJobs.delete(sender);
 
 const desktopRequest = z.discriminatedUnion('action', [
     z.strictObject({ action: z.literal('files') }),
+    z.strictObject({ action: z.literal('preview'), file }),
+    z.strictObject({ action: z.literal('import') }),
+    z.strictObject({ action: z.literal('portrait'), png: z.string().max(6000000) }),
     z.strictObject({ action: z.literal('review'), image: z.string().regex(/^[a-f0-9]{64}\.png$/) }),
     install.extend({ action: z.literal('install') }),
-    z.strictObject({ action: z.literal('stage'), hero: source.hero, modId: z.string().min(1).max(300),
-        file: file.optional(), weaponModId: source.modId, autoFit: z.boolean(), nativeMaterials: z.boolean() }),
+    z.strictObject({ action: z.literal('stage'), match: z.boolean().optional(), hero: source.hero, modId: z.string().max(300),
+        nativeRig: z.boolean().optional(), file: file.optional(), weaponModId: source.modId, autoFit: z.boolean(), nativeMaterials: z.boolean() }),
     z.strictObject({ action: z.literal('batch'), hero: source.hero, modIds: build.shape.modIds.unwrap() }),
 ]);
 
 export async function desktopForge(game: string, sender: number, input: unknown): Promise<ForgeResult> {
     const args = desktopRequest.parse(input);
     if (args.action === 'files') return workspace();
+    if (args.action === 'preview') {
+        const bytes = await read(args.file);
+        const { inspectGlb } = await import('./skinTemplate');
+        inspectGlb(bytes);
+        return { bytes };
+    }
+    if (args.action === 'import') {
+        const { showOpenDialog } = await import('./dialogs');
+        const choice = await showOpenDialog({ properties: ['openFile'], filters: [{ name: 'GLB', extensions: ['glb'] }] });
+        const path = choice.filePaths[0];
+        if (choice.canceled || !path) return {};
+        if (!/\.glb$/i.test(path) || (await fs.stat(path)).size > 128 * 1024 * 1024) throw new Error('file');
+        const data = await fs.readFile(path);
+        const { inspectGlb } = await import('./skinTemplate');
+        inspectGlb(data);
+        const name = file.parse('Model-' + basename(path).slice(0,-4).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0,60) + '-' + digest(data).slice(0,12) + '.glb');
+        try { await fs.writeFile(join(await directory(),name),data,{ flag: 'wx' }); }
+        catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || !(await read(name)).equals(data)) throw error;
+        }
+        return { ...await workspace(), file: name };
+    }
+    if (args.action === 'portrait') {
+        const { showSaveDialog } = await import('./dialogs');
+        const data = Buffer.from(args.png,'base64');
+        if (data.subarray(0,8).toString('hex') !== '89504e470d0a1a0a') throw new Error('image');
+        const choice = await showSaveDialog({ defaultPath: 'portrait.png', filters: [{ name: 'PNG', extensions: ['png'] }] });
+        if (!choice.canceled && choice.filePath) {
+            if (!/\.png$/i.test(choice.filePath)) throw new Error('image');
+            await fs.writeFile(choice.filePath,data);
+        }
+        return {};
+    }
     const previous = desktopJobs.get(sender);
     if (args.action === 'review') {
         const bytes = await read(args.image);
@@ -233,7 +272,7 @@ export async function desktopForge(game: string, sender: number, input: unknown)
     }
     if (previous && ['running','installing'].includes(previous.state)) throw new Error('busy');
     if (args.action === 'batch' && new Set(args.modIds).size !== args.modIds.length) throw new Error('source');
-    if (args.action === 'stage' && args.weaponModId && args.nativeMaterials) throw new Error('source');
+    if (args.action === 'stage' && ((!args.match && !args.modId) || (args.weaponModId && args.nativeMaterials))) throw new Error('source');
     const task: Task = { game, id: randomUUID(), state: 'running', created: Date.now() };
     desktopJobs.set(sender, task);
     const current = () => desktopJobs.get(sender) === task && getActiveDeadlockPath() === game && !hasPendingMetadataRecovery(game);
@@ -241,7 +280,8 @@ export async function desktopForge(game: string, sender: number, input: unknown)
         if (!current()) throw new Error('changed');
         const work: Work = args.action === 'batch'
             ? { hero: args.hero, modIds: args.modIds, kind: 'batch', part: 'both' }
-            : { hero: args.hero, modId: args.modId, file: args.file, weaponModId: args.weaponModId, autoFit: args.autoFit,
+            : args.match ? { hero: args.hero, file: file.parse(args.file), autoFit: true, kind: 'model', part: 'body' }
+            : { hero: args.hero, modId: args.modId, nativeRig: args.nativeRig, file: args.file, weaponModId: args.weaponModId, autoFit: args.autoFit,
                 nativeMaterials: args.nativeMaterials, kind: 'model', part: 'both' };
         let status: PoseResult | undefined;
         if (args.action === 'stage') {

@@ -208,10 +208,17 @@ async function replacement(dl: string, source: Source, req: PoseRequest, dir: st
     const report = await buildHeroTemplate(source, req, dir, io);
     if (report.state === 'cancelled') return report;
     const out = join(dir, 'replacement_dir.vpk');
-    const { stdout } = await execute(worker(), ['replace', base, entry, part, join(dir,'fit.glb'), out, ...(req.nativeMaterials ? [source.vpk] : [])],
+    const nativeRig = io?.nativeRig === true;
+    if (nativeRig && (!req.nativeMaterials || part !== 'both')) throw new Error('source');
+    const { stdout } = await execute(worker(), nativeRig
+        ? ['wardrobe', source.vpk, entry, join(dir, 'input.glb'), out, join(dir, 'repair.txt')]
+        : ['replace', base, entry, part, join(dir,'fit.glb'), out, ...(req.nativeMaterials ? [source.vpk] : [])],
         { windowsHide: true, timeout: 180000, maxBuffer: 65536 });
+    const stats = stdout.trim().split(/\s+/).map(Number);
+    const physics = nativeRig ? z.tuple([z.number().int().positive(), z.number().int().nonnegative(),
+        z.number().int().nonnegative()]).parse(stats.slice(3)) : undefined;
     const [triangles, materials, atlas] = z.tuple([z.number().int().positive(), z.number().int().positive(),
-        z.number().int().nonnegative()]).parse(stdout.trim().split(/\s+/).map(Number));
+        z.number().int().nonnegative()]).parse(stats.slice(0,3));
     const prefix = entry.slice(0,entry.lastIndexOf('/')) + '/materials/forge_';
     const parts = part === 'both' ? ['body', 'gun'] : [part];
     const extras = parts.flatMap(p => [prefix + p + '.vmat_c', prefix + p + '.vtex_c', prefix + p + '_surface.vtex_c']);
@@ -220,7 +227,9 @@ async function replacement(dl: string, source: Source, req: PoseRequest, dir: st
     if (entries?.length !== expected.length || !expected.every(path =>
         entries.includes(path) && readVpkEntryBytes(out, path)?.length)) throw new Error('validation');
     await assertVpkSafety(out, { context: 'installation', prompt: false, name: 'Model Forge' });
-    const result = { ...report, triangles, materials, atlas, review: await reviewModel(dir, base, entry, out, current) };
+    const result = { ...report, triangles, materials, atlas,
+        physics: physics && { hair: physics[0], moved: physics[1], lod: physics[2] },
+        review: await reviewModel(dir, base, entry, out, current, nativeRig) };
     if (req.action === 'modelExport') {
         const saved = await exportVpkViaDialog(out, exportVpkFileName(req.heroName + '_' + part), [base, ...mods.map(m => m.path)]);
         return saved.exported ? { ...result, state: 'exported', path: saved.path } : { state: 'cancelled' };

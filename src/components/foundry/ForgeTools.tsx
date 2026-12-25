@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Select } from '../common/forms';
 import { Button, Toggle } from '../common/ui';
@@ -6,13 +6,15 @@ import { useAppStore } from '../../stores/appStore';
 import type { ForgeRequest, ForgeResult } from '../../types/skinDoctor';
 import type { Mod } from '../../types/mod';
 
+const ForgePreview = lazy(() => import('./ForgePreview'));
+
 export type ForgeSkin = Pick<Mod, 'id' | 'name' | 'metaKey'>;
 
 export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero: string; initial?: string }) {
   const { t } = useTranslation();
   const [files, setFiles] = useState<string[]>([]);
   const [file, setFile] = useState('');
-  const [mode, setMode] = useState('fit');
+  const [mode, setMode] = useState(skins.length ? 'fit' : 'match');
   const [body, setBody] = useState(skins.find(s => s.metaKey === initial)?.id ?? skins[0]?.id ?? '');
   const [weapon, setWeapon] = useState('');
   const [selected, setSelected] = useState(skins.slice(0, 8).map(s => s.id));
@@ -20,6 +22,9 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
   const [error, setError] = useState('');
   const [result, setResult] = useState<ForgeResult>();
   const [repair, setRepair] = useState(true);
+  const wardrobe = mode === 'wardrobe';
+  const match = mode === 'match';
+  const visual = wardrobe || match;
   const batch = mode === 'batch';
   const mix = mode === 'mix';
   const name = (id: string) => skins.find(s => s.id === id)?.name ?? id;
@@ -31,6 +36,14 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
     try {
       const response = await window.electronAPI.forge(args);
       if (args.action === 'review') return;
+      if (args.action === 'import') {
+        if (response.file) {
+          reset();
+          setFiles(Array.from(new Set([response.file, ...response.files ?? []])));
+          setFile(response.file);
+        }
+        return;
+      }
       setResult(response);
       if (response.installedHash) await useAppStore.getState().loadMods({ silent: true, force: true });
     } catch (reason) {
@@ -42,7 +55,7 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
   const report = result?.report;
   const warnings = report?.review?.rows?.flatMap(row => row.flags.length ? [row.clip] : []);
   const validIds = selected.filter(id => skins.some(s => s.id === id));
-  const canBuild = batch ? validIds.length > 0 : skins.some(s => s.id === body)
+  const canBuild = batch ? validIds.length > 0 : match ? !!file : (!wardrobe || !!file) && skins.some(s => s.id === body)
     && (!mix || skins.some(s => s.id === weapon && s.id !== body));
   return <details onToggle={event => {
     if (event.currentTarget.open) void window.electronAPI.forge({ action: 'files' }).then(data => {
@@ -55,6 +68,8 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
       <Select inputSize="sm" aria-label={t('foundry.skin.doctor.scope')} value={mode}
         onChange={e => { reset(); setMode(e.target.value); }}>
         <option value="fit">{t('foundry.skin.doctor.autoFit')}</option>
+        <option value="wardrobe">{t('foundry.skin.doctor.wardrobe')}</option>
+        <option value="match">{t('foundry.skin.doctor.match')}</option>
         <option value="mix">{t('foundry.skin.doctor.mixer')}</option>
         <option value="batch">{t('foundry.skin.doctor.batch')}</option>
       </Select>
@@ -66,14 +81,18 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
             onChange={checked => { reset(); setSelected(checked ? [...validIds, s.id] : validIds.filter(id => id !== s.id)); }} />)}
         </div>
       </> : <>
-        <label className="block space-y-1">{t('foundry.skin.doctor.body')}
+        {!match && <label className="block space-y-1">{t('foundry.skin.doctor.body')}
           <Select inputSize="sm" value={body} onChange={e => { reset(); setBody(e.target.value); setWeapon(''); setFile(''); }}>
             {skins.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
           </Select>
-        </label>
+        </label>}
+        {visual && <>
+          <p>{match ? t('foundry.skin.doctor.matchHint', { hero }) : t('foundry.skin.doctor.wardrobeHint')}</p>
+          <Button size="sm" variant="secondary" onClick={() => void perform({ action: 'import' })}>{t('foundry.skin.doctor.importGlb')}</Button>
+        </>}
         {!mix && !!files.length && <label className="block space-y-1">{t('foundry.skin.doctor.variant')}
           <Select inputSize="sm" value={file} onChange={e => { reset(); setFile(e.target.value); }}>
-            <option value="">{t('foundry.skin.doctor.fromSkin')}</option>
+            <option value="">{t(visual ? 'foundry.skin.doctor.choose' : 'foundry.skin.doctor.fromSkin')}</option>
             {files.map(f => <option key={f} value={f}>{f}</option>)}
           </Select>
         </label>}
@@ -86,12 +105,16 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
           </label>
           <Toggle label={t('foundry.skin.doctor.autoFit')} checked={repair} onChange={on => { reset(); setRepair(on); }} />
         </>}
-        {!mix && file && <p>{t('foundry.skin.doctor.variantHint')}</p>}
-        <p>{t(mix ? 'foundry.skin.doctor.mixHint' : 'foundry.skin.doctor.autoHint')}</p>
+        {visual && file && <Suspense fallback={<p>{t('foundry.skin.doctor.working')}</p>}>
+          <ForgePreview key={file} file={file} />
+        </Suspense>}
+        {!visual && !mix && file && <p>{t('foundry.skin.doctor.variantHint')}</p>}
+        {!visual && <p>{t(mix ? 'foundry.skin.doctor.mixHint' : 'foundry.skin.doctor.autoHint')}</p>}
       </>}
       <Button size="sm" variant="secondary" disabled={!canBuild || busy}
         onClick={() => void perform(batch ? { action: 'batch', hero, modIds: validIds }
-          : { action: 'stage', hero, modId: body, file: mix ? undefined : file || undefined, autoFit: !mix || repair, nativeMaterials: !mix, weaponModId: mix ? weapon : undefined })}>
+          : { action: 'stage', hero, modId: body, file: mix ? undefined : file || undefined, nativeRig: wardrobe, match,
+            autoFit: !wardrobe && (!mix || repair), nativeMaterials: !match && !mix, weaponModId: mix ? weapon : undefined })}>
         {t(batch ? 'foundry.skin.doctor.scanSkins' : 'foundry.skin.doctor.stage')}
       </Button>
       {busy && <p role="status">{t('foundry.skin.doctor.working')}</p>}
@@ -101,6 +124,7 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
         {review(item.review?.image)}
       </div>)}
       {report && <div className="space-y-2 border-t border-border pt-2" role="status">
+        {report.physics && <p>{t('foundry.skin.doctor.hair', report.physics)}</p>}
         {report.autoFit && <p>{t('foundry.skin.doctor.fitResult', { passes: report.autoFit.selected,
           before: report.autoFit.trials[0].worst, after: report.autoFit.trials.find(x => x.passes === report.autoFit?.selected)?.worst })}</p>}
         <p className="break-all">{result?.output}</p>
