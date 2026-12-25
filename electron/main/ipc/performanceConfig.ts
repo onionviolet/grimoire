@@ -18,6 +18,7 @@ import {
     setPerformanceConvarOverrideEnabled,
     setPerformanceKeepObjectDetail,
 } from '../services/performanceConfig';
+import { CLASSIFICATION } from '../services/performanceConfigData';
 import { CONFIG_KEY_INDEX } from '../services/configKeyIndex';
 import { getGameConvarAvailability } from '../services/gameConvarAvailability';
 import { ADVANCED_GAMEINFO_CONVARS, HUD_CONVARS } from '../services/performanceUserControls';
@@ -64,7 +65,7 @@ function selection(
 
 // get-game-convar-availability
 ipcMain.handle('get-game-convar-availability', () =>
-    getGameConvarAvailability(getActiveDeadlockPath(), [...HUD_CONVARS, ...ADVANCED_GAMEINFO_CONVARS].map((control) => control.key))
+    getGameConvarAvailability(getActiveDeadlockPath(), [...new Set([...HUD_CONVARS, ...ADVANCED_GAMEINFO_CONVARS, ...CLASSIFICATION.optInKeys].map(control => control.key))])
 );
 
 // get-performance-config-status

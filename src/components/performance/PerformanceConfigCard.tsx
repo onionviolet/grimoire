@@ -675,6 +675,8 @@ export default function PerformanceConfigCard() {
               selected={selectedOptIns}
               onChange={(keys) => void onChangeOptIns(keys)}
               fileValues={applied ? status?.managedConvarValues : undefined}
+              autoexec={status?.autoexecConflicts}
+              states={applied ? status?.convarStates : undefined}
               savedValues={applied ? status?.savedConvarValues : undefined}
               disabled={busy}
             />

@@ -484,6 +484,22 @@ describe('PerformanceConfigCard', () => {
       expect(host.textContent).toContain('citadel_camera_fov');
     });
 
+    it('separates a missing preset entry, server-only detection and an autoexec override', async () => {
+      const key = 'citadel_trooper_glow_disabled';
+      api.getGameConvarAvailability = vi.fn(async () => ({ [key]: 'server', citadel_boss_glow_disabled: 'missing' }));
+      status = applied('sqooky-default', '2.9', {
+        appliedOptIns: [key], managedConvarValues: {},
+        autoexecConflicts: { [key]: { value: '0', line: 12, managed: false } },
+      });
+      await render({ performanceConfigOptIns: { 'sqooky-default': [key] } });
+      await openAdvanced();
+      const row = host.querySelector('input[aria-label="citadel_trooper_glow_disabled"]')!.closest('tr')!;
+      expect(row.textContent).toContain('performance.optIn.absent');
+      expect(row.textContent).toContain('performance.optIn.autoexec');
+      expect(row.textContent).toContain('performance.optIn.server');
+      expect(host.textContent).toContain('performance.optIn.unverified');
+    });
+
     it('shows what the file really holds when it differs from the author', async () => {
       status = applied('sqooky-default', '2.9', {
         appliedOptIns: ['citadel_trooper_glow_disabled'],

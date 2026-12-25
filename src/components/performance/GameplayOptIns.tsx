@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronRight } from 'lucide-react';
 import { ToggleIndicator } from '../common/ui';
-import type { PerformanceOptIn } from '../../types/electron';
+import { getGameConvarAvailability } from '../../lib/api';
+import type { GameConvarAvailability, PerformanceConfigStatus, PerformanceOptIn } from '../../types/electron';
 
 interface GameplayOptInsProps {
   /** The chosen release's opt-in controls. Passed in rather than read off a
@@ -11,6 +12,8 @@ interface GameplayOptInsProps {
   controls: PerformanceOptIn[];
   /** Creator convar keys currently included for this preset. */
   selected: string[];
+  autoexec?: PerformanceConfigStatus['autoexecConflicts'];
+  states?: PerformanceConfigStatus['convarStates'];
   /** What each opt-in key is actually set to in gameinfo.gi right now, so a
    *  hand edit or a line left behind is visible instead of the preset value. */
   fileValues?: Record<string, string>;
@@ -33,11 +36,19 @@ export default function GameplayOptIns({
   selected,
   fileValues,
   savedValues,
+  autoexec,
+  states,
   onChange,
   disabled,
 }: GameplayOptInsProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState<Set<PerformanceOptIn['group']>>(() => new Set(['visibility']));
+  const [availability, setAvailability] = useState<Record<string, GameConvarAvailability> | null>(null);
+  useEffect(() => {
+    let active = true;
+    getGameConvarAvailability().then(result => { if (active) setAvailability(result); }, () => {});
+    return () => { active = false; };
+  }, []);
   if (controls.length === 0) return null;
 
   const enabled = new Set(selected);
@@ -101,7 +112,11 @@ export default function GameplayOptIns({
                   <tbody>
                     {controls.map((control) => {
                       const on = enabled.has(control.key);
-                      const inFile = fileValues?.[control.key];
+                      const actual = states?.[control.key];
+                      const inFile = actual ? actual.value ?? undefined : fileValues?.[control.key];
+                      const absent = on && (actual !== undefined || fileValues !== undefined) && inFile === undefined;
+                      const later = autoexec?.[control.key];
+                      const detected = availability?.[control.key];
                       const stray = inFile !== undefined && !on;
                       const value = on ? (inFile ?? control.value) : (savedValues?.[control.key] ?? control.value);
                       const edited = !stray && value !== control.value;
@@ -109,9 +124,16 @@ export default function GameplayOptIns({
                         <tr key={control.key} className={`border-t border-hl/5 ${edited ? 'bg-accent/5' : ''}`}>
                           <td className={`px-3 py-2 font-mono text-xs break-all ${on ? 'text-text-primary' : 'text-text-tertiary'}`}>
                             {control.key}
+                            {detected === 'server' && <span className="mt-1 block break-normal font-sans text-text-secondary">{t('performance.optIn.server')}</span>}
+                            {detected === 'missing' && <span className="mt-1 block break-normal font-sans text-state-warning">{t('performance.optIn.unverified')}</span>}
+                            {later && <span className="mt-1 block break-normal font-sans text-state-warning [overflow-wrap:anywhere]">
+                              {t('performance.optIn.autoexec', { line: later.line, value: later.value })}
+                            </span>}
                           </td>
                           <td className="px-3 py-2 text-xs text-text-secondary">
-                            {stray ? (
+                            {absent ? (
+                              <span className="text-state-warning">{t('performance.optIn.absent')}</span>
+                            ) : stray ? (
                               <span className="text-state-warning">{t('performance.optIn.stray', { value: inFile })}</span>
                             ) : (
                               <>

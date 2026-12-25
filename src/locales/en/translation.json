@@ -5876,6 +5876,10 @@
       "value": "Value",
       "include": "Include",
       "authorValue": "Author's value: {{value}}",
+      "absent": "Missing from gameinfo.gi",
+      "autoexec": "autoexec.cfg sets {{value}} later on line {{line}}.",
+      "server": "Found only in server code. May only affect locally hosted matches.",
+      "unverified": "Name not found in this game build. The setting may have no effect.",
       "stray": "Still in the file as {{value}}"
     },
     "version": {
