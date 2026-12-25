@@ -134,7 +134,7 @@ fn main() -> Result<()> {
         return replacement::run(&args);
     }
     ensure!(
-        (7..=8).contains(&args.len()),
+        (7..=9).contains(&args.len()),
         "Expected stock, skin, model, clip, degrees and destination"
     );
     let (stock, skin, entry, path, dest) = (&args[1], &args[2], &args[3], &args[4], &args[6]);
@@ -172,7 +172,7 @@ fn main() -> Result<()> {
     let s = &hero.skeleton;
     ensure!(s.find_bone("head").is_some(), "Missing head bone");
     let original = nm_clip_to_clip(&abs, &sk, s, "reference");
-    let joint = args.get(7).map(String::as_str);
+    let joint = args.get(7).map(String::as_str).filter(|n| *n != "head");
     let measure = |rig: &Skeleton, clip: &Clip, f: usize| -> Result<f32> {
         if let Some(name) = joint {
             let k = rig.find_bone(name).context("missing target")?;
@@ -217,8 +217,31 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let mut target = original.clone();
-    let targets = joint.map_or_else(|| vec!["neck_0", "head"], |n| vec![n]);
+    let mut corrections = vec![(joint.unwrap_or("head"), degrees)];
+    if let Some(extra) = args.get(8) {
+        for pair in extra.split(',') {
+            let (name, value) = pair.split_once(':').context("joint amount")?;
+            let amount = value.parse::<f32>()?;
+            ensure!(
+                amount > 0.
+                    && amount <= 15.
+                    && name != "neck_0"
+                    && !corrections.iter().any(|(n, _)| *n == name)
+            );
+            corrections.push((name, amount));
+        }
+    }
+    // Local joint deltas commute. Resolve the world-space head roll last.
+    corrections.sort_by_key(|(name, _)| *name == "head");
+    let mut targets = vec![];
+    for &(name, _) in &corrections {
+        if name == "head" {
+            targets.push("neck_0");
+        }
+        targets.push(name);
+    }
     let mut before = 0f32;
+    let mut peaks = Vec::new();
     for &name in &targets {
         let mut bone = Some(s.find_bone(name).context("Missing head or neck")?);
         let mut depth = 0usize;
@@ -235,43 +258,50 @@ fn main() -> Result<()> {
             bone = s.bones[k].parent;
         }
     }
-    for f in 0..original.frame_count {
-        let angle = measure(s, &original, f)?;
-        ensure!(angle.is_finite() && angle.abs() < if joint.is_some() { 179.95 } else { 89.99 });
-        before = before.max(angle.abs());
-    }
-    ensure!(before > 0.05, "Already neutral");
-    if let Some(name) = joint {
+    for &(name, amount) in &corrections {
         let k = s.find_bone(name).context("joint")?;
-        let rest = s.bones[k].rotation;
-        let values = target
-            .tracks
-            .iter_mut()
-            .find(|t| t.bone == k)
-            .and_then(|t| t.rotations.as_mut())
-            .context("rotation")?;
-        let scale = (1. - degrees / before).max(0.);
-        let mut previous = None;
-        for v in values {
-            let d = relative(rest, *v);
-            if let Some(old) = previous {
-                let old: Quat = old;
-                ensure!(
-                    d.x * old.x + d.y * old.y + d.z * old.z + d.w * old.w >= 0.,
-                    "rotation crosses 180 degrees"
-                );
-            }
-            previous = Some(d);
-            *v = relax(rest, *v, scale);
-        }
-    } else {
+        let mut peak = 0f32;
         for f in 0..original.frame_count {
-            fix(
-                s,
-                &mut target,
-                f,
-                -roll(s, &original, f).clamp(-degrees, degrees),
-            );
+            let v = if name == "head" {
+                roll(s, &target, f).abs()
+            } else {
+                angle(relative(s.bones[k].rotation, q(&target, k, f)))
+            };
+            ensure!(v.is_finite() && v < if name == "head" { 89.99 } else { 179.95 });
+            peak = peak.max(v);
+        }
+        ensure!(peak > 0.05, "Already neutral");
+        if name == joint.unwrap_or("head") {
+            before = peak;
+        }
+        peaks.push((name, peak, amount));
+        if name != "head" {
+            let rest = s.bones[k].rotation;
+            let values = target
+                .tracks
+                .iter_mut()
+                .find(|t| t.bone == k)
+                .and_then(|t| t.rotations.as_mut())
+                .context("rotation")?;
+            let scale = (1. - amount / peak).max(0.);
+            let mut previous = None;
+            for v in values {
+                let d = relative(rest, *v);
+                if let Some(old) = previous {
+                    let old: Quat = old;
+                    ensure!(
+                        d.x * old.x + d.y * old.y + d.z * old.z + d.w * old.w >= 0.,
+                        "rotation crosses 180 degrees"
+                    );
+                }
+                previous = Some(d);
+                *v = relax(rest, *v, scale);
+            }
+        } else {
+            for f in 0..original.frame_count {
+                let delta = -roll(s, &target, f).clamp(-amount, amount);
+                fix(s, &mut target, f, delta);
+            }
         }
     }
     let mut changed = add.clone();
@@ -374,6 +404,24 @@ fn main() -> Result<()> {
         after = after.max(a.abs());
     }
     ensure!((after - (before - degrees).max(0.)).abs() < 0.12);
+    for &(name, peak, amount) in &peaks {
+        let k = s.find_bone(name).context("joint")?;
+        let mut verified = 0f32;
+        for f in 0..actual.frame_count {
+            let v = if name == "head" {
+                roll(s, &actual, f).abs()
+            } else {
+                angle(relative(s.bones[k].rotation, q(&actual, k, f)))
+            };
+            ensure!(v.is_finite());
+            verified = verified.max(v);
+        }
+        ensure!(
+            (verified - (peak - amount).max(0.)).abs() < 0.12,
+            "joint peak mismatch"
+        );
+        eprintln!("verified {name} {peak} {verified}");
+    }
     vpkmerge_core::pack(&[(path.as_str(), patched.as_slice())], dest)?;
     ensure!(vpkmerge_core::read_vpk_entry(dest, path)? == patched);
     println!("{} {} {}", before, after, actual.frame_count);

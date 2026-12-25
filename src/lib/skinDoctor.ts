@@ -1,6 +1,7 @@
 import { Bone, Quaternion, QuaternionKeyframeTrack, SkinnedMesh, Vector3, type AnimationClip, type Object3D } from 'three';
 
 export interface PoseReading {
+  also?: import('../types/skinDoctor').Correction[];
   joint?: string;
   name: string;
   peak: number;
@@ -15,6 +16,7 @@ export interface PoseReading {
 }
 
 export interface PosePreview {
+  also?: import('../types/skinDoctor').Correction[];
   joint?: string;
   limit: number;
   clip: string;

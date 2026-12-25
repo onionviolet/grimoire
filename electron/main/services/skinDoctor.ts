@@ -6,9 +6,9 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { app } from 'electron';
 import { z } from 'zod';
-import { jointName, poseRequest, type PoseRequest, type PoseResult } from '../../../src/types/skinDoctor';
+import { correctionList, jointName, poseRequest, type PoseRequest, type PoseResult } from '../../../src/types/skinDoctor';
 import { withHeroSkinSource, heroSkinSourceFingerprint } from './heroPoseModels';
-import { allocateGlobalOverlayPath, allocateEnabledVpkPath, disableModUnlocked, runExclusiveModMutation, scanMods, type Mod } from './mods';
+import { allocateGlobalOverlayPath, allocateEnabledVpkPath, disableModUnlocked, runExclusiveModMutation, scanMods, scanModsReadOnly, type Mod } from './mods';
 import { metaKeyFor, isPriorityFolderPath } from './deadlock';
 import { getModMetadata, removeModMetadata, setModMetadataWithHash, type ModMetadata } from './metadata';
 import { retargetProfileModSha } from './profiles';
@@ -18,13 +18,13 @@ import { assertVpkSafety } from './modSafety';
 import { notifyModChanges } from './modChangeObservation';
 import { exportVpkFileName, exportVpkViaDialog } from './foundryExport';
 import { isDeadlockRunning } from './launch';
-import { buildHeroTemplate } from './skinTemplate';
+import { buildHeroTemplate, type ForgeIO } from './skinTemplate';
 
 const execute = promisify(execFile);
 const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex');
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const recipe = z.object({
-    version: z.literal(1), joint: jointName.optional(), entry: z.string(), clip: z.string(), degrees: z.number().positive().max(15),
+    version: z.literal(1), also: correctionList.optional(), joint: jointName.optional(), entry: z.string(), clip: z.string(), degrees: z.number().positive().max(15),
     fingerprint: hash, stock: hash, path: z.string(),
 }).strict();
 const modelRecipe = z.object({
@@ -99,7 +99,9 @@ async function compare(source: Source, path: string, dir: string, joint?: string
 async function compile(source: Source, r: Recipe, dir: string) {
     const binary = worker();
     const raw = join(dir, 'pose_dir.vpk');
-    const { stdout } = await execute(binary, [source.base, source.vpk, r.entry, r.path, String(r.degrees), raw, ...(r.joint ? [r.joint] : [])],
+    const extra = r.also?.map(c => c.joint + ':' + c.degrees).join(',');
+    const { stdout, stderr } = await execute(binary, [source.base, source.vpk, r.entry, r.path, String(r.degrees), raw,
+        r.joint ?? 'head', ...(extra ? [extra] : [])],
         { windowsHide: true, timeout: 90000, maxBuffer: 65536 });
     const [peak, corrected, frames] = stdout.trim().split(/\s+/).map(Number);
     const clip = readVpkEntryBytes(raw, r.path);
@@ -109,8 +111,11 @@ async function compile(source: Source, r: Recipe, dir: string) {
     const out = join(dir, 'doctor_dir.vpk');
     await fs.writeFile(out, result, { flag: 'wx' });
     if (!readVpkEntryBytes(out, r.path)?.equals(clip)) throw new Error('validation');
-    await assertVpkSafety(out, { context: 'installation', name: 'Skin Doctor' });
-    return { out, result, peak, corrected, frames };
+    await assertVpkSafety(out, { context: 'installation', prompt: false, name: 'Skin Doctor' });
+    const verified = Array.from(stderr.matchAll(/^verified (\w+) ([\d.e+-]+) ([\d.e+-]+)/gm),
+        ([, joint, from, to]) => ({ joint, before: Number(from), after: Number(to) }));
+    if (extra && verified.length !== (r.also?.length ?? 0) + 1) throw new Error('validation');
+    return { out, result, peak, corrected, frames, verified };
 }
 
 // Backups are keyed by their bytes. A moved slot is found by the winning clip, never by a stale filename.
@@ -142,11 +147,11 @@ async function commitBytes(dest: string, data: Buffer, metadata: ModMetadata, pr
     } finally { await fs.rm(tmp, { force: true }); }
 }
 
-async function mutate(dl: string, req: PoseRequest, r: Recipe | Replacement, bytes?: Buffer): Promise<PoseResult> {
+async function mutate(dl: string, req: PoseRequest, r: Recipe | Replacement, bytes?: Buffer, current?: () => boolean): Promise<PoseResult> {
     const result = await runExclusiveModMutation(async (): Promise<PoseResult> => {
         if (await isDeadlockRunning()) throw new Error('running');
         const active = await mounted(await scanMods(dl), r.path, bytes && r.version === 2 ? req : undefined);
-        if ((active?.id ?? null) !== req.expected) throw new Error('changed');
+        if ((active?.id ?? null) !== req.expected || (current && !current())) throw new Error('changed');
         if (!bytes) {
             if (!active) throw new Error('changed');
             const previous = active.saved?.previous;
@@ -170,6 +175,7 @@ async function mutate(dl: string, req: PoseRequest, r: Recipe | Replacement, byt
         const pending = file + '.' + randomUUID();
         await fs.writeFile(pending, JSON.stringify(record), { flag: 'wx' });
         await fs.rename(pending, file);
+        if (current && !current()) throw new Error('changed');
         await commitBytes(dest, bytes, { modUid: record.metadata?.modUid, priorityMod: isPriorityFolderPath(dest) || undefined, modName: r.version === 2
             ? req.heroName + ' · Model Forge · ' + r.part
             : req.heroName + ' · Skin Doctor · ' + r.degrees + '° ' + (req.joint ?? 'head') + ' ' + req.clip }, active);
@@ -179,20 +185,26 @@ async function mutate(dl: string, req: PoseRequest, r: Recipe | Replacement, byt
     return result;
 }
 
-async function replacement(dl: string, source: Source, req: PoseRequest, dir: string): Promise<PoseResult> {
+// The renderer cannot supply these capabilities through the strict IPC schema.
+export interface BackgroundForge extends ForgeIO {
+    current: () => boolean;
+    capture: (record: Recipe | Replacement, data: Buffer, apply: (bytes: Buffer, expected: string | null) => Promise<PoseResult>) => Promise<string>;
+}
+type Staging = ForgeIO & { capture: (recipe: Recipe | Replacement, bytes: Buffer) => Promise<string> };
+async function replacement(dl: string, source: Source, req: PoseRequest, dir: string, io?: Staging, current?: () => boolean): Promise<PoseResult> {
     const { base, entry, fingerprint } = source;
     const part = req.part ?? 'body';
-    const mods = await scanMods(dl);
-    if (req.action !== 'modelExport') {
+    const mods = current ? await scanModsReadOnly(dl) : await scanMods(dl);
+    if (!io && req.action !== 'modelExport') {
         const active = await mounted(mods, entry, req.action === 'modelUndo' ? undefined : req);
         if (req.action === 'modelStatus') return active ? { state: 'installed', hash: active.id } : { state: 'ready' };
         if ((active?.id ?? null) !== req.expected) throw new Error('changed');
         if (req.action === 'modelUndo') {
             if (active?.saved?.recipe.version !== 2) throw new Error('changed');
-            return mutate(dl, req, active.saved.recipe);
+            return mutate(dl, req, active.saved.recipe, undefined, current);
         }
     }
-    const report = await buildHeroTemplate(source, req, dir);
+    const report = await buildHeroTemplate(source, req, dir, io);
     if (report.state === 'cancelled') return report;
     const out = join(dir, 'replacement_dir.vpk');
     const { stdout } = await execute(worker(), ['replace', base, entry, part, join(dir,'fit.glb'), out, ...(req.nativeMaterials ? [source.vpk] : [])],
@@ -206,7 +218,7 @@ async function replacement(dl: string, source: Source, req: PoseRequest, dir: st
     const entries = parseVpkDirectoryCached(out);
     if (entries?.length !== expected.length || !expected.every(path =>
         entries.includes(path) && readVpkEntryBytes(out, path)?.length)) throw new Error('validation');
-    await assertVpkSafety(out, { context: 'installation', name: 'Model Forge' });
+    await assertVpkSafety(out, { context: 'installation', prompt: false, name: 'Model Forge' });
     const result = { ...report, triangles, materials, atlas };
     if (req.action === 'modelExport') {
         const saved = await exportVpkViaDialog(out, exportVpkFileName(req.heroName + '_' + part), [base, ...mods.map(m => m.path)]);
@@ -220,49 +232,61 @@ async function replacement(dl: string, source: Source, req: PoseRequest, dir: st
     if (!stock || bytes.length > 96 * 1024 * 1024) throw new Error('validation');
     const staged = join(dir, 'install_dir.vpk');
     await fs.writeFile(staged, bytes, { flag: 'wx' });
-    await assertVpkSafety(staged, { context: 'installation', name: 'Model Forge' });
+    await assertVpkSafety(staged, { context: 'installation', prompt: false, name: 'Model Forge' });
     for (const [path, data] of payload) {
         if (!readVpkEntryBytes(staged, path)?.equals(data)) throw new Error('validation');
     }
     const record: Replacement = { version: 2, entry, path: entry, part, fingerprint, stock: digest(stock), model: digest(await fs.readFile(out)) };
+    if (io) return { ...result, state: 'exported', path: await io.capture(record, bytes) };
     return { ...result, ...await mutate(dl, req, record, bytes) };
 }
 
-export async function runSkinDoctor(dl: string, input: unknown): Promise<PoseResult> {
+export async function runSkinDoctor(dl: string, input: unknown, background?: BackgroundForge): Promise<PoseResult> {
     const req = poseRequest.parse(input);
     const dir = await fs.mkdtemp(join(tmpdir(), 'grimoire-doctor-'));
     try {
         return await withHeroSkinSource(dl, req.heroName, req.skinSources, async (source): Promise<PoseResult> => {
+            if (background) req.fingerprint = source.fingerprint;
             if (source.fingerprint !== req.fingerprint) throw new Error('changed');
-            if (req.action === 'template' || req.action === 'fit') return buildHeroTemplate(source, req, dir);
-            if (req.action.startsWith('model')) return replacement(dl, source, req, dir);
+            const stage: Staging | undefined = background && {
+                ...background,
+                capture: (record, data) => background.capture(record, data, async (bytes, expected) => {
+                    if (!background.current()) throw new Error('changed');
+                    return mutate(dl, { ...req, expected }, record, bytes, background.current);
+                }),
+            };
+            if (req.action === 'template' || req.action === 'fit') return buildHeroTemplate(source, req, dir, stage);
+            if (req.action.startsWith('model')) return replacement(dl, source, req, dir, req.action === 'modelInstall' ? stage : undefined, background?.current);
             const path = posePath(source.entry, req.clip);
             if (!path) return { state: 'unsupported' };
             const stock = readVpkEntryBytes(source.base, path);
-            const mods = await scanMods(dl);
+            const mods = background ? await scanModsReadOnly(dl) : await scanMods(dl);
             const active = await mounted(mods, path);
             const saved = active?.saved?.recipe;
             if (saved?.version === 2) throw new Error('conflict');
-            const r: Recipe = { version: 1, joint: req.joint, entry: source.entry, clip: req.clip, degrees: req.degrees,
+            const r: Recipe = { version: 1, also: req.also, joint: req.joint, entry: source.entry, clip: req.clip, degrees: req.degrees,
                 fingerprint: source.fingerprint, stock: stock ? digest(stock) : '', path };
-            if (req.action === 'undo') return mutate(dl, req, r);
+            if (req.action === 'undo') return mutate(dl, req, r, undefined, background?.current);
             if (!stock) return { state: 'unsupported', hash: active?.id };
             if (req.action === 'status') {
                 const comparison = await compare(source, path, dir, req.joint).catch(() => ({ writable: false }));
                 if (comparison.writable === false) return { state: 'unsupported', hash: active?.id, ...comparison };
                 if (!active) return { state: 'ready', ...comparison };
                 return { state: !saved || saved.stock !== r.stock || saved.fingerprint !== r.fingerprint ? 'stale' : 'installed',
-                    hash: active.id, degrees: saved?.degrees ?? 10, joint: saved?.joint, ...comparison };
+                    hash: active.id, degrees: saved?.degrees ?? 10, joint: saved?.joint, also: saved?.also, ...comparison };
             }
             if (req.action === 'rebuild') {
                 if (!active || active.id !== req.expected) throw new Error('changed');
                 if (saved?.joint !== req.joint) throw new Error('changed');
+                r.also = saved?.also;
                 r.degrees = saved?.degrees ?? 10;
             }
             recipe.parse(r);
             const built = await compile(source, r, dir);
             const { peak, corrected, frames } = built;
-            if (Math.abs(peak - req.peak) > 0.25) throw new Error('changed');
+            if (stage) return { state: 'exported', peak, corrected, frames, verified: built.verified,
+                path: await stage.capture(r, built.result) };
+            if (req.action !== 'rebuild' && Math.abs(peak - req.peak) > 0.25) throw new Error('changed');
             if (req.action === 'rebuild') return { state: 'validated', peak, corrected, frames, degrees: r.degrees, hash: active?.id };
             if (req.action === 'export') {
                 const output = await exportVpkViaDialog(built.out, exportVpkFileName(req.heroName + '_' + req.clip), [source.base, ...mods.map(m => m.path)]);

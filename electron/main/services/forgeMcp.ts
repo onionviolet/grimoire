@@ -1,0 +1,167 @@
+import { app } from 'electron';
+import { createHash, randomUUID } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import { join } from 'node:path';
+import { z } from 'zod/v4';
+import { hasPendingMetadataRecovery, scanModsReadOnly } from './mods';
+import { getActiveDeadlockPath, loadSettings } from './settings';
+import type { PoseResult } from '../../../src/types/skinDoctor';
+import type { BackgroundForge } from './skinDoctor';
+
+const file = z.string().regex(/^[a-zA-Z0-9_-][a-zA-Z0-9 _.-]{0,115}\.glb$/i);
+const sha = z.string().regex(/^[0-9a-f]{64}$/);
+const joint = z.string().regex(/^(head|spine_[0-3]|(?:clavicle|hand|arm_upper|arm_lower|leg_upper|leg_lower|ankle)_[LR])$/);
+const source = {
+    hero: z.string().trim().min(1).max(64).regex(/^[a-zA-Z0-9 ._'&-]+$/),
+    modId: z.string().min(1).max(300).optional(),
+};
+const clip = z.string().regex(/^[a-zA-Z0-9_]{1,100}$/);
+export const inspect = z.strictObject({ ...source, clip: clip.optional(), joint: joint.optional(), nativeMaterials: z.boolean().optional() });
+export const build = z.strictObject({
+    ...source, kind: z.enum(['rig','skin','fit','model','pose']), file: file.optional(),
+    part: z.enum(['body','gun','both']).optional(), nativeMaterials: z.boolean().optional(),
+    clip: clip.optional(), corrections: z.array(z.strictObject({ joint, degrees: z.number().positive().max(15) })).min(1).max(19).optional(),
+});
+export const job = z.strictObject({ id: z.uuid() });
+export const install = z.strictObject({ id: z.uuid(), sha256: sha, expected: sha.nullable() });
+export const undo = z.strictObject({ ...source, clip: clip.optional(), expected: sha });
+type Work = z.infer<typeof build>;
+type Task = {
+    game: string; id: string; created: number; state: 'running' | 'ready' | 'failed' | 'installing' | 'installed';
+    output?: string; sha256?: string; report?: PoseResult; error?: string;
+    apply?: Parameters<BackgroundForge['capture']>[2];
+};
+const jobs = new Map<string, Task>();
+const folder = () => join(app.getPath('userData'), 'Model Forge');
+const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex');
+let generation = 0;
+export function disconnectForge() { generation++; jobs.clear(); }
+function active(game: string, epoch: number) {
+    return generation === epoch && loadSettings().experimentalMcp === true && getActiveDeadlockPath() === game
+        && process.env.GRIMOIRE_MODEL_FORGE_MCP === '1' && !hasPendingMetadataRecovery(game);
+}
+async function directory() {
+    const root = folder();
+    await fs.mkdir(root, { recursive: true });
+    const stat = await fs.lstat(root);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error('workspace');
+    return root;
+}
+async function read(name: string) {
+    const path = join(await directory(), name);
+    const stat = await fs.lstat(path);
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size > 128 * 1024 * 1024) throw new Error('file');
+    return fs.readFile(path);
+}
+export async function workspace() {
+    const root = await directory();
+    const entries = await fs.readdir(root, { withFileTypes: true });
+    return { folder: 'Grimoire user data/Model Forge', files: entries.filter(e => e.isFile() && file.safeParse(e.name).success)
+        .map(e => e.name).sort().slice(0, 100), clips: ['movement_cornerLean','movement_weaponRun','movement_standing'] };
+}
+async function request(game: string, args: z.infer<typeof inspect>) {
+    const mod = args.modId ? (await scanModsReadOnly(game)).find(m => m.id === args.modId) : undefined;
+    if (args.modId && (!mod || mod.metaKey.startsWith('grimoire/'))) throw new Error('source');
+    return { heroName: args.hero, skinSources: mod ? [{ metaKey: mod.metaKey, priority: mod.priority }] : [],
+        clip: args.clip ?? 'none', joint: args.joint === 'head' ? undefined : args.joint,
+        nativeMaterials: args.nativeMaterials, fingerprint: '0'.repeat(64), degrees: 0, peak: 0, expected: null };
+}
+function capabilities(game: string, epoch: number): BackgroundForge {
+    return { current: () => active(game,epoch), save: async () => { throw new Error('unexpected output'); },
+        capture: async () => { throw new Error('unexpected patch'); } };
+}
+export async function inspectOrUndo(game: string, args: z.infer<typeof inspect> | z.infer<typeof undo>) {
+    const io = capabilities(game, generation);
+    const input = await request(game, args);
+    if (!io.current()) throw new Error('changed');
+    const reverting = 'expected' in args;
+    const { runSkinDoctor } = await import('./skinDoctor');
+    const value = await runSkinDoctor(game, { ...input, expected: reverting ? args.expected : null,
+        action: reverting ? (args.clip ? 'undo' : 'modelUndo') : (args.clip ? 'status' : 'modelStatus') }, io);
+    return { ...value, hash: value.hash ?? null };
+}
+
+async function produce(task: Task, args: Work, epoch: number) {
+    const io = capabilities(task.game, epoch);
+    const input = await request(task.game, args);
+    const root = await directory();
+    const save = async (data: Buffer, suffix: string) => {
+        if (!io.current() || jobs.get(task.id) !== task) throw new Error('changed');
+        const name = task.id + suffix;
+        await fs.writeFile(join(root, name), data, { flag: 'wx' });
+        task.output = name;
+        task.sha256 = digest(data);
+        return name;
+    };
+    io.save = data => save(data, '.glb');
+    io.capture = async (_recipe, bytes, apply) => {
+        const name = await save(bytes, '_dir.vpk');
+        task.apply = apply;
+        return name;
+    };
+    const { runSkinDoctor } = await import('./skinDoctor');
+    const { withHeroSkinSource } = await import('./heroPoseModels');
+    const { runVpkmerge } = await import('./modMerger');
+    if (args.kind === 'skin' || ((args.kind === 'model' || args.kind === 'fit') && !args.file)) {
+        io.input = await withHeroSkinSource(task.game, input.heroName, input.skinSources, async ({ vpk, base, entry }) => {
+            const temp = await fs.mkdtemp(join(root, 'export-'));
+            try {
+                const out = join(temp,'skin.glb');
+                await runVpkmerge(['model','export','--vpk',vpk,...(vpk === base ? [] : ['--base',base]),'--entry',entry,'--max-texture','512','--out',out]);
+                if ((await fs.stat(out)).size > 128 * 1024 * 1024) throw new Error('file');
+                return fs.readFile(out);
+            } finally { await fs.rm(temp, { recursive: true, force: true }); }
+        });
+        if (args.kind === 'skin') {
+            const { inspectGlb } = await import('./skinTemplate');
+            inspectGlb(io.input);
+            await io.save(io.input);
+            return;
+        }
+    } else if (args.file) io.input = await read(file.parse(args.file));
+    const [first, ...also] = args.corrections ?? [];
+    const action = args.kind === 'model' ? 'modelInstall' : args.kind === 'pose' ? 'install' : args.kind === 'fit' ? 'fit' : 'template';
+    task.report = await runSkinDoctor(task.game, { ...input, action, part: args.part,
+        joint: first?.joint === 'head' ? undefined : first?.joint, degrees: first?.degrees ?? 0, also }, io);
+    io.input = undefined;
+    if (!task.output) throw new Error(task.report.state);
+}
+function summary(task: Task) {
+    return { id: task.id, state: task.state, output: task.output, sha256: task.sha256,
+        installable: task.state === 'ready' && !!task.apply, report: task.report, error: task.error };
+}
+export function start(game: string, args: Work) {
+    const pose = args.kind === 'pose';
+    if (pose !== !!args.clip || pose !== !!args.corrections || (args.file && !['fit','model'].includes(args.kind))
+        || (args.nativeMaterials && (!args.modId || args.kind !== 'model'))
+        || (args.corrections && new Set(args.corrections.map(c => c.joint)).size !== args.corrections.length)) throw new Error('arguments');
+    for (const [id,t] of jobs) {
+        if (t.state === 'running' || t.state === 'installing') throw new Error('busy');
+        if (Date.now() - t.created > 1800000 || jobs.size >= 32) jobs.delete(id);
+    }
+    if (!active(game,generation)) throw new Error('changed');
+    const task: Task = { id: randomUUID(), game, state: 'running', created: Date.now() };
+    jobs.set(task.id,task);
+    void produce(task,args,generation).then(() => { task.state = 'ready'; }, reason => {
+        task.state = 'failed';
+        const code = reason instanceof Error ? reason.message : '';
+        task.error = ['changed','source','file','conflict','unsupported','validation'].includes(code) ? code :
+            /explicit graph mask/.test(code) ? 'unsupported additive joint' : 'Check the selected skin, GLB, joint tracks and local tools.';
+    });
+    return summary(task);
+}
+export async function retrieve(game: string, args: z.infer<typeof job> | z.infer<typeof install>) {
+    const task = jobs.get(args.id);
+    if (!task || task.game !== game || Date.now()-task.created > 1800000 || !active(game,generation)) throw new Error('expired');
+    if (!('sha256' in args)) return summary(task);
+    if (!task.output || !task.apply || task.state !== 'ready' || args.sha256 !== task.sha256) throw new Error('changed');
+    task.state = 'installing';
+    try {
+        const bytes = await read(task.output);
+        if (digest(bytes) !== args.sha256) throw new Error('changed');
+        const value = await task.apply(bytes, args.expected);
+        task.state = 'installed';
+        task.apply = undefined;
+        return { ...summary(task), installedHash: value.hash };
+    } catch (error) { task.state = 'ready'; throw error; }
+}

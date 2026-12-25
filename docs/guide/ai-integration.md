@@ -27,6 +27,29 @@ If the client stops connecting after a restart, copy the config again. Windows s
 | `prepare_mod_repair` | Build a temporary compatibility or sound repair and request your review |
 | `get_repair_status` | Check whether you applied, declined or let a proposal expire |
 
+## Model Forge in the background
+
+This local build adds six commands when Grimoire starts with `GRIMOIRE_MODEL_FORGE_MCP=1` and AI integration enabled. On Windows, quit Grimoire and run `tools/skin-doctor/Start-ModelForge.ps1` from a checkout with the local build. Opening Grimoire again brings the hidden window back. A normal restart without the environment flag removes the extra commands. Refresh the client tool list after changing modes.
+
+**Every client holding the configured MCP key can install or undo managed Model Forge edits during this session.** Only use this mode with trusted clients. Compatibility and audio repairs still require in-app approval. Turn AI integration off to disconnect and invalidate staged jobs. Exported files stay on disk.
+
+| Tool | Purpose |
+|---|---|
+| `model_forge_workspace` | List GLBs in the Model Forge folder under app data. On Windows this is `%APPDATA%/Grimoire/Model Forge`. |
+| `model_forge_inspect` | Supply a hero and optionally an installed skin ID, clip and joint. Save the current patch hash for install or undo. Omit clip for the model. |
+| `model_forge_build` | Stage a rig, selected skin, fitted GLB, replacement model or pose. A model can use a workspace GLB or the installed source skin. |
+| `model_forge_job` | Poll the returned ID for the filename, hash, readback and job state. One build runs at a time. |
+| `model_forge_install` | Install the exact staged VPK with its ID, SHA-256 and expected active hash or null. The job expires after 30 minutes. Close Deadlock first. |
+| `model_forge_undo` | Use the current installed hash as expected to undo a managed change. |
+
+For a first check, ask the client to stage a pose with this input and show the verified angles. This creates a local file without changing the game.
+
+```json
+{"hero":"Holliday","kind":"pose","clip":"movement_cornerLean","corrections":[{"joint":"head","degrees":10},{"joint":"hand_R","degrees":4}]}
+```
+
+An install replaces the full clip across skins. Include all desired corrections in one build. Animated additive tracks with unknown masks cannot be combined safely. The whole build fails if a joint cannot be verified. Model builds using `nativeMaterials` depend on the selected winning skin and install as Global overrides. Leave the source enabled. Blender runs locally for fitting. The client cannot supply executable paths or Blender scripts.
+
 ## Review a repair
 
 Try asking “Check this mod for missing localization or animation bindings and prepare a fix for me to review.” Grimoire runs its compatibility tool against your installed game. It can also restore supported game data and missing footstep or movement sound bindings. Unsupported changes stay untouched.

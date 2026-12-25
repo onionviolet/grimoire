@@ -379,6 +379,7 @@ function createWindow(): void {
     const reveal = () => {
         if (revealed || !mainWindow || mainWindow.isDestroyed()) return;
         revealed = true;
+        if (process.env.GRIMOIRE_MODEL_FORGE_MCP === '1' && process.env.GRIMOIRE_START_HIDDEN === '1') return;
         if (initial.isMaximized) mainWindow.maximize();
         mainWindow.show();
     };

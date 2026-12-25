@@ -1848,10 +1848,23 @@ export default function HeroPoseViewer({
   const weights = useMemo(() => diagnosing && current && scene ? inspectWeights(scene) : undefined, [diagnosing, current, scene]);
   const joints = useMemo(() => scene && doctorClip ? jointPeaks(scene, doctorClip) : undefined, [scene, doctorClip]);
   const selectedJoint = doctorClip?.name === posePreview?.clip ? joints?.find(j => j.joint === posePreview?.joint) : undefined;
+  const also = doctorClip?.name === posePreview?.clip ? posePreview?.also : undefined;
   const diagnosis = useMemo(() => {
     if (!scene || !doctorClip) return null;
-    return selectedJoint ? relaxJoint(doctorClip, selectedJoint, limit) : inspectHeadRoll(scene, doctorClip, limit);
-  }, [scene, doctorClip, selectedJoint, limit]);
+    let combined = doctorClip;
+    for (const correction of also ?? []) {
+      if (correction.joint === 'head') continue;
+      const target = joints?.find(j => j.joint === correction.joint);
+      const changed = target && relaxJoint(combined, target, correction.degrees);
+      if (!changed) return null;
+      combined = changed.preview;
+    }
+    const active = selectedJoint ? relaxJoint(combined, selectedJoint, limit) : inspectHeadRoll(scene, combined, limit);
+    if (!active) return null;
+    const head = also?.find(c => c.joint === 'head');
+    const preview = head ? inspectHeadRoll(scene, active.preview, head.degrees)?.preview : active.preview;
+    return preview && { preview, reading: { ...active.reading, also } };
+  }, [scene, doctorClip, selectedJoint, limit, also, joints]);
   const report = posePreview?.report;
   const samples = useMemo(() => {
     if (!diagnosing || !current || !scene) return [];

@@ -161,6 +161,18 @@ describe('Grimoire MCP', () => {
         expect((await connect()).url).toBe(url);
     });
 
+    it('exposes scoped Model Forge commands only in the enabled process and rejects path input', async () => {
+        vi.stubEnv('GRIMOIRE_MODEL_FORGE_MCP', '1');
+        try {
+            const { url, headers } = await connect();
+            const catalog = await responseBody(await post(url, headers, 'tools/list'));
+            expect(catalog.tools.filter((t: { name: string }) => t.name.startsWith('model_forge_'))).toHaveLength(6);
+            const call = (name: string, args: object) => post(url, headers, 'tools/call', { name, arguments: args }).then(responseBody);
+            expect((await call('model_forge_workspace', {})).structuredContent.files).toEqual([]);
+            expect((await call('model_forge_build', { hero: 'Holliday', kind: 'model', file: '../external.glb' })).isError).toBe(true);
+            expect((await call('model_forge_install', { id: 'bad' })).isError).toBe(true);
+        } finally { vi.unstubAllEnvs(); }
+    });
     it('only offers proposals, never remote approval, and validates arguments before reading mods', async () => {
         const { url, headers } = await connect();
         const catalog = await responseBody(await post(url, headers, 'tools/list'));

@@ -55,15 +55,23 @@ async function blenderPath() {
     return join(root, folder, 'blender.exe');
 }
 
-export async function buildHeroTemplate(source: { base: string; entry: string }, req: PoseRequest, dir: string): Promise<PoseResult> {
+export interface ForgeIO {
+    input?: Buffer;
+    save: (data: Buffer) => Promise<string>;
+}
+export async function buildHeroTemplate(source: { base: string; entry: string }, req: PoseRequest, dir: string, io?: ForgeIO): Promise<PoseResult> {
     const { base, entry } = source;
     const packing = req.action === 'modelExport' || req.action === 'modelInstall';
     const part = req.part ?? 'body';
     if (packing || req.action === 'fit') {
-        const { canceled, filePaths } = await showOpenDialog({ properties: ['openFile'], filters: [{ name: 'GLB', extensions: ['glb'] }] });
-        if (canceled || !filePaths[0]) return { state: 'cancelled' };
-        if ((await fs.stat(filePaths[0])).size > 128 * 1024 * 1024) throw new Error('glb');
-        const data = await fs.readFile(filePaths[0]);
+        let data = io?.input;
+        if (!io) {
+            const { canceled, filePaths } = await showOpenDialog({ properties: ['openFile'], filters: [{ name: 'GLB', extensions: ['glb'] }] });
+            if (canceled || !filePaths[0]) return { state: 'cancelled' };
+            if ((await fs.stat(filePaths[0])).size > 128 * 1024 * 1024) throw new Error('glb');
+            data = await fs.readFile(filePaths[0]);
+        }
+        if (!data || data.length > 128 * 1024 * 1024) throw new Error('glb');
         inspectGlb(data);
         await fs.writeFile(join(dir, 'input.glb'), data);
     }
@@ -96,6 +104,7 @@ export async function buildHeroTemplate(source: { base: string; entry: string },
         || !clips.every(name => rig.animations?.some(a => a.name === name))
         || rig.nodes.filter(n => n.name?.startsWith('socket_')).length < count) throw new Error('rig');
     if (packing) return { state: 'validated', weighted, attachments: count, clips: clips.length };
+    if (io) return { state: 'exported', path: await io.save(data), weighted, attachments: count, clips: clips.length };
     const choice = await showSaveDialog({ defaultPath: req.heroName.replace(/[^\w-]/g, '_') + '_' + part + '_' + req.action + '.glb',
         filters: [{ name: 'GLB', extensions: ['glb'] }] });
     if (choice.canceled || !choice.filePath) return { state: 'cancelled' };

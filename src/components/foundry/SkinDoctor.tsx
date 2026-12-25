@@ -13,7 +13,7 @@ interface Props {
   reading: PoseReading | null;
   limit: number;
   onToggle: () => void;
-  onChange: (limit: number, joint?: string) => void;
+  onChange: (limit: number, joint?: string, restored?: PoseReading['also']) => void;
 }
 
 export function SkinDoctor({ source, open, disabled, reading, limit, onToggle, onChange }: Props) {
@@ -42,7 +42,7 @@ export function SkinDoctor({ source, open, disabled, reading, limit, onToggle, o
         </div>}
         <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 break-words text-sm text-text-primary">{lean ? t('foundry.skin.doctor.lean') : reading.name}</span>
-          <IconButton size="sm" icon={RotateCcw} label={t('foundry.skin.doctor.reset')} disabled={!limit} onClick={() => onChange(0)} />
+          <IconButton size="sm" icon={RotateCcw} label={t('foundry.skin.doctor.reset')} disabled={!limit && !reading.also?.length} onClick={() => onChange(0, reading.joint, [])} />
         </div>
         <div className="flex items-center justify-between gap-2">
           {reading.joint ? t('foundry.skin.doctor.jointPeak', { joint: reading.joint.replaceAll('_', ' ') }) : t('foundry.skin.doctor.peak')}
@@ -69,6 +69,9 @@ export function SkinDoctor({ source, open, disabled, reading, limit, onToggle, o
         </details>
         {reading.joint && <button type="button" className="text-accent hover:underline"
           onClick={() => onChange(0, '')}>{t('foundry.skin.doctor.backHead')}</button>}
+        {!!reading.also?.length && <p className="text-accent">{t('foundry.skin.doctor.combined', {
+          joints: reading.also.map(c => c.joint.replaceAll('_', ' ') + ' ' + c.degrees + '°').join(', '),
+        })}</p>}
         <label className="block">
           <span className="flex justify-between gap-2">{t(reading.joint ? 'foundry.skin.doctor.jointAmount' : 'foundry.skin.doctor.amount')}<span className="tabular-nums">{limit}°</span></span>
           <input type="range" min={0} max={15} step={0.5} value={limit} className="w-full accent-accent"

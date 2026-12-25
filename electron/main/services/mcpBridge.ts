@@ -81,6 +81,7 @@ async function listenOnLastingPort(server: Server): Promise<void> {
 
 function stop(server: Server): void {
     disconnectReviews();
+    if (process.env.GRIMOIRE_MODEL_FORGE_MCP === '1') void import('./forgeMcp').then(m => m.disconnectForge());
     server.close();
     server.closeAllConnections();
 }

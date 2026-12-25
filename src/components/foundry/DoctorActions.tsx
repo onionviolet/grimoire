@@ -6,7 +6,7 @@ import type { PoseRequest, PoseResult } from '../../types/skinDoctor';
 import type { PoseReading } from '../../lib/skinDoctor';
 
 export type DoctorSource = Pick<PoseRequest, 'heroName' | 'skinSources' | 'fingerprint'>;
-type Props = { source: DoctorSource; reading: PoseReading | null; limit: number; onChange: (limit: number) => void };
+type Props = { source: DoctorSource; reading: PoseReading | null; limit: number; onChange: (limit: number, joint?: string, restored?: PoseReading['also']) => void };
 
 export function DoctorActions({ source, reading, limit, onChange }: Props) {
   const { t } = useTranslation();
@@ -39,12 +39,12 @@ export function DoctorActions({ source, reading, limit, onChange }: Props) {
     setError('');
     setResult(undefined);
     try {
-      const value = await window.electronAPI.skinDoctor({ ...source, joint, clip, peak, degrees: limit, expected: status?.hash ?? null, action });
+      const value = await window.electronAPI.skinDoctor({ ...source, also: reading?.also, joint, clip, peak, degrees: limit, expected: status?.hash ?? null, action });
       if (value.state === 'conflict' || value.state === 'unsupported') setStatus(value);
       else if (value.state !== 'cancelled') setResult(value);
       if (value.state === 'installed' || value.state === 'undone') {
         setStatus(undefined);
-        if (value.state === 'undone') onChange(0);
+        if (value.state === 'undone') onChange(0, joint, []);
         refresh(n => n + 1);
         await useAppStore.getState().loadMods({ silent: true, force: true });
       }
@@ -62,8 +62,10 @@ export function DoctorActions({ source, reading, limit, onChange }: Props) {
     {status?.state === 'stale' && status.joint === joint && <p>{t('foundry.skin.doctor.stale')}</p>}
     {status?.state === 'validated' && <div className="space-y-1">
       <p>{t('foundry.skin.doctor.validated', { degrees: status.degrees, peak: status.corrected?.toFixed(1) })}</p>
-      <Button size="sm" variant="secondary" onClick={() => onChange(status.degrees ?? 0)}>{t('foundry.skin.doctor.load')}</Button>
+      <Button size="sm" variant="secondary" onClick={() => onChange(status.degrees ?? 0, status.joint, status.also ?? [])}>{t('foundry.skin.doctor.load')}</Button>
     </div>}
+    {status?.state === 'installed' && !!status.also?.length && <Button size="sm" variant="secondary"
+      onClick={() => onChange(status.degrees ?? 0, status.joint ?? '', status.also)}>{t('foundry.skin.doctor.load')}</Button>}
     {status?.state === 'installed' && status.joint === joint && <p role="status" className="text-state-success">{t('foundry.skin.doctor.installed', { degrees: status.degrees })}</p>}
     {reading && <div className="flex flex-wrap gap-2">
       <Button size="sm" variant="secondary" disabled={!canBuild} onClick={() => void act('export')}>{t('foundry.skin.doctor.export')}</Button>

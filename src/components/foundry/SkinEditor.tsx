@@ -156,7 +156,7 @@ export function SkinEditorSession({ heroName, sources, draftKey = `skin:${heroNa
   const [savedEdits, setSavedEdits] = useState(initialEdits);
   const [doctorOpen, setDoctorOpen] = useState(() => sources.length > 0 && !!window.electronAPI.skinDoctor);
   const [reading, setReading] = useState<PoseReading | null>(null);
-  const [correction, setCorrection] = useState<{ clip: string; limit: number; joint?: string }>({ clip: '', limit: 0 });
+  const [correction, setCorrection] = useState<{ clip: string; limit: number; joint?: string; also?: PoseReading['also'] }>({ clip: '', limit: 0 });
   const [comparison, setComparison] = useFoundryDraft(`${draftKey}:comparison`, z.enum(['original', 'edited']), 'edited');
   const [search, setSearch] = useFoundryDraft(`${draftKey}:search`, z.string().max(512), '');
   const [legacyMaterial] = useFoundryDraft(`${draftKey}:material`, z.string().max(512).nullable(), null);
@@ -435,7 +435,7 @@ export function SkinEditorSession({ heroName, sources, draftKey = `skin:${heroNa
         !formAvailable ? <p role="status" className="p-4 text-sm text-text-secondary">{t('foundry.skin.formUnavailable', { form: t(form.labelKey) })}</p>
         : <SharedHeroViewer heroName={form.previewHero} sceneSurface="doorStuck" skinSources={sources} partEdits={comparison === 'original' ? NO_EDITS : edits}
             focusMaterial={formParts.some((part) => part.material === focusMaterial) ? focusMaterial : null}
-            posePreview={doctorOpen ? { joint: correction.joint, clip: correction.clip, limit: comparison === 'edited' && !exporting ? correction.limit : 0, report: setReading } : undefined}
+            posePreview={doctorOpen ? { also: comparison === 'edited' && !exporting ? correction.also : undefined, joint: correction.joint, clip: correction.clip, limit: comparison === 'edited' && !exporting ? correction.limit : 0, report: setReading } : undefined}
             onPreviewCapture={receiveCapture}
             onRegionBaker={setBaker}
             regionSelection={paintingPart && !exporting ? { material: paintingPart.material, seeds: hoveredSeeds,
@@ -484,7 +484,19 @@ export function SkinEditorSession({ heroName, sources, draftKey = `skin:${heroNa
       {formAvailable && <SkinDoctor source={current && form.id === 'default' ? { heroName, fingerprint: current.fingerprint, skinSources: sources } : undefined} open={doctorOpen} disabled={exporting} reading={reading}
         limit={comparison === 'edited' && correction.clip === reading?.name ? correction.limit : 0}
         onToggle={() => { setDoctorOpen(!doctorOpen); setReading(null); setCorrection({ clip: '', limit: 0 }); }}
-        onChange={(limit, joint = reading?.joint) => { if (reading) { setComparison('edited'); setCorrection({ clip: reading.name, limit, joint: joint || undefined }); } }} />}
+        onChange={(limit, joint = reading?.joint, restored) => {
+          if (!reading) return;
+          setComparison('edited');
+          const target = joint || 'head';
+          const old = correction.clip === reading.name ? correction : undefined;
+          const previous = old?.joint || 'head';
+          const all = [...(old?.also ?? [])];
+          if (old?.limit) all.push({ joint: previous, degrees: old.limit });
+          const retained = all.find(c => c.joint === target);
+          setCorrection({ clip: reading.name, joint: joint || undefined,
+            limit: restored || previous === target ? limit : retained?.degrees ?? limit,
+            also: restored ?? all.filter(c => c.joint !== target) });
+        }} />}
       <fieldset disabled={exporting} className="min-w-0 space-y-2">
         <legend className="sr-only">{t('foundry.skin.parts')}</legend>
         <button type="button" aria-expanded={partsExpanded} aria-controls={partsId} onClick={() => setPartsExpanded(!partsExpanded)}

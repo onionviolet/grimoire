@@ -57,6 +57,45 @@ describe.skipIf(!process.env.DOCTOR_GAME)('local game fixtures, isolated install
     afterAll(async () => {
         if (h.root) await fs.rm(h.root, { recursive: true, force: true });
     });
+    it('stages multiple joint corrections, rejects modified artifacts, installs and undoes without dialogs', async () => {
+        const forge = await import('./forgeMcp');
+        const settings = await import('./settings');
+        vi.stubEnv('GRIMOIRE_MODEL_FORGE_MCP', '1');
+        const prefs = settings.loadSettings();
+        const enabled = vi.spyOn(settings, 'loadSettings').mockReturnValue({ ...prefs, experimentalMcp: true });
+        const game = vi.spyOn(settings, 'getActiveDeadlockPath').mockReturnValue(dl);
+        try {
+            const args = { hero: 'Holliday', clip: 'movement_weaponRun' };
+            const work = forge.build.parse({ ...args, kind: 'pose', corrections: [
+                { joint: 'head', degrees: 5 }, { joint: 'hand_R', degrees: 4 },
+                { joint: 'hand_L', degrees: 3 }, { joint: 'spine_2', degrees: 1 },
+            ] });
+            const { id } = forge.start(dl, work);
+            let job = await forge.retrieve(dl, { id });
+            while (job.state === 'running') {
+                await new Promise(resolve => setTimeout(resolve, 100));
+                job = await forge.retrieve(dl, { id });
+            }
+            expect(job.state, job.error).toBe('ready');
+            expect(job.report?.verified).toHaveLength(4);
+            const request = { id, sha256: job.sha256!, expected: null };
+            const path = join(h.userData, 'Model Forge', job.output!);
+            const bytes = await fs.readFile(path);
+            await fs.appendFile(path, 'changed');
+            await expect(forge.retrieve(dl, request)).rejects.toThrow('changed');
+            await fs.writeFile(path, bytes);
+            expect((await forge.retrieve(dl, request)).state).toBe('installed');
+            const active = await forge.inspectOrUndo(dl, args);
+            expect(active.also).toHaveLength(3);
+            expect((await forge.inspectOrUndo(dl, { ...args, expected: active.hash! })).state).toBe('undone');
+            expect((await forge.inspectOrUndo(dl, args)).hash).toBeNull();
+        } finally {
+            forge.disconnectForge();
+            enabled.mockRestore();
+            game.mockRestore();
+            vi.unstubAllEnvs();
+        }
+    }, 90000);
     it('exports, replaces the original trial, revalidates, checks stale actions and restores bytes', async () => {
         const original = resolve('.local/skin-lab/motion/HollidayCorner_dir.vpk');
         const dest = join(dl, 'game', 'citadel', 'addons', 'pak01_dir.vpk');
