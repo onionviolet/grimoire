@@ -14,7 +14,8 @@ describe('Installed filter menu', () => {
   let root: Root;
   const changed = { removed: vi.fn(), source: vi.fn(), status: vi.fn(), hero: vi.fn(), sort: vi.fn(), view: vi.fn(), reset: vi.fn(), manage: vi.fn(), tagOrder: vi.fn(), resetTagOrder: vi.fn() };
   const heroes = ['Abrams', 'Haze', 'Baba', 'Bebop', 'Calico', 'Drifter', 'Dynamo', 'Ivy', 'Paradox'];
-  function Harness({ emptyLists = false, selectedHeroes = [], removedCount = 0 }: { emptyLists?: boolean; selectedHeroes?: string[]; removedCount?: number } = {}) {
+  function Harness({ emptyLists = false, selectedHeroes = [], removedCount = 0, ignoredCount = 0 }: { emptyLists?: boolean; selectedHeroes?: string[]; removedCount?: number; ignoredCount?: number } = {}) {
+    const [ignoredOnly, setIgnoredOnly] = useState(false);
     const [removedOnly, setRemovedOnly] = useState(false);
     const [sort, setSort] = useState<InstalledSortMode>('priority');
     const [view, setView] = useState<InstalledListView>('all');
@@ -28,6 +29,7 @@ describe('Installed filter menu', () => {
       view={view} onViewChange={next => { changed.view(next); setView(next); }}
       sourceSel={sourceSel} sourceCounts={{ gamebanana: 20, local: 2 }}
       onSourceChange={next => { changed.source(next); setSourceSel(next); }}
+      ignoredOnly={ignoredOnly} ignoredCount={ignoredCount} onIgnoredOnlyChange={setIgnoredOnly}
       removedOnly={removedOnly} removedCount={removedCount}
       onRemovedOnlyChange={next => { changed.removed(next); setRemovedOnly(next); }}
       statusSel={statusSel} statusCounts={{ enabled: 4, disabled: 18 }}
@@ -74,6 +76,16 @@ describe('Installed filter menu', () => {
     await act(async () => button(confirm ? 'common.actions.reset' : 'common.actions.cancel').click());
     expect(changed.resetTagOrder).toHaveBeenCalledTimes(confirm ? 1 : 0);
     expect(changed.reset).not.toHaveBeenCalled();
+  });
+
+  it('can turn ignored updates on and off without closing the filters', () => {
+    act(() => root.render(<Harness ignoredCount={2} />));
+    const row = panel().querySelector<HTMLButtonElement>('[role="checkbox"][title="installed.ignored.filterTitle"]')!;
+    expect(row.textContent).toBe('installed.ignored.filter2');
+    act(() => row.click());
+    expect(row.getAttribute('aria-checked')).toBe('true');
+    act(() => row.click());
+    expect(row.getAttribute('aria-checked')).toBe('false');
   });
 
   it('offers the removed-from-GameBanana filter only while a mod is flagged or the filter is on', () => {

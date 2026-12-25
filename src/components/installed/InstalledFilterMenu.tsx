@@ -26,6 +26,9 @@ export interface InstalledFilterMenuProps {
   removedOnly: boolean;
   onRemovedOnlyChange: (value: boolean) => void;
   removedCount: number;
+  ignoredOnly: boolean;
+  onIgnoredOnlyChange: (value: boolean) => void;
+  ignoredCount: number;
   statusSel: readonly InstalledStatusFilter[];
   onStatusChange: (values: InstalledStatusFilter[]) => void;
   statusCounts: { enabled: number; disabled: number };
@@ -59,6 +62,7 @@ function toggleValue<T extends string>(selected: readonly T[], value: T): T[] {
 export function InstalledFilterMenu({
   sortMode, onSortModeChange, view, onViewChange,
   sourceSel, onSourceChange, sourceCounts, removedOnly, onRemovedOnlyChange, removedCount,
+  ignoredOnly, onIgnoredOnlyChange, ignoredCount,
   statusSel, onStatusChange, statusCounts, heroFilter, onHeroChange, heroOptions,
   tagFilter, onTagChange, tagOptions, listFilter, onListChange, listOptions,
   excludedTagFilter, onExcludedTagChange, onCreateTag, onRenameTag, onDeleteTag,
@@ -120,6 +124,13 @@ export function InstalledFilterMenu({
             <CheckboxMark variant="menu" checked={removedOnly} />
             <span className="flex-1 truncate">{t('installed.removed.filter')}</span>
             <span className="text-2xs opacity-60">{removedCount}</span>
+          </button>}
+          {(ignoredCount > 0 || ignoredOnly) && <button type="button" role="checkbox" aria-checked={ignoredOnly}
+            onClick={() => onIgnoredOnlyChange(!ignoredOnly)} title={t('installed.ignored.filterTitle')}
+            className="mt-1.5 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-text-secondary transition-colors hover:bg-hl/5 hover:text-text-primary cursor-pointer">
+            <CheckboxMark variant="menu" checked={ignoredOnly} />
+            <span className="flex-1 truncate">{t('installed.ignored.filter')}</span>
+            <span className="text-2xs opacity-60">{ignoredCount}</span>
           </button>}
         </div>
         <div>

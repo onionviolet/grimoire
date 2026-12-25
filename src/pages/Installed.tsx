@@ -895,6 +895,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
   });
   const [statusSel, setStatusSel] = useState<('enabled' | 'disabled')[]>(['enabled', 'disabled']);
   const [removedOnly, setRemovedOnly] = useState(false);
+  const [ignoredOnly, setIgnoredOnly] = useState(false);
   const [heroFilter, setHeroFilter] = useState<string[]>([]);
   const [tagFilter, setTagFilter] = useState<string[]>([]);
   const [excludedTagFilter, setExcludedTagFilter] = useState<string[]>([]);
@@ -3031,6 +3032,9 @@ function InstalledPage({ viewportRef, toolbarRef }: {
     setTagFilter(previous => previous.filter(tag => tag !== key));
     setExcludedTagFilter(previous => previous.filter(tag => tag !== key));
   };
+  const ignoredEntries = useMemo(() => new Set(allEntries
+    .filter(entry => (entry.kind === 'single' ? [entry.mod] : entry.variants).some(mod => mod.ignoreUpdates))
+    .map(entry => entry.key)), [allEntries]);
   const removedCount = removedMods.size === 0 ? 0 : allEntries.filter(entry => entryRemoval(entry, removedMods)).length;
   const localCount = allEntries.filter(entryIsLocal).length;
   const gbCount = allEntries.length - localCount;
@@ -3101,7 +3105,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
   const statusActive = statusSel.length !== 2;
   const heroActive = heroFilter.length > 0;
   const filtersActive =
-    mountFilter !== 'all' || sourceActive || statusActive || removedOnly || heroActive || tagFilter.length > 0 || excludedTagFilter.length > 0 || listFilter.length > 0;
+    mountFilter !== 'all' || sourceActive || statusActive || removedOnly || ignoredOnly || heroActive || tagFilter.length > 0 || excludedTagFilter.length > 0 || listFilter.length > 0;
   const sortActive = sortMode !== 'priority';
   const viewIsReorderable = !listsView && !searchNeedle && !filtersActive && !sortActive;
   const disabledAlphabetical = disabledSortMode === 'name';
@@ -3128,6 +3132,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
       matchesSearchEntry(entry) &&
       matchesSourceEntry(entry) &&
       (!removedOnly || !!entryRemoval(entry, removedMods)) &&
+      (!ignoredOnly || ignoredEntries.has(entry.key)) &&
       matchesHeroEntry(entry) &&
       matchesTagEntry(entry) &&
       matchesListEntry(entry);
@@ -3158,7 +3163,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
         }))
       : [];
     return { visibleEnabled, visibleDisabled };
-  }, [mountFilter, searchNeedle, sourceSel, removedOnly, removedMods, heroFilter, tagFilter, excludedTagFilter, listFilter, entryFacetMeta, taxonomyContext, entryListIds, sortMode, sortActive, statusSel, enabledEntries, disabledEntries, disabledAlphabetical, disabledOrder, disabledFavorites]);
+  }, [mountFilter, searchNeedle, sourceSel, removedOnly, removedMods, ignoredOnly, ignoredEntries, heroFilter, tagFilter, excludedTagFilter, listFilter, entryFacetMeta, taxonomyContext, entryListIds, sortMode, sortActive, statusSel, enabledEntries, disabledEntries, disabledAlphabetical, disabledOrder, disabledFavorites]);
   const totalMatches = visibleEnabled.length + visibleDisabled.length;
   const listGroups = useMemo(() => buildInstalledListGroups([...visibleEnabled, ...visibleDisabled], modLists, listPreferences.unlistedOrder), [visibleEnabled, visibleDisabled, modLists, listPreferences.unlistedOrder]);
   const activeCollapsedLists = searchNeedle
@@ -3705,6 +3710,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
               cycleTagFilters={settings?.cycleTagFilters ?? false}
               view={listPreferences.view} onViewChange={setListView}
               sourceSel={sourceSel} onSourceChange={setSourceSel} sourceCounts={{ gamebanana: gbCount, local: localCount }}
+              ignoredOnly={ignoredOnly} onIgnoredOnlyChange={setIgnoredOnly} ignoredCount={ignoredEntries.size}
               removedOnly={removedOnly} onRemovedOnlyChange={setRemovedOnly} removedCount={removedCount}
               statusSel={statusSel} onStatusChange={setStatusSel} statusCounts={{ enabled: enabledCount, disabled: disabledCount }}
               heroFilter={heroFilter} onHeroChange={setHeroFilter} heroOptions={heroOptions}
@@ -3716,7 +3722,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
               onManageLists={() => setManagingLists(true)} active={filtersActive || listsView}
               onReset={() => {
                 setListView('all');
-                setSourceSel(['gamebanana', 'local']); setStatusSel(['enabled', 'disabled']); setRemovedOnly(false);
+                setSourceSel(['gamebanana', 'local']); setStatusSel(['enabled', 'disabled']); setRemovedOnly(false); setIgnoredOnly(false);
                 setHeroFilter([]); setTagFilter([]); setExcludedTagFilter([]); setListFilter([]); setMountFilter('all');
               }} />
             <InstalledOptionsMenu

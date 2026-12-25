@@ -3386,6 +3386,10 @@
       "installedAt": "Installed {{date}}",
       "gridMetaTitle": "{{file}} | {{size}} | installed {{date}}"
     },
+    "ignored": {
+      "filter": "Updates ignored",
+      "filterTitle": "Open a matching mod's details to resume update checks."
+    },
     "removed": {
       "trashed": "Trashed",
       "withheld": "Withheld",
