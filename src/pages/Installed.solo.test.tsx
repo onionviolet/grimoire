@@ -41,6 +41,29 @@ describe('Installed solo start in the real components', () => {
   });
   afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
 
+  it('leaves grouped cards for Table without losing collapsed lists', async () => {
+    const key = 'installedListView';
+    const previous = localStorage.getItem(key);
+    const layout = localStorage.getItem('installedLayout');
+    const original = window.matchMedia;
+    window.matchMedia = vi.fn().mockReturnValue({ matches: false, addEventListener() {}, removeEventListener() {} });
+    try {
+      localStorage.setItem(key, JSON.stringify({ view: 'lists', collapsed: ['saved'] }));
+      await act(async () => root.render(null));
+      await act(async () => root.render(<MemoryRouter><ConfirmProvider><Installed /></ConfirmProvider></MemoryRouter>));
+      await flush();
+      await click(document.querySelector('button[title="Options"]'));
+      await click(all('button').find(button => button.textContent?.trim() === 'Table'));
+      expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ view: 'all', collapsed: ['saved'] });
+    } finally {
+      if (previous === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, previous);
+      if (layout === null) localStorage.removeItem('installedLayout');
+      else localStorage.setItem('installedLayout', layout);
+      window.matchMedia = original;
+    }
+  });
+
   const click = async (el: Element | undefined | null) => { expect(el, 'element to click').toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await new Promise((r) => setTimeout(r, 40)); }); };
   const all = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)];
   const withText = (sel: string, re: RegExp) => all(sel).find((el) => re.test((el.getAttribute('aria-label') ?? '') + ' ' + (el.textContent ?? '')));

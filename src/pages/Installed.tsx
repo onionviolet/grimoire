@@ -3716,7 +3716,13 @@ function InstalledPage({ viewportRef, toolbarRef }: {
                 setHeroFilter([]); setTagFilter([]); setExcludedTagFilter([]); setListFilter([]); setMountFilter('all');
               }} />
             <InstalledOptionsMenu
-              layout={layout} onLayoutChange={setLayout}
+              layout={listsView ? 'grid' : layout}
+              onLayoutChange={(next) => {
+                // Grouped lists render draggable cards. An explicit table choice
+                // exits grouping without resetting filters or list membership.
+                if (listsView && next === 'list') setListView('all');
+                setLayout(next);
+              }}
               cardSizeMultiplier={cardSizeMultiplier} onCardSizeChange={setCardSizeMultiplier}
               cardSizeRange={{ min: CARD_SIZE_MULTIPLIER_MIN, max: CARD_SIZE_MULTIPLIER_MAX, step: CARD_SIZE_MULTIPLIER_STEP }}
               lockerOverrideCount={lockerOverrideCount} onLockerOverrides={() => setLockerOverridesOpen(true)}
