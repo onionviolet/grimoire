@@ -92,3 +92,33 @@ build, UI, locale, encoding, private notes, references, artwork and engine
 checks passed. Lint had 122 warnings and zero errors. Headless Edge loaded
 the built locale module, switched es to en and back, kept es on reload and
 used English for a missing entry. No packaged app or game launch was tested.
+
+## Follow-up intake, 2026-12-24
+
+The following decisions supersede the two waits in slice 3. Both upstream
+heads still matched the pinned MIT revisions above.
+
+| Source | Integrated | Scope |
+|---|---|---|
+| PR 630 | 8d3269c0 | Optional GameBanana mirror, diagnostics and queue label. Automatic stays the default. Retained checkpoint resume, job identity and fallback routing. Wait for the saved preference before measuring it. |
+| PR 632 | 8f3f71aa, 69589fee | Bounded parallel directory reads, truncation tests and the Installed grid. Retained the fork entry index existence check. Kept the fork's conflict, catalog, IPC and card state. No broad store replacement. |
+
+The initial parser port broke two fork entry-index tests by dropping the
+existsSync import. After restoring it all 189 parser, worker and conflict
+checks passed. An alternating Windows comparison returned identical paths
+on 86 VPKs. First usable card time improved on the Installed component with
+a 151-entry snapshot and simulated IPC. Placeholder grid scrolling showed
+no timing improvement. These checks do not measure game launch time.
+
+Other local changes include localization history hints (f544a25e) and
+disabled single-file reinstall preservation (1612c7b6). Integrated local
+main through d1904048 in fd022c7f. The only conflict was the generated
+locale manifest. Regenerated from the combined catalogs.
+
+Final combined Windows run passed 7,563 Vitest tests with 36 skipped and
+all three nightly version tests. One earlier profile-history timeout passed
+in isolation and on both subsequent full runs. Typecheck, build, UI,
+locale, encoding, reference, private-notes, engine and artwork checks passed.
+Lint reported 122 warnings and no errors. Headless Edge exercised the
+localization picker, manual mirror selection and automatic reset with
+simulated IPC. No live download, app installation or game launch.
