@@ -5,18 +5,13 @@ import os from 'os';
 // generic ones (bearer tokens). All replacements use opaque placeholders so a
 // reader can tell a value was redacted versus simply absent.
 const SANITIZERS: Array<{ pattern: RegExp; replacement: string }> = [
-    // Linux/macOS home paths: keep the path structure, drop the username.
-    // The path after the home dir (a SteamLibrary mount, for example) isn't
-    // PII; the username is.
-    { pattern: /\/home\/[^/\s"'`]+/g, replacement: '/home/<user>' },
-    { pattern: /\/Users\/[^/\s"'`]+/g, replacement: '/Users/<user>' },
-    // Windows: `C:\Users\Alice\...` -> `C:\Users\<user>\...`. The `\\{1,2}` also
-    // catches the doubled-backslash form `C:\\Users\\Alice\\...` that
-    // util.inspect emits when electron-log serializes an object argument.
-    { pattern: /([A-Za-z]:\\{1,2}Users\\{1,2})[^\\\s"'`]+/gi, replacement: '$1<user>' },
-    // Wine/Proton maps the Linux root to a drive letter, so crash dumps carry
-    // `Z:\home\alice\...`. The forward-slash form is already caught above.
-    { pattern: /([A-Za-z]:\\{1,2}home\\{1,2})[^\\\s"'`]+/gi, replacement: '$1<user>' },
+    // Cover native, file URL, Wine and util.inspect paths. A following
+    // separator bounds names containing spaces. For a bare name in prose
+    // stop at whitespace rather than consuming the rest of the log line.
+    {
+        pattern: /([a-z]:[\\/]{1,2}(?:users|home)[\\/]{1,2}|\/(?:users|home)\/)(?:[^\\/\r\n":`]+(?=[\\/])|[^\\/\s"'`]+)/gi,
+        replacement: '$1<user>',
+    },
 
     // SteamID64 — real Steam user IDs start 7656119 and are 17 digits.
     { pattern: /\b7656119\d{10}\b/g, replacement: '<steamid64>' },
@@ -49,7 +44,7 @@ export function sanitize(text: string): string {
         // backslashes when electron-log serializes an object argument.
         for (const variant of [home.replace(/\\/g, '\\\\'), home]) {
             const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            out = out.replace(new RegExp(escaped, 'gi'), '<home>');
+            out = out.replace(new RegExp(escaped + /(?=$|[\\/"',;:)]|\s(?![^\\/\r\n":]+[\\/]))/.source, 'gi'), '<home>');
         }
     }
     for (const { pattern, replacement } of SANITIZERS) {
