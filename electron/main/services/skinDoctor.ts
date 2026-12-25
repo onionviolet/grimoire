@@ -86,7 +86,7 @@ async function mounted(mods: Mod[], path: string, link?: PoseRequest) {
     return { mod, data, id, saved };
 }
 
-function worker() {
+export function worker() {
     return join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'), 'vpkmerge',
         process.platform === 'win32' ? 'skin-doctor.exe' : 'skin-doctor');
 }

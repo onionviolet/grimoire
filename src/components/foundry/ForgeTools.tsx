@@ -130,6 +130,11 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
         <div className="min-w-0 break-words"><p className="text-text-primary">{name(item.modId)}</p>
           <p>{item.error ? t('foundry.skin.doctor.failed') : t('foundry.skin.doctor.alerts', { total: item.flags })}</p></div>
         {review(item.review?.image)}
+        {item.review?.images?.map((img,i) => <div key={img} className="w-full break-all">
+          {item.review?.rows?.slice(i*3,i*3+3).map(row => <p key={row.clip}>{row.clip} {row.flags.join(', ')}</p>)}
+          {review(img)}
+        </div>)}
+        {!!item.review?.skipped?.length && <p>{t('foundry.skin.doctor.omitted')} {item.review.skipped.join(', ')}</p>}
       </div>)}
       {report && <div className="space-y-2 border-t border-border pt-2" role="status">
         {report.physics && <p>{t('foundry.skin.doctor.hair', report.physics)}</p>}

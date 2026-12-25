@@ -11,7 +11,9 @@ import type { ForgeRequest, ForgeResult } from '../../types/skinDoctor';
 import { allHeroIdentities } from '../../lib/heroIdentity';
 
 const roster = allHeroIdentities().filter(h => h.status !== 'unreleased').map(h => h.displayName);
-export default function ForgePreview({ file, hero, match, result, perform }: {
+export default function ForgePreview({ file, hero, match, result, perform, supplied, creature = false }: {
+  creature?: boolean;
+  supplied?: Uint8Array;
   file: string; hero: string; match: boolean; result?: ForgeResult; perform: (args: ForgeRequest) => Promise<void>;
 }) {
   const { t } = useTranslation();
@@ -28,13 +30,16 @@ export default function ForgePreview({ file, hero, match, result, perform }: {
   const materials: { name?: string }[] = model?.parser.json.materials ?? [];
   const [playing, play] = useState(false);
   const [motion, tune] = useState(defaultMotion);
+  const [response,setResponse] = useState(0);
+  const [finish,setFinish] = useState('natural');
+  const [contact,setContact] = useState(false);
   const stats = useRef<HTMLOutputElement>(null);
   const renderer = useRef<THREE.WebGLRenderer | null>(null);
   useEffect(() => {
     let active = true;
     let loaded: GLTF | undefined;
     void (async () => {
-      const { bytes } = await window.electronAPI.forge({ action: 'preview', file });
+      const { bytes } = supplied ? { bytes:supplied } : await window.electronAPI.forge({ action: 'preview', file });
       if (!active || !bytes) return;
       const asset = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '');
       if (!active) { disposePreviewModel(asset); return; }
@@ -52,7 +57,7 @@ export default function ForgePreview({ file, hero, match, result, perform }: {
       renderer.current?.dispose();
       renderer.current = null;
     };
-  }, [file]);
+  }, [file,supplied]);
   useEffect(() => {
     if (!model || !renderer.current) return;
     const scene = new THREE.Scene();
@@ -60,6 +65,18 @@ export default function ForgePreview({ file, hero, match, result, perform }: {
     const light = new THREE.DirectionalLight(0xfff3df, 2);
     light.position.set(2, 4, 3);
     scene.add(model.scene, new THREE.HemisphereLight(0xffffff, 0xc2c9dd, 1.9), light);
+    const originals = new Map<THREE.MeshStandardMaterial,number[]>();
+    model.scene.traverse(o=>{
+      if (!(o instanceof THREE.Mesh)) return;
+      for (const mat of [o.material].flat()) {
+        if (!(mat instanceof THREE.MeshStandardMaterial) || originals.has(mat)) continue;
+        originals.set(mat,[mat.roughness,mat.metalness]);
+        if (finish !== 'natural') {
+          mat.roughness = finish === 'wet' ? .09 : finish === 'metal' ? .32 : .55;
+          mat.metalness = finish === 'metal' ? .76 : .04;
+        }
+      }
+    });
     const mixer = new THREE.AnimationMixer(model.scene);
     const clip = model.animations[pose];
     if (clip) {
@@ -83,7 +100,15 @@ export default function ForgePreview({ file, hero, match, result, perform }: {
     camera.position.copy(center).addScaledVector(new THREE.Vector3(Math.sin(angle), 0, Math.cos(angle)), radius * 15);
     camera.lookAt(center);
     renderer.current.render(scene, camera);
-    const dynamics = playing ? secondaryMotion(model.scene, motion) : null;
+    const dots = new THREE.InstancedMesh(new THREE.SphereGeometry(radius*.014,8,6),
+      new THREE.MeshBasicMaterial({color:0xff7044,depthTest:false}),128);
+    dots.renderOrder = 10;
+    dots.count = 0;
+    dots.frustumCulled = false;
+    if (contact) scene.add(dots);
+    const dynamics = playing ? secondaryMotion(model.scene, motion,response,contact ? point=>{
+      if (dots.count<128) dots.setMatrixAt(dots.count++,new THREE.Matrix4().setPosition(point));
+    } : undefined) : null;
     let frame = 0, last = performance.now(), buffer = 0;
     function draw(now: number) {
       if (!dynamics || !model || !renderer.current) return;
@@ -97,8 +122,10 @@ export default function ForgePreview({ file, hero, match, result, perform }: {
       while (buffer >= 1 / 60) {
         dynamics.restore();
         mixer.update(1 / 60);
+        dots.count = 0;
         const step = dynamics.step(1 / 60);
-        if (stats.current) stats.current.textContent = t('foundry.skin.doctor.motionStats', {
+        dots.instanceMatrix.needsUpdate = true;
+        if (stats.current) stats.current.textContent = t(creature || !dynamics.skirt ? 'foundry.skin.doctor.petStats' : 'foundry.skin.doctor.motionStats', {
           count: dynamics.count, hem: dynamics.skirt ? (step.hemAngle * 180 / Math.PI).toFixed(1) : 'n/a', contacts: step.contacts,
         });
         buffer -= 1 / 60;
@@ -110,11 +137,15 @@ export default function ForgePreview({ file, hero, match, result, perform }: {
     return () => {
       cancelAnimationFrame(frame);
       dynamics?.reset();
+      dots.dispose();
+      dots.geometry.dispose();
+      dots.material.dispose();
+      originals.forEach(([rough,metal],mat)=>{ mat.roughness=rough; mat.metalness=metal; });
       mixer.stopAllAction();
       mixer.uncacheRoot(model.scene);
       scene.remove(model.scene);
     };
-  }, [model, yaw, crop, pose, back, playing, motion, t]);
+  }, [model, yaw, crop, pose, back, playing, motion, response, finish, contact, creature, t]);
   return <div className="space-y-2">
     <canvas ref={canvas} aria-label={file} className="mx-auto aspect-square w-full max-w-sm rounded-md bg-surface" />
     {error ? <p role="alert">{t('foundry.skin.doctor.failed')}</p> : !model ? <p role="status">{t('foundry.skin.doctor.working')}</p> : <>
@@ -126,23 +157,33 @@ export default function ForgePreview({ file, hero, match, result, perform }: {
         <option value={-1}>{t('foundry.skin.doctor.pose')}</option>
         {model.animations.map((clip,i) => <option key={clip.uuid} value={i}>{clip.name || i+1}</option>)}
       </Select>}
+      <label className="block">{t('foundry.skin.doctor.finish')}
+        <Select inputSize="sm" value={finish} onChange={e=>setFinish(e.target.value)}>
+          {(['natural','wet','satin','metal'] as const).map(f=><option key={f} value={f}>{t(`foundry.skin.doctor.${f}`)}</option>)}
+        </Select>
+      </label>
       <details className="space-y-2" onToggle={e => { if (!e.currentTarget.open) play(false); }}>
         <summary className="cursor-pointer text-sm text-text-primary">{t('foundry.skin.doctor.studio')}</summary>
-        <p>{t('foundry.skin.doctor.motionHint')}</p>
+        <p>{t(creature ? 'foundry.skin.doctor.petMotion' : 'foundry.skin.doctor.motionHint')}</p>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" aria-pressed={playing} onClick={() => play(!playing)}>{t(playing ? 'foundry.skin.doctor.stopMotion' : 'foundry.skin.doctor.startMotion')}</Button>
-          <Button size="sm" variant="secondary" onClick={() => tune(defaultMotion)}>{t('foundry.skin.doctor.resetMotion')}</Button>
+          <Button size="sm" variant="secondary" onClick={() => { tune(defaultMotion); setResponse(0); setContact(false); }}>{t('foundry.skin.doctor.resetMotion')}</Button>
         </div>
+        <label className="flex items-center gap-2">{t('foundry.skin.doctor.bodyResponse')}
+          <input type="range" className="min-w-0 flex-1" value={response} onChange={e=>setResponse(Number(e.target.value))}/>
+          {response}
+        </label>
+        {!creature && <label className="flex items-center gap-2"><input type="checkbox" checked={contact} onChange={e=>setContact(e.target.checked)}/>{t('foundry.skin.doctor.contact')}</label>}
         {playing && <output ref={stats} aria-live="off" className="block tabular-nums" />}
-        {(['hair','accessory','skirt','stiffness','damping','wind'] as const).map(key =>
+        {(['hair','accessory','skirt','stiffness','damping','wind'] as const).filter(k=>!creature || (k!=='hair' && k!=='skirt' && (hero!=='Pocket' || (k!=='accessory' && k!=='wind')))).map(key =>
           <label key={key} className="flex items-center gap-2">
             <span className="w-20">{t(`foundry.skin.doctor.motion.${key}`)}</span>
             <input type="range" min="0" max="100" className="min-w-0 flex-1" value={motion[key]}
               onChange={e => tune({ ...motion, [key]: Number(e.target.value) })} />
             <span className="w-8 text-right tabular-nums">{motion[key]}</span>
           </label>)}
-        <label className="flex items-center gap-2"><input type="checkbox" checked={motion.collision}
-          onChange={e => tune({ ...motion, collision: e.target.checked })} />{t('foundry.skin.doctor.collide')}</label>
+        {!creature && <label className="flex items-center gap-2"><input type="checkbox" checked={motion.collision}
+          onChange={e => tune({ ...motion, collision: e.target.checked })} />{t('foundry.skin.doctor.collide')}</label>}
       </details>
       <label className="flex items-center gap-2">{t('foundry.skin.doctor.angle')}
         <input type="range" className="min-w-0 flex-1" min="-180" max="180" value={yaw} onChange={e => setYaw(Number(e.target.value))} />

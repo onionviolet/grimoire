@@ -98,8 +98,17 @@ async function produce(task: Task, args: Work, epoch: number, reviewOnly = false
             if (!(desktop ? desktop() : active(task.game, epoch))) throw new Error('changed');
             const item: Task = { game: task.game, id: task.id, state: 'running', created: task.created };
             try {
-                await produce(item, { hero: args.hero, kind: 'model', part: args.part ?? 'both', modId }, epoch, true, desktop);
-                const review = item.report?.review;
+                let review: PoseResult['review'];
+                if (['Celeste','Nurse Harrow'].includes(args.hero)) {
+                    const { withHeroSkinSource } = await import('./heroPoseModels');
+                    const { reviewOriginal } = await import('./forgeReview');
+                    const input = await request(task.game,{hero:args.hero,modId});
+                    review = await withHeroSkinSource(task.game,args.hero,input.skinSources,
+                        src => reviewOriginal(src,desktop ?? (() => active(task.game, epoch))));
+                } else {
+                    await produce(item, { hero: args.hero, kind: 'model', part: args.part ?? 'both', modId }, epoch, true, desktop);
+                    review = item.report?.review;
+                }
                 if (!review?.rows) throw new Error('review');
                 task.batch.push({ modId, review, flags: review.rows.reduce((n, row) => n + row.flags.length, 0) });
             } catch (error) {
@@ -222,6 +231,7 @@ const desktopJobs = new Map<number, Task>();
 export function forgetDesktopForge(sender: number) { desktopJobs.delete(sender); }
 
 const level = z.number().min(0).max(100);
+const fileId = z.string().max(300);
 const desktopRequest = z.discriminatedUnion('action', [
     rank.extend({ action: z.literal('rank') }),
     job.extend({ action: z.literal('pack'), sha256: sha, png: z.string().max(6000000),
@@ -235,11 +245,19 @@ const desktopRequest = z.discriminatedUnion('action', [
     install.extend({ action: z.literal('install') }),
     z.strictObject({ action: z.literal('stage'), match: z.boolean().optional(), hero: source.hero, modId: z.string().max(300),
         nativeRig: z.boolean().optional(), file: file.optional(), weaponModId: source.modId, autoFit: z.boolean(), nativeMaterials: z.boolean() }),
+    z.strictObject({ action:z.literal('creature'), hero:z.enum(['Rem','Pocket','Calico']),
+        mode:z.enum(['list','preview','export']), target:z.enum(['body','pet']),
+        slots:z.strictObject({body:fileId,pet:fileId,portrait:fileId,effects:fileId,sound:fileId}),
+        repair:z.boolean() }),
     z.strictObject({ action: z.literal('batch'), hero: source.hero, modIds: build.shape.modIds.unwrap() }),
 ]);
 
 export async function desktopForge(game: string, sender: number, input: unknown): Promise<ForgeResult> {
     const args = desktopRequest.parse(input);
+    if (args.action === 'creature') {
+        const { workshop } = await import('./creatureWorkshop');
+        return workshop(game,args);
+    }
     if (args.action === 'files') return workspace();
     if (args.action === 'rank') return rankModels(game,args);
     if (args.action === 'tint') {

@@ -11,7 +11,7 @@ export function stepSpring(s: { x: number; v: number }, force: number, dt: numbe
 
 // The native wardrobe GLB has no skirt joints. Find the welded skirt island
 // by the same topology as wardrobe.py, leaving the blouse and UV seams alone.
-function skirtIsland(root: T.Object3D) {
+function skirtIsland(root: T.Object3D, mark?: (p:T.Vector3)=>void) {
   let cloth: T.Mesh | undefined;
   root.traverse(o => {
     if (o instanceof T.Mesh && o.material?.name === 'cloth.vmat') cloth = o;
@@ -96,6 +96,7 @@ function skirtIsland(root: T.Object3D) {
         }
       }
       if (moved && Math.abs(blend.determinant()) > 1e-12) {
+        mark?.(point);
         point.applyMatrix4(blend.invert());
         attr.setXYZ(i,point.x,point.y,point.z);
         contacts++;
@@ -106,14 +107,18 @@ function skirtIsland(root: T.Object3D) {
   };
 }
 
-export function secondaryMotion(root: T.Object3D, m: Motion) {
+export function secondaryMotion(root: T.Object3D, m: Motion, response = 0, mark?: (p:T.Vector3)=>void) {
   const bones = root.getObjectsByProperty('isBone', true);
   const head = bones.find(b => /^head$/i.test(b.name));
   const chest = bones.find(b => /^spine_3$/i.test(b.name));
-  const joints = bones.filter(b => /^(hair|ribbon|ponytail|scarf|tail|skirt|cape|earring)[_.0-9]/i.test(b.name))
+  const breath = bones.filter(b => /^(rt|lf)_breath$/i.test(b.name));
+  const torso = chest ?? bones.find(b => /^(spine2|cat_spine_2|inner_cog_scale)$/i.test(b.name));
+  const soft = (breath.length ? breath : torso ? [torso] : []).map(b=>({b,scale:b.scale.clone()}));
+  const bounce = {x:0,v:0};
+  const joints = bones.filter(b => /^(hair|ribbon|ponytail|scarf|tail|skirt|cape|earring|cat_tail|cat_ear|ear|tassel)[_.0-9]/i.test(b.name))
     .map(b => ({ b, q: b.quaternion.clone(), spring: { x: 0, v: 0 },
       gain: (/^(hair|ponytail)/i.test(b.name) ? m.hair : /^(skirt|cape)/i.test(b.name) ? m.skirt : m.accessory) / 100 }));
-  const hem = skirtIsland(root);
+  const hem = skirtIsland(root,mark);
   const cloth = { x: 0, v: 0 };
   const origin = root.quaternion.clone();
   const point = new T.Vector3(), shoulder = new T.Vector3(), anchor = new T.Vector3();
@@ -121,16 +126,25 @@ export function secondaryMotion(root: T.Object3D, m: Motion) {
   let time = 0;
   function restore() {
     root.quaternion.copy(origin);
+    for (const {b,scale} of soft) b.scale.copy(scale);
     for (const j of joints) j.b.quaternion.copy(j.q);
   }
   return {
-    count: joints.length, skirt: !!hem, restore,
+    count: joints.length + (response ? soft.length : 0), skirt: !!hem, restore,
     reset() { restore(); hem?.(0); },
     step(dt: number) {
       time += dt;
       const turn = Math.sin(time * 3.6);
       root.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(up, turn * 0.55));
       const force = turn * 12 + m.wind * (0.1 + 0.08 * Math.sin(time * 5));
+      if (response) {
+        stepSpring(bounce, Math.sin(time*2.4)*8 + turn*3,dt,m);
+        const swell = bounce.x * response / 100 * (breath.length ? 1 : .24);
+        for (const {b} of soft) {
+          b.scale.y *= 1 + swell;
+          b.scale.z *= 1 - swell*.35;
+        }
+      }
       stepSpring(cloth, -force, dt, m);
       let contacts = hem?.(cloth.x * m.skirt / 100, m.collision) ?? 0;
       const radius = chest && head ? chest.getWorldPosition(shoulder).distanceTo(head.getWorldPosition(anchor)) * 0.67 : 0;
@@ -141,6 +155,7 @@ export function secondaryMotion(root: T.Object3D, m: Motion) {
         if (gain && m.collision && radius && child && /^hair/i.test(b.name)) {
           child.getWorldPosition(point);
           if (point.distanceTo(shoulder) < radius) {
+            mark?.(point);
             const target = point.clone().sub(shoulder).setLength(radius).add(shoulder);
             const from = b.worldToLocal(point).normalize();
             const to = b.worldToLocal(target).normalize();

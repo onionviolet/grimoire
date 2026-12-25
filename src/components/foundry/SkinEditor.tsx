@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ChevronDown, Eye, EyeOff, RotateCcw, Download, Focus, Undo2, Redo2 } from 'lucide-react';
 import { Button, IconButton, ProgressBar, SegmentedControl } from '../common/ui';
 import { Input, Select } from '../common/forms';
+import { CreatureWorkshop } from './CreatureWorkshop';
 import { ForgeTools, type ForgeSkin } from './ForgeTools';
 import { SkinDoctor } from './SkinDoctor';
 import type { PoseReading } from '../../lib/skinDoctor';
@@ -485,6 +486,9 @@ export function SkinEditorSession({ heroName, forgeSkins, sources, draftKey = `s
       </>}>
       {formAvailable && form.id === 'default' && forgeSkins && typeof window.electronAPI.forge === 'function' &&
         <ForgeTools key={JSON.stringify(forgeSkins.map(s => s.id))} skins={forgeSkins} hero={heroName} initial={sources[0]?.metaKey} />}
+      {form.id === 'default' && typeof window.electronAPI.forge === 'function' &&
+        (heroName === 'Calico' || heroName === 'Pocket' || heroName === 'Rem') &&
+        <CreatureWorkshop key={heroName} hero={heroName}/>}
       {formAvailable && <SkinDoctor source={current && form.id === 'default' ? { heroName, fingerprint: current.fingerprint, skinSources: sources } : undefined} open={doctorOpen} disabled={exporting} reading={reading}
         limit={comparison === 'edited' && correction.clip === reading?.name ? correction.limit : 0}
         onToggle={() => { setDoctorOpen(!doctorOpen); setReading(null); setCorrection({ clip: '', limit: 0 }); }}

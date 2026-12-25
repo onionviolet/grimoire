@@ -42,6 +42,16 @@ Match a character imports a self-contained GLB from disk. Use an upright neutral
 
 Select Portrait in either preview to save a square PNG from the current input pose and background. Use the existing Portrait editor to crop and apply it. Shader effects can differ from the game.
 
+## Creature Workshop
+
+Open the default skin for Calico, Pocket or Rem. Creature Workshop inspects the available VPKs for hero and companion models separately. Matching uses a single hero source for available unlocked parts. Lock any picks to keep them during shuffles and saved set changes. Save set updates the same name locally. Random saved set chooses a coordinated look. Shuffle unlocked chooses each part independently, including no override. Use original model explicitly includes the stock model to override a bundled replacement. The stock preview shows the base model, while no override in an export leaves installed mods in control.
+
+Export overlay ZIP writes the selected compiled files plus a set.json dependency list. Keep source mods for materials, textures and other references. Only tagged effect, sound and portrait paths are offered. Embedded gear stays with the hero. Load order can still affect the result. Surface, breathing and contact markers are local preview controls. The turn test approximates motion, including on the unpatched model.
+
+Restore native ear physics targets the known Rem helper replacement. The worker checks the original bind transforms, ear islands and existing weights before copying simulation and changing ear weights. It skips the missing tassel mesh. Verify in game with the original skin enabled. Body and pet are separate preview targets.
+
+Batch Doctor for Celeste and Nurse Harrow compares original skinned meshes with stock across up to 24 shared moving clips, 17 samples per clip. Open each comparison separately. Skipped clips have no comparison. Span includes wings and other attachments. Floor measures a difference from stock, including airborne poses. Neither alone implies a broken rig.
+
 ## Physics Studio and character packs
 
 Open Physics Studio below the preview and pick a run or idle clip. Play turn test adds a fixed-step spring response to named hair, scarf, ribbon and accessory chains. The Cool Mita hem uses the welded skirt island. Chest and thigh contacts are approximations. The counter measures joint tips and vertices corrected in the current simulation step, not distinct collisions. Stop restores the original pose. Motion controls are for preview and are saved as previewMotion in the pack. The game's native PHYS data stays unchanged.

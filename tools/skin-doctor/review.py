@@ -24,14 +24,36 @@ def geometry(obj):
     xyz = xyz.reshape(-1, 3) @ matrix[:3, :3].T + matrix[:3, 3]
     faces = np.empty(len(mesh.loop_triangles) * 3, dtype=np.int32)
     mesh.loop_triangles.foreach_get('vertices', faces)
-    return xyz, faces.reshape(-1, 3)
+    return xyz.astype(np.float32), faces.reshape(-1, 3)
 
 
 def scan(file):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(root / file))
-    body = bpy.data.objects['body']
-    gun = bpy.data.objects.get('gun')
+    if 'direct' in sys.argv:
+        meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH' and o.find_armature()]
+        weapons = [o for o in meshes if o.name.lower().split('.')[0] == 'gun'
+                   or '_weapon_' in o.name or '_baton_' in o.name]
+
+        def combine(parts):
+            if not parts:
+                return None
+            bpy.ops.object.select_all(action='DESELECT')
+            for obj in parts:
+                obj.select_set(True)
+            active = max(parts, key=lambda o: len(o.data.vertices))
+            bpy.context.view_layer.objects.active = active
+            if len(parts) > 1:
+                if any(o.find_armature() != active.find_armature() for o in parts):
+                    raise ValueError('Separate rigs')
+                bpy.ops.object.join()
+            return active
+
+        body = combine([o for o in meshes if o not in weapons])
+        gun = combine(weapons)
+    else:
+        body = bpy.data.objects['body']
+        gun = bpy.data.objects.get('gun')
     arm = body.find_armature()
     anim = arm.animation_data
     for track in anim.nla_tracks:
@@ -152,13 +174,23 @@ def render(rows):
     angle = .65
     for row, (info, stock, mod) in enumerate(rows):
         z = -row * 3.15
+        # Keep both subjects at the same scale and preserve vertical differences.
+        # A fixed standing frame clips extended wings and airborne abilities.
+        clouds = [np.concatenate([p for p, _ in parts]) for parts in (stock, mod)]
+        projected = [p[:, 0]*math.cos(angle)-p[:, 1]*math.sin(angle) for p in clouds]
+        low = min(p[:, 2].min() for p in clouds)
+        high = max(p[:, 2].max() for p in clouds)
+        scale = min(2.32/max(high-low, .01), 2.25/max(.01, *(np.ptp(x) for x in projected)))
         for side, parts in enumerate((stock, mod)):
+            x = projected[side]
+            center = .5*(x.min()+x.max())
             for part, (points, faces) in enumerate(parts):
                 mesh = bpy.data.meshes.new('Pose')
                 mesh.from_pydata(points.tolist(), [], faces.tolist())
                 obj = bpy.data.objects.new('Pose', mesh)
                 scene.collection.objects.link(obj)
-                obj.location = (side * 2.4 - 1.2, 0, z)
+                obj.scale = (scale,)*3
+                obj.location = (side * 2.4 - 1.2 - center*scale, 0, z + 1.17 - .5*(low+high)*scale)
                 obj.rotation_euler.z = angle
                 obj.color = (1, .44, .08, 1) if part else ((.25, .84, .78, 1) if side else (.75, .8, .9, 1))
             bpy.ops.object.text_add(location=(side * 2.4 - 1.2, -3, z - .36), rotation=(math.pi/2, 0, 0))

@@ -47,13 +47,20 @@ export interface PoseResult {
     review?: {
         independent: 'unavailable' | { bones: number; vertices: number; meshes: number };
         image?: string;
+        images?: string[];
+        skipped?: string[];
         failedAt?: string;
         rows?: { clip: string; frame: number; flags: string[]; peaks: Record<string, number>; stretchedRegions: string[] }[];
     };
 }
 
 export type ForgeScore = { hero: string; score: number; measured: number; weakest: number };
+export type CreatureSlots = Record<'body'|'pet'|'portrait'|'effects'|'sound',string>;
+export type CreatureSource = { id:string; name:string; slots:(keyof CreatureSlots)[] };
+export type CreatureRequest = {action:'creature';hero:'Rem'|'Calico'|'Pocket';target:'pet'|'body';
+    mode:'list'|'preview'|'export';slots:CreatureSlots;repair:boolean};
 export type ForgeRequest =
+    | CreatureRequest
     | { action: 'rank'; file: string; heroes: string[] }
     | { action: 'pack'; id: string; sha256: string; png: string; motion: import('../lib/forgePhysics').Motion }
     | { action: 'tint'; file: string; material: number; color: string }
@@ -66,6 +73,8 @@ export type ForgeRequest =
     | { action: 'install'; id: string; sha256: string; expected: string | null }
     | { action: 'review'; image: string };
 export interface ForgeResult {
+    catalog?: CreatureSource[];
+    weightedEars?: number;
     scores?: ForgeScore[];
     skipped?: string[];
     saved?: boolean;
