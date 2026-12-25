@@ -427,6 +427,21 @@ describe('enabling local imports under the safety review', () => {
 });
 
 describe('library enrichment installation isolation', () => {
+    it('fills missing migrated display fields without changing saved titles, images or order', async () => {
+        const linked = { gameBananaId: 7, sourceSection: 'Sound', abilitySounds: null };
+        h.metadata.set(source.metaKey, linked);
+        const image = 'https://images.gamebanana.com/img/ss/sounds/test.png';
+        h.cachedMod.mockReturnValue({ name: 'Restored', thumbnailUrl: image, isNsfw: true });
+        const read = async () => (await h.handlers.get('get-mods')!({}) as Mod[])[0];
+        expect(await read()).toMatchObject({ name: 'Restored', thumbnailUrl: image, nsfw: true, priority: source.priority });
+        expect(h.cachedMod).toHaveBeenCalledWith(7, 'Sound');
+        expect(h.metadata.get(source.metaKey)?.modName).toBeUndefined();
+        h.cachedMod.mockReturnValue({ name: 'Restored', thumbnailUrl: 'https://example.com/art' });
+        expect((await read()).thumbnailUrl).toBeUndefined();
+        h.metadata.set(source.metaKey, { ...linked, modName: 'Mine', thumbnailUrl: 'data:image/png;base64,art' });
+        expect(await read()).toMatchObject({ name: 'Mine', thumbnailUrl: 'data:image/png;base64,art' });
+    });
+
     it('repairs categories before enrichment, scopes catalog IDs by section, and shares variant lookups', async () => {
         const modPaths = buildCategoryPaths([{ id: 1, name: 'Skins', itemCount: 0, children: [{
             id: 49629, name: 'Rat King', itemCount: 0, children: [{ id: 49852, name: 'RatKing Flag', itemCount: 0 }],
