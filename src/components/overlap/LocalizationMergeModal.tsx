@@ -44,7 +44,7 @@ export default function LocalizationMergeModal({ mods, onClose }: Props) {
       const next = { ...current };
       for (const { path, change } of items) {
         const id = tokenId(path, change.key);
-        if (next[id] || useSingleCandidate && change.candidates.length !== 1) continue;
+        if (next[id] || useSingleCandidate && (change.candidates.length !== 1 || change.candidates[0].previousStock)) continue;
         next[id] = { path, key: change.key, sourceModId: useSingleCandidate ? change.candidates[0].sourceIds[0] : null };
       }
       return next;
@@ -101,6 +101,9 @@ export default function LocalizationMergeModal({ mods, onClose }: Props) {
                       {pageItems[index - 1]?.path !== path && <h3 className="break-all font-mono text-xs text-text-secondary">{path}</h3>}
                       <label className="block space-y-1 rounded-sm border border-border p-2">
                       <span className="block break-all font-mono text-xs">{change.key}</span>
+                      {change.candidates.some(candidate => candidate.previousStock) && (
+                        <span className="block text-xs text-text-secondary">{t('overlap.localization.historyHint')}</span>
+                      )}
                       <Select value={value} disabled={saving} onChange={(event) => {
                         const nextValue = event.target.value;
                         setChoices(current => {
@@ -116,7 +119,9 @@ export default function LocalizationMergeModal({ mods, onClose }: Props) {
                           <option key={candidate.sourceIds[0]} value={`mod:${candidate.sourceIds[0]}`}>
                             {t('overlap.localization.candidate', {
                               names: mods.filter(mod => candidate.sourceIds.includes(mod.id)).map(mod => mod.variant ? `${mod.name} (${mod.variant})` : mod.name).join(', '),
-                              text: candidate.value,
+                              text: candidate.previousStock
+                                ? t('overlap.localization.previousStock', { text: candidate.value })
+                                : candidate.value,
                             })}
                           </option>
                         ))}

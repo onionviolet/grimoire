@@ -1,7 +1,7 @@
 export interface LocalizationTokenChange {
     key: string;
     baseline: string | null;
-    candidates: Array<{ value: string; sourceIds: string[] }>;
+    candidates: Array<{ value: string; sourceIds: string[]; previousStock?: boolean }>;
     conflict: boolean;
 }
 export interface LocalizationModsReview {
