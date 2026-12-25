@@ -1,3 +1,4 @@
+import { isGameBananaImageUrl } from '../utils/gamebananaImage';
 import { createHash, randomBytes } from 'crypto';
 import { createReadStream, readFileSync, writeFileSync, existsSync, renameSync, unlinkSync, statSync, mkdirSync, copyFileSync, readdirSync } from 'fs';
 import type { Stats } from 'fs';
@@ -626,12 +627,25 @@ export function recoverPrunedIdentities(): number {
     try {
         const metadata = loadMetadata();
         const wanted = new Map<string, ModMetadata[]>();
+        // A rename can survive migration while its preview and catalog link do not.
+        // Keep those rows separate: restoring art must never restore an old identity.
+        const missingArt = new Map<string, ModMetadata[]>();
+        const previews = new Map<string, ModMetadata | null>();
         for (const [key, row] of Object.entries(metadata)) {
-            if (isSyntheticMetadataKey(key) || !isValidSha256(row.sha256) || hasRecoverableIdentity(row)) continue;
+            if (isSyntheticMetadataKey(key) || !isValidSha256(row.sha256)) continue;
+            if (hasRecoverableIdentity(row)) {
+                if (!row.thumbnailUrl && !row.localGroupId && !row.forgeInstall && !row.merged && (row.modName || row.gameBananaId)) {
+                    const hash = row.sha256!.toLowerCase();
+                    const group = missingArt.get(hash) ?? [];
+                    group.push(row);
+                    missingArt.set(hash, group);
+                }
+                continue;
+            }
             const sha = row.sha256!.toLowerCase();
             wanted.set(sha, [...(wanted.get(sha) ?? []), row]);
         }
-        if (wanted.size === 0) return 0;
+        if (!wanted.size && !missingArt.size) return 0;
 
         const dir = metadataBackupDirectory();
         if (!existsSync(dir)) return 0;
@@ -642,7 +656,7 @@ export function recoverPrunedIdentities(): number {
 
         let recovered = 0;
         for (const name of backups) {
-            if (wanted.size === 0) break;
+            if (!wanted.size && !missingArt.size) break;
             let backup: ModMetadataMap;
             try {
                 backup = JSON.parse(readFileSync(join(dir, name), 'utf-8')) as ModMetadataMap;
@@ -652,6 +666,16 @@ export function recoverPrunedIdentities(): number {
             for (const old of Object.values(backup)) {
                 if (!old || !isValidSha256(old.sha256) || !hasRecoverableIdentity(old)) continue;
                 const sha = old.sha256!.toLowerCase();
+                if (missingArt.has(sha) && old.gameBananaId) {
+                    const prior = previews.get(sha);
+                    if (prior === undefined) previews.set(sha, old);
+                    else if (prior && (prior.gameBananaId !== old.gameBananaId ||
+                        (prior.sourceSection ?? 'Mod') !== (old.sourceSection ?? 'Mod'))) previews.set(sha, null);
+                    else if (prior) {
+                        if (!prior.thumbnailUrl) prior.thumbnailUrl = old.thumbnailUrl;
+                        if (old.nsfw) prior.nsfw = true;
+                    }
+                }
                 const rows = wanted.get(sha);
                 if (!rows) continue;
                 for (const row of rows) {
@@ -664,6 +688,17 @@ export function recoverPrunedIdentities(): number {
                     recovered++;
                 }
                 wanted.delete(sha);
+            }
+        }
+        for (const [hash, rows] of missingArt) {
+            const source = previews.get(hash);
+            if (!source || !isGameBananaImageUrl(source.thumbnailUrl)) continue;
+            for (const row of rows) {
+                if (row.gameBananaId && row.gameBananaId !== source.gameBananaId) continue;
+                if (row.sourceSection && row.sourceSection !== (source.sourceSection ?? 'Mod')) continue;
+                row.thumbnailUrl = source.thumbnailUrl;
+                if (source.nsfw) row.nsfw = true;
+                recovered++;
             }
         }
         if (recovered > 0) saveMetadata(metadata);

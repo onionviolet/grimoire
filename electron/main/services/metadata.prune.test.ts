@@ -179,6 +179,27 @@ describe('recoverPrunedIdentities', () => {
         writeFileSync(join(dir, `${stamp}_${tag}.json`), JSON.stringify(rows));
     }
 
+    it('recovers trusted artwork by content for renamed files without relinking or guessing across uploads', () => {
+        const image = 'https://images.gamebanana.com/img/ss/mods/preview.jpg';
+        const old = { gameBananaId: 12, thumbnailUrl: image, nsfw: true, modName: 'Old' };
+        writeBackup('2026-10-01', {
+            a: { ...old, sha256: SHA_A },
+            b: { ...old, sha256: SHA_B },
+            other: { ...old, sha256: SHA_B, gameBananaId: 13 },
+            c: { ...old, sha256: SHA_C, thumbnailUrl: 'https://example.org/art' },
+        });
+        const named = { modName: 'Mine', sha256: SHA_A };
+        const rows = {
+            a: named, b: { ...named, sha256: SHA_B }, c: { ...named, sha256: SHA_C },
+            custom: { ...named, thumbnailUrl: 'data:image/png;base64,abc' },
+            unrelated: { ...named, gameBananaId: 55 }, gallery: { ...named, localGroupId: 'local' },
+        };
+        saveMetadata(rows);
+        expect(recoverPrunedIdentities()).toBe(1);
+        expect(loadMetadata()).toEqual({ ...rows, a: { ...named, thumbnailUrl: image, nsfw: true } });
+        expect(recoverPrunedIdentities()).toBe(0);
+    });
+
     it('restores identity only on a sha256 match, whatever the key or slot says', () => {
         writeBackup('2026-10-01T00-00-00-000Z', {
             'grimoire/pak05_dir.vpk': { sha256: SHA_A, modName: 'Top Bar HUD', gameBananaId: 703330, lastPriority: 5 },
