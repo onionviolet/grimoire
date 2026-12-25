@@ -1327,6 +1327,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   runLaunchShuffle: async (): Promise<{ failures: number }> => {
     const { shuffleOnLaunch, shuffleIncluded, soundShuffleIncluded, cardShuffleIncluded, foundryShuffleIncluded } = get();
     if (!shuffleOnLaunch || (shuffleIncluded.size === 0 && soundShuffleIncluded.size === 0 && cardShuffleIncluded.size === 0 && foundryShuffleIncluded.size === 0)) return { failures: 0 };
+    // Isolation compares a fixed set against its baseline. Keep every pool
+    // armed, but do not change the trial or invalidate its restore token.
+    if (await api.getModIsolationSession()) return { failures: 0 };
     let heroList: HeroCategory[] = [];
     try {
       heroList = buildHeroList(await api.getGamebananaCategories('ModCategory'));

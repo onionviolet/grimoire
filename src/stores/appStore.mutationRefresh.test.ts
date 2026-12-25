@@ -8,6 +8,7 @@ import { useToastStore } from './toastStore';
 
 vi.mock('../i18n', () => ({ default: { t: (key: string) => key }, applyLanguagePreference: vi.fn() }));
 vi.mock('../lib/api', () => ({
+  getModIsolationSession: vi.fn(async () => null),
   getMods: vi.fn(), reorderMods: vi.fn(), swapModPriority: vi.fn(),
   enableMod: vi.fn(), disableMod: vi.fn(), applyModToggleBatch: vi.fn(), swapMods: vi.fn(),
   getGamebananaCategories: vi.fn(async () => []), deleteMod: vi.fn(), editLocalMod: vi.fn(),
