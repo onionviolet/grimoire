@@ -1855,6 +1855,29 @@ describe('object detail switch', () => {
         expect(line()).toContain('0.9');
     });
 
+    it.each(PRESETS.map(p => [p.id] as const))('%s: change one visibility setting at a time and recover after a wipe', id => {
+        const indicator = 'citadel_damage_offscreen_indicator_disabled';
+        const hasDetail = getPreset(id).convars.some(([key]) => key === KEY);
+        expect(applyPerformanceConfig(gameRoot, { presetId: id }).state).toBe('applied');
+        const before = status().managedConvarValues!;
+        expect(status().objectDetail).toBe(hasDetail ? 'reduced' : undefined);
+        expect(setPerformanceHudConvars(gameRoot, { [indicator]: true }).state).toBe('applied');
+        const withIndicators = status().managedConvarValues!;
+        expect(withIndicators).toEqual({ ...before, [indicator]: 'false' });
+        if (hasDetail) {
+            const expected = { ...withIndicators };
+            delete expected[KEY];
+            expect(keep(true).managedConvarValues).toEqual(expected);
+        }
+        const selected = status().managedConvarValues;
+        write(STOCK);
+        expect(reapplyWipedPerformanceConfig(gameRoot).state).toBe('applied');
+        expect(status().managedConvarValues).toEqual(selected);
+        if (hasDetail) expect(keep(false).managedConvarValues).toEqual(withIndicators);
+        removePerformanceConfig(gameRoot);
+        expect(read()).toBe(STOCK);
+    });
+
     it('needs an applied preset', () => {
         expect(setPerformanceKeepObjectDetail(gameRoot, true).state).toBe('error');
     });
