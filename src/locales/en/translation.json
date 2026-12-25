@@ -5232,7 +5232,7 @@
       "detailsView": "Details view",
       "modDetailsView": "Mod details view",
       "nsfwContent": "NSFW content",
-      "outdatedContent": "Outdated content",
+      "olderContent": "Older uploads",
       "show": "Show",
       "blur": "Blur",
       "hide": "Hide",
@@ -5311,15 +5311,12 @@
       "installedAndEnabled": "Installed and enabled",
       "downloading": "Downloading...",
       "sound": "SOUND",
-      "outdated": "Outdated",
-      "outdatedPrefix": "Outdated · ",
       "openDetails": "Open details for {{name}}",
       "byAuthor": "by {{name}}",
       "byUnknownAuthor": "by Unknown author",
       "installed": "Installed",
       "lastUpdated": "Last updated {{date}}",
       "lastUpdatedOnGameBanana": "Last updated on GameBanana: {{date}}",
-      "outdatedLastUpdatedOnGameBanana": "Outdated. Last updated on GameBanana: {{date}}",
       "likes_one": "{{count}} likes",
       "likes_other": "{{count}} likes",
       "views_one": "{{count}} views",
@@ -5365,7 +5362,6 @@
     },
     "status": {
       "installed": "Installed",
-      "outdated": "Outdated",
       "queued": "Queued",
       "starting": "Starting",
       "extracting": "Extracting...",
@@ -5391,7 +5387,6 @@
       "koFi": "Ko-fi",
       "modDetails": "mod details",
       "uploaded": "Uploaded {{date}}",
-      "lastUpdatedOutdated": "Last updated {{date}} (may be outdated for the current game version)",
       "viewAuthorMods": "View {{name}}'s mods"
     },
     "files": {
@@ -5421,7 +5416,7 @@
     "copyLink": "Copy link",
     "linkCopied": "Link copied",
     "offlineNotice": "Live GameBanana details are temporarily unavailable. Showing cached info; description, files, and comments are unavailable.",
-    "outdatedWarning": "This mod was last updated on {{date}} and may not be compatible with the current Deadlock version.",
+    "contentAge": "Last updated {{date}}. The date alone cannot tell you whether this mod works with the current game.",
     "deleteFile": {
       "title": "Delete installed file?",
       "body": "Delete <name>{{fileName}}</name> from your installed mods? This action cannot be undone."

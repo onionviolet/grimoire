@@ -10,7 +10,6 @@ import {
   Download,
   MessageSquare,
   ExternalLink,
-  AlertTriangle,
   Clock,
   RefreshCw,
   X,
@@ -1195,9 +1194,9 @@ function ModDetailsModal({
                 </button>
               )}
               {outdated && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-state-warning/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-state-warning border border-state-warning/40">
-                  <AlertTriangle className="w-2.5 h-2.5" />
-                  {t('modDetails.status.outdated')}
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-text-secondary border border-white/40">
+                  <Clock className="w-2.5 h-2.5" />
+                  {formatDate(contentDate)}
                 </span>
               )}
             </div>
@@ -1253,14 +1252,12 @@ function ModDetailsModal({
                 )}
                 {showModified && (
                   <span
-                    className={`flex items-center gap-1 ${outdated ? 'text-state-warning' : ''}`}
-                    title={outdated
-                      ? t('modDetails.meta.lastUpdatedOutdated', { date: modifiedStr })
-                      : t('browse.card.lastUpdated', { date: modifiedStr })}
+                    className="flex items-center gap-1"
+                    title={t('browse.card.lastUpdated', { date: modifiedStr })}
                   >
                     <RefreshCw className="w-3 h-3" />
-                    <span className={outdated ? 'text-state-warning/80' : 'text-text-tertiary'}>{t('profiles.updated')}</span>
-                    <span className={outdated ? 'text-state-warning' : 'text-text-primary'}>{modifiedStr}</span>
+                    <span className="text-text-tertiary">{t('profiles.updated')}</span>
+                    <span className="text-text-primary">{modifiedStr}</span>
                   </span>
                 )}
                 {totalDownloads > 0 && (
@@ -1610,9 +1607,9 @@ function ModDetailsModal({
               )}
 
               {outdated && (
-                <div className="flex items-start gap-2 rounded-lg border border-state-warning/30 bg-state-warning/10 px-3 py-2.5 text-state-warning text-xs">
-                  <AlertTriangle className="w-4 h-4 text-state-warning flex-shrink-0 mt-0.5" />
-                  <span>{t('modDetails.outdatedWarning', { date: formatDate(contentDate) })}</span>
+                <div className="flex items-start gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2.5 text-text-secondary text-xs">
+                  <Clock className="w-4 h-4 text-text-secondary flex-shrink-0 mt-0.5" />
+                  <span>{t('modDetails.contentAge', { date: formatDate(contentDate) })}</span>
                 </div>
               )}
             </div>
@@ -1658,7 +1655,7 @@ function ModDetailsModal({
                         )}
                         {showModified && (
                           <span
-                            className={`flex items-center gap-1 ${outdated ? 'text-state-warning' : ''}`}
+                            className="flex items-center gap-1"
                             title={t('browse.card.lastUpdated', { date: modifiedStr })}
                           >
                             <RefreshCw className="h-3 w-3" />
