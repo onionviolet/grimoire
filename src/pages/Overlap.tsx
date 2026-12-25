@@ -28,7 +28,7 @@ import type { Mod } from '../types/mod';
 import { useAppStore } from '../stores/appStore';
 import { showToast } from '../stores/toastStore';
 import { modLoadOrder } from '../lib/lockerUtils';
-import { searchConflicts } from '../lib/conflictSearch';
+import { conflictRowKeys, searchConflicts } from '../lib/conflictSearch';
 import { deriveVariantLabel } from '../lib/customModImport';
 import { installedVariantGroupKey } from '../lib/localVariantEligibility';
 import { Button, IconButton } from '../components/common/ui';
@@ -123,6 +123,7 @@ export default function Overlap() {
   const focusedIds = useMemo(() => new Set(params.getAll('mod')), [params]);
   const loadMods = useAppStore((s) => s.loadMods);
   const [conflicts, setConflicts] = useState<ModConflict[]>([]);
+  const rowKeys = useMemo(() => conflictRowKeys(conflicts), [conflicts]);
   const focusedConflicts = useMemo(() => focusedIds.size
     ? conflicts.filter(conflict => focusedIds.has(conflict.modA) || focusedIds.has(conflict.modB))
     : conflicts, [focusedIds, conflicts]);
@@ -512,7 +513,7 @@ export default function Overlap() {
               const key = ignoreKeyOf(conflict);
               return (
                 <OverlapCard
-                  key={key}
+                  key={rowKeys.get(conflict)}
                   conflict={conflict}
                   a={a}
                   b={b}

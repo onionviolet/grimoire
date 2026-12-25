@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ModConflict } from './api';
-import { searchConflict, searchConflicts } from './conflictSearch';
+import { conflictRowKeys, searchConflict, searchConflicts } from './conflictSearch';
 
 const soundConflict: ModConflict = {
   modA: 'a', modAName: 'Gun sounds', modB: 'b', modBName: 'Sound pack',
@@ -20,6 +20,19 @@ const mods = new Map([
 ]);
 
 describe('searchConflicts', () => {
+  it('keeps sibling VPKs distinct as the query narrows, changes and clears', () => {
+    const sibling = { ...soundConflict, modA: 'c', files: ['sounds/reload.vsnd_c'] };
+    const rows = [soundConflict, sibling];
+    const keys = conflictRowKeys(rows);
+    const search = (q: string) => searchConflicts(rows, mods, q).map(row => keys.get(row.conflict));
+    expect(new Set(search('sounds')).size).toBe(2);
+    expect(search('reload')).toEqual([keys.get(sibling)]);
+    expect(search('solomon')).toEqual([keys.get(soundConflict)]);
+    expect(search('')).toEqual(search('sounds'));
+    const moved = { ...soundConflict, modA: 'pak09', modB: 'pak01' };
+    expect(conflictRowKeys([moved]).get(moved)).toBe(conflictRowKeys([soundConflict]).get(soundConflict));
+  });
+
   it('shows every pair for a blank search, including priority conflicts without files', () => {
     expect(searchConflicts(conflicts, mods, '  ').map((result) => result.conflict)).toEqual(conflicts);
   });
