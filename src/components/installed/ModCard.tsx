@@ -684,7 +684,7 @@ export function ModCard({
       )}
       {viewDetails && (
         <MenuItem icon={Info} onSelect={viewDetails}>
-          {localMod ? t('installed.card.chooseFiles') : t('installed.card.viewDetails')}
+          {localMod ? t('installed.card.filesAndRename') : t('installed.card.viewDetails')}
         </MenuItem>
       )}
       {localMod && onViewModPage && (

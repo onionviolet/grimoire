@@ -83,7 +83,7 @@ import ExportModal from '../components/interchange/ExportModal';
 import VariantPickerModal from '../components/VariantPickerModal';
 import ModUpdatesModal from '../components/installed/ModUpdatesModal';
 import ImportCustomModsModal from '../components/ImportCustomModsModal';
-import MergeModsModal from '../components/MergeModsModal';
+import MergeModsModal, { type MergeDraft } from '../components/MergeModsModal';
 import MergedContentsModal from '../components/MergedContentsModal';
 import { deriveModNameFromPath } from '../lib/customModImport';
 import { useBackdropDismiss } from '../components/common/useBackdropDismiss';
@@ -946,6 +946,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
   const [modToDelete, setModToDelete] = useState<DeleteModsTarget | null>(null);
   const [customUnknownMod, setCustomUnknownMod] = useState<Mod | null>(null);
   // Sources for the in-progress merge. Non-null means the modal is open.
+  const [mergeDraft, setMergeDraft] = useState<MergeDraft>();
   const [mergeSources, setMergeSources] = useState<Mod[] | null>(null);
   // Merged mod whose contents are currently being inspected. Non-null means
   // the contents modal is open.
@@ -1895,6 +1896,7 @@ function InstalledPage({ viewportRef, toolbarRef }: {
   };
 
   const exitSelectMode = () => {
+    setMergeDraft(undefined);
     setSelectMode(false);
     setSelectedIds(new Set());
   };
@@ -3689,9 +3691,11 @@ function InstalledPage({ viewportRef, toolbarRef }: {
             <Button type="button" variant={selectMode ? 'primary' : 'toolbar'} icon={CheckSquare}
               disabled={!!bulkProgress || !!undoBusy || selectionBusy} onClick={() => selectMode ? exitSelectMode() : setSelectMode(true)}
               aria-describedby={bulkProgress || undoBusy ? 'installed-bulk-blocker' : undefined}
-              aria-pressed={selectMode} className="h-[38px]! w-[38px]! shrink-0 rounded-lg! p-0!"
+              aria-pressed={selectMode} className="h-[38px]! w-[38px]! shrink-0 rounded-lg! p-0! 2xl:w-auto! 2xl:px-3!"
               aria-label={selectMode ? t('installed.actions.exitSelectionMode') : t('installed.actions.selectMultiple')}
-              title={selectMode ? t('installed.actions.exitSelectionMode') : t('installed.actions.selectMultipleHint')} />
+              title={selectMode ? t('installed.actions.exitSelectionMode') : t('installed.actions.selectMultipleHint')}>
+              <span className="hidden 2xl:inline">{selectMode ? t('installed.actions.exitSelectionMode') : t('installed.actions.organize')}</span>
+            </Button>
             <InstalledFilterMenu sortMode={sortMode} onSortModeChange={setSortMode}
               cycleTagFilters={settings?.cycleTagFilters ?? false}
               view={listPreferences.view} onViewChange={setListView}
@@ -4203,7 +4207,8 @@ function InstalledPage({ viewportRef, toolbarRef }: {
         <MergeModsModal
           sources={mergeSources}
           hideNsfw={installedHideNsfwPreviews}
-          onCancel={() => setMergeSources(null)}
+          draft={mergeDraft}
+          onCancel={draft => { setMergeDraft(draft); setMergeSources(null); }}
           onConfirm={handleMergeConfirm}
         />
       )}
