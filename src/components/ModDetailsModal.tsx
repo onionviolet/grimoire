@@ -1194,7 +1194,7 @@ function ModDetailsModal({
                 </button>
               )}
               {outdated && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-text-secondary border border-white/40">
+                <span className="inline-flex items-center gap-1 rounded-full bg-hl/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-text-secondary border border-hl/40">
                   <Clock className="w-2.5 h-2.5" />
                   {formatDate(contentDate)}
                 </span>
@@ -1607,7 +1607,7 @@ function ModDetailsModal({
               )}
 
               {outdated && (
-                <div className="flex items-start gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2.5 text-text-secondary text-xs">
+                <div className="flex items-start gap-2 rounded-lg border border-hl/10 bg-hl/5 px-3 py-2.5 text-text-secondary text-xs">
                   <Clock className="w-4 h-4 text-text-secondary flex-shrink-0 mt-0.5" />
                   <span>{t('modDetails.contentAge', { date: formatDate(contentDate) })}</span>
                 </div>

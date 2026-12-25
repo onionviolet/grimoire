@@ -28,7 +28,7 @@ export function ProfileHudComparison({ mods, busy, onIsolate }: {
     return () => { stale = true; };
   }, [open, id, mods]);
 
-  return <details className="rounded-lg border border-white/10 p-3 text-sm"
+  return <details className="rounded-lg border border-hl/10 p-3 text-sm"
     onToggle={event => { setOpen(event.currentTarget.open); if (!event.currentTarget.open) setId(''); }}>
     <summary className="cursor-pointer font-medium">{t('installed.issues.hudTitle')}</summary>
     {open && <div className="mt-3 space-y-2">
