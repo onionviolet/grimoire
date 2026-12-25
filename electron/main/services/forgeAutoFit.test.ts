@@ -20,6 +20,25 @@ it('requires matching clip coverage, independent checks and preserved grip', () 
     expect(() => improvesFit(sample(5), { state: 'exported' })).toThrow('incomplete');
 });
 
+it('allows small silhouette changes only for a clean imported body with stable contact', () => {
+    const before = sample(1272);
+    const after = sample(45);
+    before.review!.rows![0].flags = ['stretchPct'];
+    Object.assign(before.review!.rows![0].peaks, { spanPct: 30.06, slideCm: 0.28, floorCm: 0.93 });
+    Object.assign(after.review!.rows![0].peaks, { spanPct: 31.72, slideCm: 0.34, floorCm: 1 });
+    expect(improvesFit(before, after, true)).toBe(true);
+    after.review!.rows![0].peaks.floorCm = 1.1;
+    expect(improvesFit(before, after, true)).toBe(false);
+    after.review!.rows![0].peaks.floorCm = 1;
+    expect(improvesFit(before, after)).toBe(false);
+    expect(improvesFit(before, after, true)).toBe(true);
+    after.review!.rows![0].peaks.gripCm = 2;
+    expect(improvesFit(before, after, true)).toBe(false);
+    after.review!.rows![0].peaks.gripCm = 1;
+    after.review!.rows![0].peaks.spanPct = 33;
+    expect(improvesFit(before, after, true)).toBe(false);
+});
+
 it('stages only the winning artifact and keeps its own apply callback', async () => {
     const capture = vi.fn(async () => 'winner_dir.vpk');
     const io = { current: () => true, save: vi.fn(), capture };

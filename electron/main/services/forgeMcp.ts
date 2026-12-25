@@ -155,7 +155,7 @@ async function produce(task: Task, args: Work, epoch: number, reviewOnly = false
     const action = args.kind === 'model' ? 'modelInstall' : args.kind === 'pose' ? 'install' : args.kind === 'fit' ? 'fit' : 'template';
     const run = (trial: BackgroundForge) => runSkinDoctor(task.game, { ...input, action, part: args.part,
         joint: first?.joint === 'head' ? undefined : first?.joint, degrees: first?.degrees ?? 0, also }, trial);
-    task.report = args.autoFit ? await autoFit(io, run) : await run(io);
+    task.report = args.autoFit ? await autoFit(io, run, args.part === 'body' && !!args.file && !args.modId) : await run(io);
     io.input = io.weapon = undefined;
     if (!reviewOnly && !task.output) throw new Error(task.report.state);
 }
