@@ -1474,6 +1474,7 @@ function SwapPanel({
             {/* Trim + normalize the imported clip before forging */}
             {audioFile && (
                 <SoundImportEditor
+                    loopSelection={loop === 'on'}
                     file={audioFile}
                     targetClipPath={targetClip}
                     initialEdits={seed}

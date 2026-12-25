@@ -22,6 +22,7 @@ export interface SoundImportEdits {
 }
 
 interface SoundImportEditorProps {
+    loopSelection?: boolean;
     /** The user's picked MP3 (decoded in-renderer via Web Audio, no IPC). */
     file: File;
     /** A clip path of the sound being replaced (`HeroSound.vsnd[0]`), decoded as
@@ -110,6 +111,7 @@ export function SoundImportEditor({
     targetClipPath,
     onChange,
     initialEdits,
+    loopSelection = false,
 }: SoundImportEditorProps) {
     const { t } = useTranslation();
     const soundVolume = useAppStore((s) => s.soundVolume);
@@ -312,7 +314,13 @@ export function SoundImportEditor({
         const offset = mode === 'stock' ? 0 : startMs / 1000;
         const span = mode === 'stock' ? audio.duration : Math.max(0, (endMs - startMs) / 1000);
         const startedAt = ctx.currentTime;
-        src.start(0, offset, span);
+        const repeat = loopSelection && mode === 'edited' && span > 0;
+        if (repeat) {
+            src.loop = true;
+            src.loopStart = offset;
+            src.loopEnd = offset + span;
+            src.start(0, offset);
+        } else src.start(0, offset, span);
         srcRef.current = src;
         setPlaying(mode);
         src.onended = () => {
@@ -321,17 +329,17 @@ export function SoundImportEditor({
         const tick = () => {
             if (srcRef.current !== src) return;
             const elapsed = ctx.currentTime - startedAt;
-            setPlayheadMs(startMs + elapsed * 1000);
-            if (elapsed < span) requestAnimationFrame(tick);
+            setPlayheadMs(startMs + (repeat ? elapsed % span : elapsed) * 1000);
+            if (repeat || elapsed < span) requestAnimationFrame(tick);
         };
         if (mode === 'edited') requestAnimationFrame(tick);
-    }, [buffer, targetBuffer, playing, stopPlayback, acquireCtx, effectiveGainDb, soundVolume, startMs, endMs]);
+    }, [buffer, targetBuffer, playing, stopPlayback, acquireCtx, effectiveGainDb, soundVolume, startMs, endMs, loopSelection]);
 
     // Stop a running preview if the window moves under it.
     useEffect(() => {
         if (playing) stopPlayback();
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [startMs, endMs, buffer, targetBuffer, effectiveGainDb]);
+    }, [startMs, endMs, buffer, targetBuffer, effectiveGainDb, loopSelection]);
 
     // Draw the waveform, the dimmed out-of-selection regions, and the playhead.
     useEffect(() => {
@@ -481,6 +489,29 @@ export function SoundImportEditor({
                 />
             </div>
             </div>
+            {loopSelection && (
+                <div className="flex flex-wrap items-end gap-3 text-xs text-text-secondary">
+                    {(['start', 'end'] as const).map(which => {
+                        const [min, max] = trimBounds(which);
+                        const value = which === 'start' ? startMs : endMs;
+                        return <label key={which} className="grid gap-1">
+                            {which === 'start' ? t('foundry.sound.swap.loopFrom') : t('foundry.sound.swap.loopTo')}
+                            <input key={value} type="number" min={min} max={max} defaultValue={value}
+                                className="w-28 rounded-sm border border-border bg-bg-secondary px-2 py-1 tabular-nums text-text-primary"
+                                onKeyDown={event => {
+                                    if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
+                                }}
+                                onBlur={({ currentTarget }) => {
+                                    const ms = currentTarget.valueAsNumber;
+                                    const next = Number.isFinite(ms) ? Math.min(max, Math.max(min, Math.round(ms))) : value;
+                                    currentTarget.value = String(next);
+                                    (which === 'start' ? setStartMs : setEndMs)(next);
+                                }} />
+                        </label>;
+                    })}
+                    <p className="min-w-36 flex-1">{t('foundry.sound.swap.loopWindow')}</p>
+                </div>
+            )}
             {/* Transport + trim readout */}
             <div className="flex flex-wrap items-center gap-2">
                 <button

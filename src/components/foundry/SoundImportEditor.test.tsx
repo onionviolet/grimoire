@@ -138,6 +138,23 @@ describe('SoundImportEditor seeded trim window', () => {
     });
   };
 
+  it('previews the same loop region sent to the trim encoder', async () => {
+    const audio = installFakeAudioContext(fakeAudioBuffer(3000));
+    vi.stubGlobal('requestAnimationFrame', vi.fn());
+    try {
+      await act(async () => {
+        root.render(<SoundImportEditor file={makeFile()} loopSelection onChange={onChange}
+          initialEdits={{ trimStartMs: 500, trimEndMs: 2000, loop: 'on' }} />);
+        await flush();
+      });
+      const field = host.querySelector<HTMLInputElement>('input[type=number]')!;
+      act(() => { field.focus(); field.value = '750'; field.blur(); });
+      expect(onChange.mock.calls.at(-1)?.[0]).toMatchObject({ trimStartMs: 750, trimEndMs: 2000 });
+      act(() => host.querySelector<HTMLButtonElement>('button[title="Play selection"]')!.click());
+      expect(audio.createBufferSource.mock.results[0].value).toMatchObject({ loop: true, loopStart: 0.75, loopEnd: 2 });
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   const trimStartSlider = () =>
     document.querySelector<HTMLElement>('[role="slider"][aria-label="Trim start"]');
   const trimEndSlider = () =>
