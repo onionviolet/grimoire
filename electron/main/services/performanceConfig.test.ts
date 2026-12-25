@@ -1309,6 +1309,37 @@ describe('video.txt settings', () => {
         writeFileSync(videoPath, VIDEO, 'utf-8');
     });
 
+    it.each(PRESETS.map(p => [p.id] as const))('%s: restores texture detail independently from model detail and resolution', id => {
+        const key = 'r_texture_stream_mip_bias';
+        applyPerformanceConfig(gameRoot, { presetId: id });
+        const before = getPerformanceConfigStatus(gameRoot);
+        const original = readVideo().replace(/("setting.defaultres"\s+)"[^"]+"/, '$1"1920"');
+        writeFileSync(videoPath, original);
+        const set = (keep: boolean) => setPerformanceKeepObjectDetail(gameRoot, keep, 'textures');
+        const preset = getPreset(id);
+        if (![...preset.convars, ...preset.video].some(([name]) => name === key)) {
+            expect(before.textureDetail).toBeUndefined();
+            removePerformanceConfig(gameRoot);
+            expect(read()).toBe(STOCK);
+            return;
+        }
+        expect(before.textureDetail).toBe('preset');
+        expect(set(true).state).toBe('applied');
+        const kept = getPerformanceConfigStatus(gameRoot);
+        expect(kept.textureDetail).toBe('kept');
+        expect(kept.objectDetail).toBe(before.objectDetail);
+        expect(kept.managedConvarValues?.[key]).toBeUndefined();
+        expect(readVideo()).toBe(original.replace(/("setting.r_texture_stream_mip_bias"\s+)"[^"]+"/, '$1"0"'));
+        write(STOCK);
+        expect(reapplyWipedPerformanceConfig(gameRoot).state).toBe('applied');
+        expect(getPerformanceConfigStatus(gameRoot).textureDetail).toBe('kept');
+        expect(set(false).state).toBe('applied');
+        expect(getPerformanceConfigStatus(gameRoot).managedConvarValues?.[key]).toBe(before.managedConvarValues?.[key]);
+        expect(readVideo()).toContain(original.match(/"setting.r_texture_stream_mip_bias"\s+"[^"]+"/)![0]);
+        removePerformanceConfig(gameRoot);
+        expect(read()).toBe(STOCK);
+    });
+
     it('ships video settings for the presets whose upstream has a video.txt', () => {
         expect(VIDEO_PRESETS.map((p) => p.id)).toEqual(
             expect.arrayContaining(['optilock-fps', 'optilock-max', 'sqooky-testing'])

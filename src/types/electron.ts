@@ -353,6 +353,7 @@ export interface PerformanceConfigStatus {
     /** Whether distant objects keep the game's own detail level. Absent when
      *  the applied release does not lower it. */
     objectDetail?: 'reduced' | 'kept';
+    textureDetail?: 'preset' | 'kept';
     /** Applied, but the file no longer matches what Grimoire wrote (hand edits). */
     handEdited?: boolean;
     /** Applied from another upstream commit of that release, or under older
@@ -1617,7 +1618,7 @@ export interface ElectronAPI {
     ) => Promise<PerformanceConfigStatus>;
     setPerformanceConvarOverride: (key: string, value: string | null) => Promise<PerformanceConfigStatus>;
     setPerformanceConvarOverrideEnabled: (key: string, enabled: boolean) => Promise<PerformanceConfigStatus>;
-    setPerformanceKeepObjectDetail: (keep: boolean) => Promise<PerformanceConfigStatus>;
+    setPerformanceKeepObjectDetail: (keep: boolean, target?: 'objects' | 'textures') => Promise<PerformanceConfigStatus>;
     reapplyWipedPerformanceConfig: () => Promise<PerformanceConfigStatus>;
     restorePerformanceConfigBackup: () => Promise<PerformanceConfigStatus>;
     getPerformanceLatestInfo: (presetId: string) => Promise<PerformanceLatestInfo>;

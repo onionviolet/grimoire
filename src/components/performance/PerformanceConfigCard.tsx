@@ -660,6 +660,16 @@ export default function PerformanceConfigCard() {
               />
             )}
 
+            {applied && status?.textureDetail && (
+              <Toggle
+                checked={status.textureDetail === 'kept'}
+                onChange={(keep) => void run(() => setPerformanceKeepObjectDetail(keep, 'textures'))}
+                label={t('performance.textureDetail.label')}
+                description={t('performance.textureDetail.description')}
+                disabled={busy}
+              />
+            )}
+
             <GameplayOptIns
               controls={selectedRelease.optIn}
               selected={selectedOptIns}

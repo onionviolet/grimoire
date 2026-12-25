@@ -124,6 +124,7 @@ const USER_FACING_KEYS = USER_CONTROL_KEYS;
 /** Presets lower this to swap distant objects for simpler models sooner. The
  *  object detail switch leaves the line out, so the game's own value applies. */
 const OBJECT_DETAIL_KEY = 'sc_screen_size_lod_scale_override';
+const TEXTURE_DETAIL_KEY = 'r_texture_stream_mip_bias';
 
 /** Compare equivalent boolean spellings as one value while preserving all
  * other convar values exactly. Presets mix both Source encodings. */
@@ -184,6 +185,7 @@ export interface ApplyOptions {
     pinnedUpdates?: Record<string, ConvarPinUpdate>;
     /** One-shot change to the object detail switch, shared by every preset. */
     keepObjectDetail?: boolean;
+    keepTextureDetail?: boolean;
 }
 
 /** The video.txt variant to write: the requested one when the release ships
@@ -770,6 +772,27 @@ function syncVideo(
     };
 }
 
+// Reapply only the texture setting. Replaying the complete video body can
+// reset the resolution, display mode and shadow variant chosen in game.
+function syncTextureDetail(deadlockPath: string, previous: VideoRecord | null,
+    setting: readonly [string, string] | undefined, keep: boolean): ReturnType<typeof syncVideo> {
+    if (!setting || !previous) return { state: previous, note: '' };
+    const path = getVideoPath(deadlockPath);
+    if (path !== previous.path || !existsSync(path)) throw new Error('Reapply this preset to the active video file first.');
+    const key = TEXTURE_DETAIL_KEY;
+    const original = { ...previous.original };
+    const written = { ...previous.written };
+    const prior = key in written ? { original: { [key]: original[key] }, written: { [key]: written[key] } } : null;
+    delete original[key];
+    delete written[key];
+    const text = readFileSync(path, 'utf-8');
+    const result = applyVideo(text, keep ? [] : [setting], prior);
+    if (!result.ok) throw new Error(result.error);
+    if (result.text !== text) writeConfigText(path, result.text);
+    return { state: { path, original: { ...original, ...result.state.original },
+        written: { ...written, ...result.state.written } }, note: '' };
+}
+
 /** Throws when video.txt exists but cannot be restored, so Remove keeps the
  *  record instead of forgetting values it never put back. */
 function revertVideoFile(state: VideoRecord | undefined): void {
@@ -925,7 +948,9 @@ export function applyPerformanceConfig(
                     .map(([key]) => key)
             );
             // The switch left this line out, so its absence is not a hand edit.
-            if (userConvars[OBJECT_DETAIL_KEY]?.omit) pinnedKeys.add(OBJECT_DETAIL_KEY);
+            for (const key of [OBJECT_DETAIL_KEY, TEXTURE_DETAIL_KEY]) {
+                if (userConvars[key]?.omit) pinnedKeys.add(key);
+            }
             const held = Object.fromEntries(
                 Object.entries(saved[appliedPreset.id] ?? {}).filter(([okey]) => {
                     if (!okey.startsWith('ConVars/')) return false;
@@ -984,20 +1009,24 @@ export function applyPerformanceConfig(
             }
         }
 
-        if (opts?.keepObjectDetail === true) {
-            userConvars[OBJECT_DETAIL_KEY] = { omit: true };
-            // A pin asks for a value and the switch asks for none. Latest wins.
-            if (pins[OBJECT_DETAIL_KEY]) pins[OBJECT_DETAIL_KEY] = { ...pins[OBJECT_DETAIL_KEY], enabled: false };
-        } else if (opts?.keepObjectDetail === false) {
-            delete userConvars[OBJECT_DETAIL_KEY];
-            // A line the user deleted by hand reads as "on" too, so off clears it.
-            if (presetOverrides[`ConVars/${OBJECT_DETAIL_KEY}`]?.omit) {
-                presetOverrides = { ...presetOverrides };
-                delete presetOverrides[`ConVars/${OBJECT_DETAIL_KEY}`];
-                saved[preset.id] = presetOverrides;
+        for (const [key, keep] of [
+            [OBJECT_DETAIL_KEY, opts?.keepObjectDetail],
+            [TEXTURE_DETAIL_KEY, opts?.keepTextureDetail],
+        ] as const) {
+            if (keep === true) {
+                userConvars[key] = { omit: true };
+                if (pins[key]) pins[key] = { ...pins[key], enabled: false };
+            } else if (keep === false) {
+                delete userConvars[key];
+                const path = 'ConVars/' + key;
+                if (presetOverrides[path]?.omit) {
+                    presetOverrides = { ...presetOverrides };
+                    delete presetOverrides[path];
+                    saved[preset.id] = presetOverrides;
+                }
+            } else if (pins[key]?.enabled && opts?.pinnedUpdates?.[key]) {
+                delete userConvars[key];
             }
-        } else if (pins[OBJECT_DETAIL_KEY]?.enabled && opts?.pinnedUpdates?.[OBJECT_DETAIL_KEY]) {
-            delete userConvars[OBJECT_DETAIL_KEY];
         }
 
         // What actually gets written: the preset's own deviations, then the
@@ -1136,14 +1165,20 @@ export function applyPerformanceConfig(
             (sidecar.presetId !== preset.id || (sidecar.videoVariant ?? null) !== (videoVariant?.id ?? null));
         let video: ReturnType<typeof syncVideo>;
         try {
-            // A HUD, pin or detail edit touches gameinfo only. Rewriting the
-            // same video preset here can reset a resolved resolution to -1.
+            const settings = videoVariant?.video ?? preset.video;
+            const keepTexture = !!userConvars[TEXTURE_DETAIL_KEY]?.omit;
             const controlEdit = opts?.convarOverrides || opts?.pinnedUpdates || opts?.keepObjectDetail !== undefined;
-            video = controlEdit && !newLook && !opts?.restoreVideo && sidecar?.video &&
-                sidecar.version === preset.version && sidecar.video.path === getVideoPath(deadlockPath)
-                ? { state: sidecar.video, note: '' }
-                : syncVideo(deadlockPath, sidecar?.video ?? null,
-                    videoVariant?.video ?? preset.video, opts?.restoreVideo === true || newLook);
+            if (opts?.keepTextureDetail !== undefined && !newLook) {
+                video = syncTextureDetail(deadlockPath, sidecar?.video ?? null,
+                    settings.find(([key]) => key === TEXTURE_DETAIL_KEY), keepTexture);
+            } else if (controlEdit && !newLook && !opts?.restoreVideo && sidecar?.video &&
+                sidecar.version === preset.version && sidecar.video.path === getVideoPath(deadlockPath)) {
+                video = { state: sidecar.video, note: '' };
+            } else {
+                video = syncVideo(deadlockPath, sidecar?.video ?? null,
+                    keepTexture ? settings.filter(([key]) => key !== TEXTURE_DETAIL_KEY) : settings,
+                    opts?.restoreVideo === true || newLook);
+            }
         } catch (err) {
             writeConfigText(gameinfoPath, original);
             return status(
@@ -1514,7 +1549,8 @@ export function setPerformanceConvarOverride(
  *  to the preset. Reapplies the preset, release and opt-ins already in the file. */
 export function setPerformanceKeepObjectDetail(
     deadlockPath: string | null,
-    keep: boolean
+    keep: boolean,
+    target: 'objects' | 'textures' = 'objects'
 ): PerformanceConfigStatus {
     const current = getPerformanceConfigStatus(deadlockPath);
     if (current.state !== 'applied' || !current.appliedPresetId) {
@@ -1522,7 +1558,9 @@ export function setPerformanceKeepObjectDetail(
     }
     const base = reapplyOptions(deadlockPath!, current);
     if (typeof base === 'string') return status('error', base);
-    return applyPerformanceConfig(deadlockPath, { ...base, keepObjectDetail: keep });
+    return applyPerformanceConfig(deadlockPath, target === 'textures'
+        ? { ...base, keepTextureDetail: keep }
+        : { ...base, keepObjectDetail: keep });
 }
 
 /** Switch a global pin on or off without losing its value. Turning it off
@@ -1890,6 +1928,10 @@ export function getPerformanceConfigStatus(deadlockPath: string | null): Perform
                 managedConvarValues: managedConvarValues(content),
                 savedConvarValues,
                 pinnedConvars: sidecar?.pinnedConvars ?? {},
+                ...(activePreset && [activePreset.convars, activePreset.video, pickVideoVariant(activePreset, sidecar?.videoVariant)?.video ?? []]
+                    .some(entries => entries.some(([key]) => key === TEXTURE_DETAIL_KEY))
+                    ? { textureDetail: sidecar?.userConvars?.[TEXTURE_DETAIL_KEY]?.omit ? 'kept' as const : 'preset' as const }
+                    : {}),
                 ...(known && resolvePreset(appliedId, begin[2]).convars.some(([key]) => key === OBJECT_DETAIL_KEY)
                     ? { objectDetail: managedConvarValues(content)[OBJECT_DETAIL_KEY] === undefined ? 'kept' as const : 'reduced' as const }
                     : {}),

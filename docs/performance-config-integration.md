@@ -239,6 +239,13 @@ Editing HUD, advanced, pin or object detail controls on the same release and
 variant keeps the current video file and its undo record. This avoids resetting
 a resolved custom resolution to automatic during an unrelated edit.
 
+The two detail switches are independent. Use Keep distant objects detailed
+for simplified Sinner models. Keep texture detail leaves
+`r_texture_stream_mip_bias` to the user in gameinfo.gi and video.txt.
+It edits only that setting in the active video file and keeps the other
+undo records. The switch appears only when a release supplies the setting.
+Both preferences survive reapplication and game updates.
+
 Switching variant rewrites the same gameinfo.gi body and applies the other
 video.txt values, including keys changed in game since the previous apply.
 Track-latest entries cached before variant support have no
@@ -260,6 +267,13 @@ and a different body. The commit is what makes "is the body in this file the bod
 this build generates?" answerable. It parses as optional so markers written
 before it existed still read; a missing commit counts as "cannot prove it
 matches".
+
+Bundled presets and tracked releases keep the author's explanatory comments
+next to managed ConVars. A release can carry up to three preceding lines
+and an inline explanation per setting, each limited to 360 characters.
+Grimoire writes these as tagged comment lines and removes them on rollback.
+It leaves the existing local comments in place. Tracked releases cached
+before this feature regenerate on their next upstream check.
 
 Per-line markers are unchanged: injected lines end `// grimoire-perf added`,
 edited stock lines end `// grimoire-perf was "<orig>"`, removed stock lines

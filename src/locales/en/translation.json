@@ -5852,9 +5852,13 @@
       "recommended": "Recommended",
       "experimental": "Experimental"
     },
+    "textureDetail": {
+      "label": "Keep texture detail",
+      "description": "If Sinner lights look blurry, use your own texture detail instead of the preset's. Sharper textures can use more video memory."
+    },
     "objectDetail": {
       "label": "Keep distant objects detailed",
-      "description": "This preset swaps distant objects for simpler models, which can make some of them hard to read. Turn this on to use the game's own setting with every preset. It may lower your frame rate."
+      "description": "If Sinner lights turn into triangles at a distance, use the game's model detail with every preset. It may lower your frame rate."
     },
     "optIn": {
       "title": "Gameplay settings from the author",

@@ -151,8 +151,8 @@ ipcMain.handle(
 );
 
 // set-performance-keep-object-detail (leave distant object detail to the game)
-ipcMain.handle('set-performance-keep-object-detail', (_event, keep: boolean): PerformanceConfigStatus =>
-    setPerformanceKeepObjectDetail(getActiveDeadlockPath(), keep === true)
+ipcMain.handle('set-performance-keep-object-detail', (_event, keep: boolean, target?: 'objects' | 'textures'): PerformanceConfigStatus =>
+    setPerformanceKeepObjectDetail(getActiveDeadlockPath(), keep === true, target)
 );
 
 // get-performance-latest-info (what the track-latest cache already knows; no
