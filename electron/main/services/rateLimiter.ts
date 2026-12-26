@@ -63,6 +63,8 @@ class RateLimiter {
     }
 }
 
+export const skowtRateLimiter = new RateLimiter({ maxRequestsPerSecond: 1, burstSize: 2 });
+
 // GameBanana API rate limiter: 10 requests per second with burst of 20
 export const gamebananaRateLimiter = new RateLimiter({
     maxRequestsPerSecond: 10,

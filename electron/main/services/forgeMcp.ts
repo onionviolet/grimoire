@@ -267,6 +267,7 @@ async function desktopWorkspace(parent?: string, output?: string) {
 }
 
 const variantLabel = z.string().trim().regex(/^[A-Za-z0-9_-][A-Za-z0-9_ -]{0,56}$/);
+const gameBananaId = z.int().positive();
 const desktopRequest = z.discriminatedUnion('action', [
     ...sourceRequests,
     z.strictObject({action:z.literal('port'),...source,file:file.optional(),port:portOptions}),
@@ -278,6 +279,8 @@ const desktopRequest = z.discriminatedUnion('action', [
     z.strictObject({ action: z.literal('files') }),
     z.strictObject({ action: z.literal('preview'), file }),
     z.strictObject({ action: z.literal('import') }),
+    z.strictObject({ action: z.literal('gameBananaFiles'), modId: gameBananaId }),
+    z.strictObject({ action: z.literal('importGameBanana'), modId: gameBananaId, fileId: gameBananaId }),
     z.strictObject({ action: z.literal('portrait'), png: z.string().max(6000000) }),
     z.strictObject({ action: z.literal('review'), image: z.string().regex(/^[a-f0-9]{64}\.png$/) }),
     install.extend({ action: z.literal('install') }),
@@ -298,8 +301,14 @@ export async function desktopForge(game: string, sender: number, input: unknown)
         return workshop(game,args);
     }
     if (args.action === 'files') return desktopWorkspace();
-    if (args.action === 'sources' || args.action === 'addSource' || args.action === 'removeSource') {
-        return { sources: await modelSources(await directory(), args) };
+    if (args.action === 'sources' || args.action === 'addSource' || args.action === 'removeSource'
+        || args.action === 'attachReference' || args.action === 'removeReference') {
+        const sources = await modelSources(await directory(), args);
+        return sources ? { sources } : { canceled: true };
+    }
+    if (args.action === 'inspectSkowt') {
+        const { inspectSkowt } = await import('./skowtPage');
+        return { skowt: await inspectSkowt(args.assetId) };
     }
     if (args.action === 'openSource') {
         await shell.openExternal(sourcePage(args.url).url);
@@ -323,6 +332,12 @@ export async function desktopForge(game: string, sender: number, input: unknown)
         const { inspectGlb } = await import('./skinTemplate');
         inspectGlb(bytes);
         return { bytes };
+    }
+    if (args.action === 'gameBananaFiles' || args.action === 'importGameBanana') {
+        const { listModelFiles, importModelFile } = await import('./forgeGameBanana');
+        if (args.action === 'gameBananaFiles') return { gameBananaFiles: await listModelFiles(args.modId) };
+        const imported = await importModelFile(await directory(), args.modId, args.fileId);
+        return { ...await desktopWorkspace(), file: imported[0], imported };
     }
     if (args.action === 'import') {
         const { showOpenDialog } = await import('./dialogs');

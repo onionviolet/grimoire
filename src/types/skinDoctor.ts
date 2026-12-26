@@ -76,11 +76,22 @@ export const gearEdits = v4.array(v4.strictObject({
 export type Gear = 'belt'|'earrings'|'pendant'|'halo';
 export type ForgeSource = {
     url: string;
+    /** Local PNG preview for this exact Skowt link, shared across variants. */
+    reference?: string;
     provider: 'skowt' | 'vroidHub' | 'vroidStudio' | 'sketchfab' | 'quaternius' | 'other';
 };
+export interface SkowtDetails {
+    bones: number;
+    vertices: number;
+    heightM: number;
+    animations: { name: string; seconds: number; loop: boolean }[];
+    props: { label: string; windows: { clip: string; start: number; end: number }[] }[];
+}
+
 export type ForgeRequest =
+    | { action: 'inspectSkowt'; assetId: string }
     | { action: 'sources'; file?: string }
-    | { action: 'addSource' | 'removeSource'; file?: string; url: string }
+    | { action: 'addSource' | 'removeSource' | 'attachReference' | 'removeReference'; file?: string; url: string }
     | { action: 'openSource'; url: string }
     | {action:'port';hero:string;modId?:string;file?:string;port:{pieces:Gear[];color:string;transfer:boolean;strength:number;regions?:{material:string;family:'hair'|'cloth'|'trim'}[]}}
     | {action:'adjust';file:string;label:string;edits:v4.infer<typeof gearEdits>}
@@ -91,13 +102,19 @@ export type ForgeRequest =
     | { action: 'files' }
     | { action: 'preview'; file: string }
     | { action: 'import' }
+    | { action: 'gameBananaFiles'; modId: number }
+    | { action: 'importGameBanana'; modId: number; fileId: number }
     | { action: 'portrait'; png: string }
     | { action: 'stage'; outfit?: MotionOutfit; match?: boolean; nativeRig?: boolean; file?: string; hero: string; modId: string; weaponModId?: string; autoFit: boolean; nativeMaterials: boolean }
     | { action: 'batch'; hero: string; modIds: string[] }
     | { action: 'install'; id: string; sha256: string; expected: string | null }
     | { action: 'review'; image: string };
 export interface ForgeResult {
+    skowt?: SkowtDetails;
     sources?: ForgeSource[];
+    gameBananaFiles?: { id: number; fileName: string }[];
+    imported?: string[];
+    canceled?: boolean;
     families?: Record<string, string>;
     port?: {changed:number;preserved:number;controls:number};
     catalog?: CreatureSource[];

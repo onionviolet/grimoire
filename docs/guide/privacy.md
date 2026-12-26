@@ -21,6 +21,12 @@ A default install talks to exactly one place: **GameBanana**, and only when you 
 
 That is the whole list. No account, no identifier, nothing about your machine or your mods.
 
+## Model Forge
+
+**List files** sends the mod ID to GameBanana. **Download to library** checks that listing again and downloads the selected file. Your local models stay on your PC.
+
+**Read Skowt details** requests the public asset page from Skowt using only its asset ID. Grimoire reads model counts and animation and prop timings locally. It sends no pose fragment, images, or model files. Opening a source link separately uses your browser and its usual site settings.
+
 ## Update checks
 
 Grimoire checks GitHub for a new release shortly after launch, and when you press the button. It asks for the release list and nothing else.

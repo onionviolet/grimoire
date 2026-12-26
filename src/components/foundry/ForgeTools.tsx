@@ -1,12 +1,14 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Select } from '../common/forms';
 import { Button, Toggle } from '../common/ui';
 import { useAppStore } from '../../stores/appStore';
 import type { ForgeRequest, ForgeResult, MotionOutfit } from '../../types/skinDoctor';
 import type { Mod } from '../../types/mod';
+import type { ForgeViewDirection } from './ForgePreview';
 
 const ForgeSources = lazy(() => import('./ForgeSources'));
+const ForgeGameBanana = lazy(() => import('./ForgeGameBanana'));
 const ForgeLibrary = lazy(() => import('./ForgeLibrary'));
 const ForgePreview = lazy(() => import('./ForgePreview'));
 
@@ -20,8 +22,30 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
   const rootOf = (name: string) => families[name] || name;
   const roots = [...new Set(files.map(rootOf))];
   const siblings = files.filter(name => rootOf(name) === rootOf(file));
-  const choose = (name: string) => { reset(); setDirty(false); setFile(name); };
+  const [comparison, setComparison] = useState('');
+  const alternatives = siblings.filter(name => name !== file);
+  const other = alternatives.includes(comparison) ? comparison : alternatives[0];
+  const captureRef = useRef<(() => string) | null>(null);
+  const viewRef = useRef<((pose: ForgeViewDirection) => void) | null>(null);
+  const [rendered, setRendered] = useState('');
+  const refreshId = useRef(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const choose = (name: string) => {
+    reset();
+    setDirty(false);
+    setTarget(undefined);
+    setComparison(file);
+    setFile(name);
+  };
   const [mode, setMode] = useState(skins.length ? 'fit' : 'match');
+  const [target, setTarget] = useState<string>();
+  const fitHero = mode === 'match' && target ? target : hero;
+  function fitTo(candidate: string) {
+    reset();
+    setTarget(candidate);
+    setRendered('');
+    setMode('match');
+  }
   const [body, setBody] = useState(skins.find(s => s.metaKey === initial)?.id ?? skins[0]?.id ?? '');
   const [weapon, setWeapon] = useState('');
   const [selected, setSelected] = useState(skins.slice(0, 8).map(s => s.id));
@@ -41,6 +65,23 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
   const mix = mode === 'mix';
   const name = (id: string) => skins.find(s => s.id === id)?.name ?? id;
   const reset = () => { setResult(undefined); setError(''); };
+  function selectImport(response: ForgeResult) {
+    if (!response.file) return;
+    choose(response.file);
+    setFiles(Array.from(new Set([response.file, ...response.files ?? []])));
+    setFamilies(response.families ?? {});
+    if (response.port) setResult({ port: response.port });
+  }
+  async function importGameBanana(modId: number, fileId: number) {
+    setBusy(true);
+    setError('');
+    try {
+      const response = await window.electronAPI.forge({ action: 'importGameBanana', modId, fileId });
+      if (!response.file) throw new Error('import');
+      selectImport(response);
+      return response.imported?.length ? response.imported : [response.file];
+    } finally { setBusy(false); }
+  }
   const perform = async (args: ForgeRequest) => {
     setBusy(true);
     setError('');
@@ -49,14 +90,7 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
       const response = await window.electronAPI.forge(args);
       if (args.action === 'review') return;
       if (args.action === 'import' || args.action === 'tint' || args.action === 'adjust' || args.action === 'port') {
-        if (response.file) {
-          reset();
-          setFiles(Array.from(new Set([response.file, ...response.files ?? []])));
-          setFamilies(response.families ?? {});
-          setFile(response.file);
-          setDirty(false);
-          if (response.port) setResult({port:response.port});
-        }
+        selectImport(response);
         return;
       }
       if (args.action === 'rank') {
@@ -78,19 +112,28 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
   const report = result?.report;
   const warnings = report?.review?.rows?.flatMap(row => row.flags.length ? [row.clip] : []);
   const validIds = selected.filter(id => skins.some(s => s.id === id));
-  const canBuild = batch ? validIds.length > 0 : match ? !!file : (!wardrobe || !!file) && skins.some(s => s.id === body)
+  const previewReady = !!file && rendered === file;
+  const canBuild = batch ? validIds.length > 0 : match ? previewReady : (!wardrobe || previewReady) && skins.some(s => s.id === body)
     && (!mix || skins.some(s => s.id === weapon && s.id !== body));
   return <details onToggle={event => {
-    if (event.currentTarget.open) void window.electronAPI.forge({ action: 'files' }).then(data => {
+    if (event.target !== event.currentTarget || !event.currentTarget.open || busy) return;
+    const id = ++refreshId.current;
+    setRefreshing(true);
+    void window.electronAPI.forge({ action: 'files' }).then(data => {
+      if (id !== refreshId.current) return;
       setFiles(data.files ?? []);
       setFamilies(data.families ?? {});
-      if (file && !data.files?.includes(file)) { reset(); setFile(''); }
-    }).catch(reason => setError(String(reason)));
+      if (file && !data.files?.includes(file)) choose('');
+    }).catch(reason => {
+      if (id === refreshId.current) setError(String(reason));
+    }).finally(() => {
+      if (id === refreshId.current) setRefreshing(false);
+    });
   }} className="min-w-0 border-b border-border py-2 text-xs text-text-secondary">
     <summary className="cursor-pointer text-sm text-text-primary">{t('foundry.skin.doctor.scope')}</summary>
-    <fieldset className="min-w-0 space-y-3 pt-3" disabled={busy}>
-      <Select inputSize="sm" aria-label={t('foundry.skin.doctor.scope')} value={mode}
-        onChange={e => { reset(); setDirty(false); setMode(e.target.value); }}>
+    <fieldset className="min-w-0 space-y-3 pt-3" disabled={busy || refreshing}>
+      <Select inputSize="sm" disabled={dirty} aria-label={t('foundry.skin.doctor.scope')} value={mode}
+        onChange={e => { reset(); setDirty(false); setTarget(undefined); setMode(e.target.value); }}>
         <option value="fit">{t('foundry.skin.doctor.autoFit')}</option>
         <option value="wardrobe">{t('foundry.skin.doctor.wardrobe')}</option>
         <option value="library">{t('foundry.skin.doctor.characterLibrary')}</option>
@@ -112,7 +155,7 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
           </Select>
         </label>}
         {visual && <>
-          <p>{library ? t('foundry.skin.doctor.libraryHint') : match ? t('foundry.skin.doctor.matchHint', { hero }) : t('foundry.skin.doctor.wardrobeHint')}</p>
+          <p>{library ? t('foundry.skin.doctor.libraryHint') : match ? t('foundry.skin.doctor.matchHint', { hero: fitHero }) : t('foundry.skin.doctor.wardrobeHint')}</p>
           <Button size="sm" variant="secondary" disabled={dirty} onClick={() => void perform({ action: 'import' })}>{t('foundry.skin.doctor.importGlb')}</Button>
         </>}
         {library && !!files.length && <>
@@ -132,7 +175,7 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
           </label>}
         </>}
         {!library && !mix && !!files.length && <label className="block space-y-1">{t('foundry.skin.doctor.variant')}
-          <Select inputSize="sm" value={file} onChange={e => { reset(); setDirty(false); setFile(e.target.value); }}>
+          <Select inputSize="sm" value={file} onChange={e => { reset(); setDirty(false); setTarget(undefined); setFile(e.target.value); }}>
             <option value="">{t(visual ? 'foundry.skin.doctor.choose' : 'foundry.skin.doctor.fromSkin')}</option>
             {files.map(f => <option key={f} value={f}>{f}</option>)}
           </Select>
@@ -178,20 +221,40 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
           </div>}
         </>}
         {library && <Suspense fallback={<p>{t('foundry.skin.doctor.working')}</p>}>
-          <ForgeSources file={file} />
+          <ForgeGameBanana dirty={dirty} importFile={importGameBanana} />
+          <ForgeSources file={file} captureRef={captureRef}
+            onViewDirection={previewReady ? pose => viewRef.current?.(pose) : undefined} />
           <ForgeLibrary key={file} {...{hero,file,perform,skins,result,dirty}} />
         </Suspense>}
+        {library && file && other && <div className="space-y-2">
+          <label className="block space-y-1">{t('foundry.skin.doctor.compareWith')}
+            <Select inputSize="sm" disabled={dirty} value={other} onChange={e => setComparison(e.target.value)}>
+              {alternatives.map(name => <option key={name} value={name}>{name}</option>)}
+            </Select>
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="secondary" disabled={dirty} onClick={() => choose(other)}>
+              {t('foundry.skin.doctor.swapOutfits')}
+            </Button>
+            <output className="min-w-0 flex-1 break-all text-text-primary">
+              {previewReady ? t('foundry.skin.doctor.currentOutfit', { file }) : file}
+            </output>
+          </div>
+        </div>}
         {visual && file && <Suspense fallback={<p>{t('foundry.skin.doctor.working')}</p>}>
-          <ForgePreview editing={library ? setDirty : undefined} key={hero + file + mode} file={file} hero={hero} match={match} result={result} perform={perform} />
+          <ForgePreview key={JSON.stringify([hero, mode, library ? rootOf(file) : file])}
+            editing={library ? setDirty : undefined} captureRef={library ? captureRef : undefined}
+            viewRef={library ? viewRef : undefined} onRendered={setRendered} file={file} hero={fitHero}
+            onFitHero={library && previewReady && !dirty ? fitTo : undefined} match={match} result={result} perform={perform} />
         </Suspense>}
         {!visual && !mix && file && <p>{t('foundry.skin.doctor.variantHint')}</p>}
         {!visual && <p>{t(mix ? 'foundry.skin.doctor.mixHint' : 'foundry.skin.doctor.autoHint')}</p>}
       </>}
-      {library ? <Button size="sm" disabled={!file || dirty || busy} onClick={()=>{reset();setMode('match');}}>
+      {library ? <Button size="sm" disabled={!previewReady || dirty || busy} onClick={() => fitTo(hero)}>
         {t('foundry.skin.doctor.continueFit',{hero})}
       </Button> : <Button size="sm" variant="secondary" disabled={!canBuild || busy}
         onClick={() => void perform(batch ? { action: 'batch', hero, modIds: validIds }
-          : { action: 'stage', hero, modId: body, file: mix ? undefined : file || undefined, nativeRig: wardrobe, match, outfit: available && motion ? outfit : undefined,
+          : { action: 'stage', hero: fitHero, modId: body, file: mix ? undefined : file || undefined, nativeRig: wardrobe, match, outfit: available && motion ? outfit : undefined,
             autoFit: !wardrobe && (!mix || repair), nativeMaterials: !match && !mix, weaponModId: mix ? weapon : undefined })}>
         {t(batch ? 'foundry.skin.doctor.scanSkins' : 'foundry.skin.doctor.stage')}
       </Button>}
@@ -207,6 +270,7 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
         {!!item.review?.skipped?.length && <p>{t('foundry.skin.doctor.omitted')} {item.review.skipped.join(', ')}</p>}
       </div>)}
       {report && <div className="space-y-2 border-t border-border pt-2" role="status">
+        {mode === 'match' && <strong>{t('foundry.skin.doctor.reviewHero', { hero: fitHero })}</strong>}
         {report.physics && <p>{t('foundry.skin.doctor.hair', report.physics)}</p>}
         {report.autoFit && <p>{t('foundry.skin.doctor.fitResult', { passes: report.autoFit.selected,
           before: report.autoFit.trials[0].worst, after: report.autoFit.trials.find(x => x.passes === report.autoFit?.selected)?.worst })}</p>}
