@@ -6,6 +6,7 @@ import { Card, Button, SegmentedControl, Toggle } from '../common/ui';
 import { useSegmentedTabs } from '../common/useSegmentedTabs';
 import EditorPickerModal from './EditorPickerModal';
 import VersionPicker from './VersionPicker';
+import PresetImport from './PresetImport';
 import VariableSearch from './VariableSearch';
 import GameplayOptIns from './GameplayOptIns';
 import ConvarOverrides from './ConvarOverrides';
@@ -455,7 +456,8 @@ export default function PerformanceConfigCard() {
                       : null;
 
   const overrideCount = status?.overrideCount ?? 0;
-  const sortedPresets = sortPresetsByTier(presets);
+  const sortedPresets = sortPresetsByTier(presets).filter(p =>
+    !settings?.hideBundledPerformancePresets || p.id.startsWith('local-') || p.id === selectedId);
   const personalPresets = Array.isArray(settings?.personalPerformancePresets)
     ? settings.personalPerformancePresets.filter(p => p && typeof p.id === 'string' && typeof p.text === 'string' && typeof p.name === 'string')
     : [];
@@ -532,6 +534,11 @@ export default function PerformanceConfigCard() {
         </div>
       )}
 
+      <div className="px-5 pt-4">
+        <Toggle label={t('performance.repository.hide')} description={t('performance.repository.keep')}
+          checked={!!settings?.hideBundledPerformancePresets} disabled={busy || !settings}
+          onChange={hide => { if (settings) void saveSettings({ ...settings, hideBundledPerformancePresets: hide }); }} />
+      </div>
       <div
         role="radiogroup"
         aria-label={t('performance.presetsLabel')}
@@ -598,6 +605,9 @@ export default function PerformanceConfigCard() {
         <summary className="cursor-pointer font-medium">{t('performance.personal.title')}</summary>
         <div className="mt-3 grid gap-3">
           <p className="text-xs text-text-secondary">{t('performance.personal.hint')}</p>
+          <PresetImport disabled={busy} occupied={!!(localName || localText)} onUse={(name, text) => {
+            setLocalName(name); setLocalText(text); setProblems([]); setLocalError(false);
+          }} />
           <label className="grid gap-1">{t('performance.personal.name')}
             <input value={localName} maxLength={60} onChange={e => setLocalName(e.target.value)}
               className="min-w-0 rounded-sm border border-border bg-bg-primary px-3 py-2" />

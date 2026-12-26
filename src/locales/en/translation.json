@@ -5902,6 +5902,22 @@
     }
   },
   "performance": {
+    "repository": {
+      "hide": "Hide bundled presets",
+      "keep": "Your current selection stays visible.",
+      "source": "Public GitHub repository or gameinfo.gi link",
+      "help": "Enter owner/repo for a root gameinfo.gi or paste a GitHub file link. Only supported console variables are copied. No scripts, launch options or automatic updates.",
+      "preview": "Preview import",
+      "summary": "{{count}} variables ready. {{skipped}} reserved or unsupported entries skipped.",
+      "use": "Use as draft",
+      "replace": "Replace current draft",
+      "cancel": "Cancel import",
+      "missing": "File not found. Paste the GitHub link to the exact gameinfo.gi file.",
+      "size": "The file is too large or has more settings than a local preset can hold.",
+      "empty": "No supported settings found in the ConVars section.",
+      "sourceError": "Use owner/repo or a GitHub link to a gameinfo.gi file.",
+      "failed": "Could not read this public repository. Check the link and retry."
+    },
     "lookup": {
       "search": "Search variables and author notes",
       "matches": "Browse settings ({{count}})",

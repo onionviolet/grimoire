@@ -1,4 +1,5 @@
 import { ipcMain } from 'electron';
+import { importPreset } from '../services/presetImport';
 import { existsSync } from 'fs';
 import { getActiveDeadlockPath, loadSettings } from '../services/settings';
 import { getGameinfoPath } from '../services/deadlock';
@@ -79,6 +80,7 @@ ipcMain.handle('get-performance-config-status', (): PerformanceConfigStatus => {
 
 // Metadata only. Keeping this behind IPC makes the Config workspace read the
 // same index the main-process resolver uses, without creating another writer.
+ipcMain.handle('import-personal-preset', (_event, source: string) => importPreset(source));
 ipcMain.handle('validate-personal-settings', (_event, text: string) =>
     validatePersonalSettings(text, getActiveDeadlockPath()));
 ipcMain.handle('get-config-key-index', (_event, id?: string, version?: string): readonly ConfigKeyDefinition[] =>

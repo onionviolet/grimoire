@@ -87,6 +87,10 @@ Uploads four numbers per match: the match id, the server cluster, and two replay
 
 Shows what you are doing in Grimoire on your Discord profile. It talks only to the Discord app on your own machine, over a local socket. Nothing goes to Grimoire.
 
+### Import a public performance preset
+
+**Settings > Performance > Create a custom preset** contacts raw.githubusercontent.com only when you choose Preview. GitHub receives the public repository, revision and file path you supply. Grimoire sends no account credentials or local settings. The saved copy stays local and does not sync with the repository.
+
 ### Track latest upstream (performance presets)
 
 **Settings > Game > Performance**, off unless you tick it. It asks the config author's public GitHub repository for its newest release so a preset can update ahead of Grimoire. A plain request for a public file, no identifier attached. See [performance presets](./performance-presets.md).

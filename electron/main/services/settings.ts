@@ -12,6 +12,7 @@ export type { AppSettings };
 
 const DEFAULT_SETTINGS: AppSettings = {
     deadlockPath: null,
+    hideBundledPerformancePresets: false,
     personalPerformancePresets: [],
     lastDialogDirectory: null,
     devMode: false,
