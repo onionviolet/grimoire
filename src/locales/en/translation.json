@@ -2236,6 +2236,18 @@
     "openMod": "Open {{name}}"
   },
   "settings": {
+    "wallpaper": {
+      "title": "Window wallpaper",
+      "hint": "Choose an image to show behind the app. Grimoire keeps a copy on this device.",
+      "choose": "Choose image",
+      "change": "Change image",
+      "remove": "Remove wallpaper",
+      "reset": "Reset sliders",
+      "opacity": "Opacity",
+      "blur": "Blur",
+      "overlay": "Dark overlay",
+      "error": "Could not update the wallpaper. Check the image and try again."
+    },
     "header": {
       "description": "Game paths, preferences, and maintenance"
     },

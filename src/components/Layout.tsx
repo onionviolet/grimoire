@@ -8,6 +8,7 @@ import { getSettings } from '../lib/api';
 import { getDownloadQueueActivitySnapshot } from '../lib/downloadActivity';
 import { getActiveDeadlockPath } from '../lib/appSettings';
 import { applyTheme } from '../lib/applyTheme';
+import { WallpaperLayer } from './settings/Wallpaper';
 import { applyBackgroundGradient } from '../lib/backgroundGradient';
 import { useBrowserToolDownloadHandoff } from '../lib/useBrowserToolDownloadHandoff';
 import { useAppStore } from '../stores/appStore';
@@ -352,6 +353,7 @@ export default function Layout() {
         className="pointer-events-none fixed inset-0 z-0"
         style={{ background: 'var(--app-bg-glow, none)', opacity: 'var(--app-bg-glow-opacity, 0)' }}
       />
+      <WallpaperLayer />
       <div className="relative z-10 flex min-h-0 flex-1">
       {/* Headless: drives opt-in Discord Rich Presence from the active route. */}
       <DiscordPresence />

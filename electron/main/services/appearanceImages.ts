@@ -1,5 +1,5 @@
 /**
- * Custom launcher / sidebar background images (issue: unify launcher backgrounds).
+ * Custom wallpaper and launcher / sidebar background images (issue: unify launcher backgrounds).
  *
  * The user can give any of four Sidebar surfaces (the Launch Modded button, the
  * Launch Vanilla button, the active-tab highlight, and the preview-volume popup)
@@ -18,9 +18,10 @@
  * The crop editor bakes the framed image client-side; we store that as the baked
  * override AND keep the original source + a normalized crop rect so the editor can
  * be reopened on the exact framing. This mirrors lockerModImages.ts, but keyed by
- * the four fixed surface ids instead of per-skin keys (so it's a sibling, not a
+ * the fixed surface ids instead of per-skin keys (so it's a sibling, not a
  * fourth Locker variant).
  */
+import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'fs';
 import { existsSync } from 'fs';
 import { join, extname, basename } from 'path';
@@ -43,13 +44,14 @@ const EXT_BY_MIME: Record<string, string> = {
     'image/webp': '.webp',
 };
 
-/** The four valid surface ids, guarded so a malformed renderer call can never
+/** The valid surface ids, guarded so a malformed renderer call can never
  *  write outside the expected filenames. */
 const SURFACES: readonly AppearanceSurface[] = [
     'launchModded',
     'launchVanilla',
     'activeTab',
     'volume',
+    'wallpaper',
 ];
 
 function isSurface(value: string): value is AppearanceSurface {
@@ -102,7 +104,7 @@ function resolveImageBytes(source: string): { buf: Buffer; ext: string } {
 }
 
 /** Delete any stored image for `stem` (any extension) directly under `dir`. */
-async function clearKey(dir: string, stem: string): Promise<void> {
+async function clearKey(dir: string, stem: string, keep?: string): Promise<void> {
     let entries: string[];
     try {
         entries = await fs.readdir(dir);
@@ -113,7 +115,7 @@ async function clearKey(dir: string, stem: string): Promise<void> {
         entries
             .filter(
                 (name) =>
-                    name !== 'sources' &&
+                    name !== keep && name !== 'sources' &&
                     MIME_BY_EXT[extname(name).toLowerCase()] &&
                     basename(name, extname(name)) === stem
             )
@@ -168,9 +170,15 @@ export async function setAppearanceImage(
     const { buf, ext } = resolveImageBytes(source);
     const dir = rootDir();
     await ensureDir(dir);
-    await clearKey(dir, surface);
-    const dest = join(dir, `${surface}${ext}`);
-    await fs.writeFile(dest, buf);
+    const dest = join(dir, surface + ext);
+    const temp = join(dir, randomUUID() + '.tmp');
+    try {
+        await fs.writeFile(temp, buf);
+        await fs.rename(temp, dest);
+    } finally {
+        await fs.rm(temp, { force: true });
+    }
+    await clearKey(dir, surface, surface + ext);
     return readAsDataUrl(dest);
 }
 

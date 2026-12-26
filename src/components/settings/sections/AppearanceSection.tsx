@@ -1,3 +1,4 @@
+import { WallpaperSettings } from '../Wallpaper';
 import { FilterItem, FilterDivider } from '../../common/FilteredContent';
 import { Languages, Palette } from 'lucide-react';
 import { useAppStore } from '../../../stores/appStore';
@@ -40,7 +41,7 @@ export default function AppearanceSection() {
 
         <FilterDivider className="my-5 h-px bg-hl/5" />
 
-        <FilterItem id="settings-background"><BackgroundGradientPicker /></FilterItem>
+        <FilterItem id="settings-background"><BackgroundGradientPicker /><WallpaperSettings /></FilterItem>
 
         <FilterDivider className="my-5 h-px bg-hl/5" />
 

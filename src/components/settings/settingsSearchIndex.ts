@@ -66,7 +66,7 @@ export function settingsSearchEntries(
     { section: 'game', category: t('settings.nav.game'), label: t('settings.gameinfo.title'), description: t('settings.gameinfo.verifySteam'), target: 'settings-gameinfo' },
     { section: 'game', category: t('settings.nav.game'), label: t('settings.autoexec.title'), description: t('settings.autoexec.description'), target: 'settings-autoexec' },
     { section: 'appearance', category: t('settings.sections.appearance'), label: t('settings.preferences.dateFormat'), description: t('settings.preferences.dateFormatDescription'), target: 'settings-date-format' },
-    { section: 'appearance', category: t('settings.sections.appearance'), label: t('settings.appearance.background.title'), description: '', target: 'settings-background' },
+    { section: 'appearance', category: t('settings.sections.appearance'), label: t('settings.appearance.background.title'), description: t('settings.wallpaper.title'), target: 'settings-background' },
     { section: 'maintenance', category: t('settings.sections.maintenance'), label: t('settings.maintenance.cleanupAddons'), description: t('settings.maintenance.cleanupDescription'), target: 'settings-cleanup' },
     { section: 'maintenance', category: t('settings.sections.maintenance'), label: t('settings.setupWizard.title'), description: t('settings.setupWizard.description'), target: 'settings-reset-setup' },
     { section: 'privacy', category: t('settings.nav.privacy'), label: t('settings.privacy.nsfwContent'), description: t('settings.privacy.nsfwContentDescription'), target: 'settings-nsfw' },

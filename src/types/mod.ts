@@ -1256,7 +1256,7 @@ export interface ModConflict {
 
 /** The customizable launcher/sidebar art surfaces (issue: unify launcher
  *  backgrounds). Each maps to one rendered area in the Sidebar. */
-export type AppearanceSurface = 'launchModded' | 'launchVanilla' | 'activeTab' | 'volume';
+export type AppearanceSurface = 'launchModded' | 'launchVanilla' | 'activeTab' | 'volume' | 'wallpaper';
 
 /** Where a surface's background art comes from:
  *  - `default`: the built-in scenic art (launch buttons / volume popup) or, for
@@ -1470,6 +1470,7 @@ export interface AppSettings {
    *  (top-left, bottom-right) rather than a preset id, so a custom pick and a
    *  preset are the same shape. Null/absent leaves the flat background. */
   backgroundGradient?: { from: string; to: string } | null;
+  wallpaper?: { opacity: number; blur: number; overlay: number };
   /** Background glows the user made themselves, kept as swatches beside the
    *  presets (oldest first, at most MAX_CUSTOM_SWATCHES). */
   customBackgroundGradients?: { from: string; to: string }[];
