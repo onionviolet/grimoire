@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { disposePreviewModel } from '../locker/useOwnedGltf';
-import { mapPose, previewNamedPose, type NamedPose } from '../../lib/skowtNamedPose';
+import { bindNamedMotion } from '../../lib/forgeMotion';
+import { mapPose, type NamedPose } from '../../lib/skowtNamedPose';
 import { ForgeNamedPose } from './ForgeNamedPose';
 import { neutral, pieceMatrix, type Adjustment } from '../../lib/forgeAccessory';
 import { forgePieces, type ForgePiece } from '../../types/skinDoctor';
@@ -60,6 +61,8 @@ function rigOverlay(bones: THREE.Object3D[]) {
     },
   };
 }
+
+type MotionSelection = { frames: NamedPose[]; keys: string[] } | { index: number; name: string; duration: number };
 
 export type ForgeViewDirection = { eye: [number, number, number]; target: [number, number, number] };
 
@@ -125,8 +128,20 @@ export default function ForgePreview({ file, hero, match, result, perform, editi
   const [depth,move]=useState(0);
   const [height,lift]=useState(12);
   const [scale,resize]=useState(8);
-  const [applied, setApplied] = useState<{ file: string; value: NamedPose }>();
-  const named = applied && applied.file === file ? applied.value : undefined;
+  const [selection, setSelection] = useState<MotionSelection>();
+  const named = selection && 'frames' in selection ? selection.frames : undefined;
+  const embedded = selection && 'index' in selection ? selection : undefined;
+  const start = named?.[0].move?.time ?? 0;
+  const end = named?.at(-1)?.move?.time ?? embedded?.duration ?? 0;
+  const playhead = useRef(0);
+  const seek = useRef<((time: number) => void) | null>(null);
+  const scrubber = useRef<HTMLInputElement>(null);
+  const elapsed = useRef<HTMLOutputElement>(null);
+  function selectMotion(next?: MotionSelection) {
+    play(false);
+    playhead.current = next && 'frames' in next ? next.frames[0].move?.time ?? 0 : 0;
+    setSelection(next);
+  }
   const [showSkeleton, setShowSkeleton] = useState(false);
   const portrait = useRef<(() => string) | null>(null);
   const [allJoints, setAllJoints] = useState(false);
@@ -159,7 +174,8 @@ export default function ForgePreview({ file, hero, match, result, perform, editi
   const frames = useRef(new Map<string, { center: THREE.Vector3; radius: number }>());
   if (activeFile !== file) {
     setActiveFile(file);
-    setApplied(undefined);
+    play(false);
+    if (named?.length === 1 || result?.baked === file) setSelection(undefined);
     setHidden([]);
     setAllJoints(false);
     setModel(undefined);
@@ -168,6 +184,17 @@ export default function ForgePreview({ file, hero, match, result, perform, editi
     update({});
     rename('Outfit');
     nameLook('');
+  }
+  // Keep a paused instant across sibling swaps only when the same clip or
+  // named joints are present. Never animate an unrelated track at that index.
+  if (model && activeFile === file && selection) {
+    if ('frames' in selection) {
+      const mapped = new Set(mapPose(selection.frames[0], bones).values());
+      if (!selection.keys.every(key => mapped.has(key))) setSelection(undefined);
+    } else {
+      const clip = model.animations[selection.index];
+      if (clip?.name !== selection.name || clip.duration !== selection.duration) setSelection(undefined);
+    }
   }
   useLayoutEffect(() => () => {
     drag.current = undefined;
@@ -236,14 +263,33 @@ export default function ForgePreview({ file, hero, match, result, perform, editi
       }
     });
     const mixer = new THREE.AnimationMixer(model.scene);
-    const undoPose = named && previewNamedPose(model.scene, named, mapPose(named, bones));
-    const clip = !named && model.animations[pose];
-    if (clip) {
-      mixer.clipAction(clip).play();
-      mixer.setTime(clip.duration * 0.35);
+    const binding = named && bindNamedMotion(model.scene, bones, named);
+    const clip = model.animations[embedded?.index ?? pose];
+    const action = !named && clip ? mixer.clipAction(clip).play() : undefined;
+    function sample(time: number) {
+      playhead.current = time;
+      if (binding) binding.seek(time);
+      if (action) {
+        // Direct sampling avoids wrapping the final key back to zero.
+        action.time = time;
+        mixer.update(0);
+      }
+      if (scrubber.current) scrubber.current.value = String(time);
+      if (elapsed.current) elapsed.current.value = time.toFixed(2) + ' / ' + end.toFixed(2);
     }
+    if (selection) sample(playhead.current);
+    else if (action) mixer.setTime(clip.duration * 0.35);
     scene.updateMatrixWorld(true);
-    model.scene.traverse(o => { if (o instanceof THREE.SkinnedMesh) o.skeleton.update(); });
+    const restore: (() => void)[] = [];
+    model.scene.traverse(mesh => {
+      if (!(mesh instanceof THREE.SkinnedMesh)) return;
+      mesh.skeleton.update();
+      // Cached rest bounds can leave the viewport while animated gear is in view.
+      if (selection && mesh.frustumCulled) {
+        mesh.frustumCulled = false;
+        restore.push(() => { mesh.frustumCulled = true; });
+      }
+    });
     const bounds = new THREE.Box3().setFromObject(model.scene, true);
     const center = bounds.getCenter(new THREE.Vector3());
     const size = bounds.getSize(new THREE.Vector3());
@@ -266,7 +312,6 @@ export default function ForgePreview({ file, hero, match, result, perform, editi
       }
     }
     radiusRef.current=radius;
-    const restore: (()=>void)[]=[];
     for (const name of forgePieces) {
       const edit=changes[name];
       const mesh=model.scene.getObjectByName(name);
@@ -275,9 +320,11 @@ export default function ForgePreview({ file, hero, match, result, perform, editi
       const copy=original.clone();
       copy.computeBoundingBox();
       copy.applyMatrix4(pieceMatrix(copy.boundingBox!.getCenter(new THREE.Vector3()),edit));
-      mesh.geometry=copy;
+      const sphere = mesh.boundingSphere;
+      mesh.geometry = copy;
+      mesh.boundingSphere = new THREE.Sphere();
       mesh.computeBoundingSphere();
-      restore.push(()=>{mesh.geometry=original;mesh.computeBoundingSphere();copy.dispose();});
+      restore.push(() => { mesh.geometry = original; mesh.boundingSphere = sphere; copy.dispose(); });
     }
     const anchor=socket ? model.scene.getObjectByName(socket) : undefined;
     const charm=anchor ? new THREE.Mesh(shape==='halo' ? new THREE.TorusGeometry(1,.13,10,36)
@@ -350,19 +397,33 @@ export default function ForgePreview({ file, hero, match, result, perform, editi
     dots.count = 0;
     dots.frustumCulled = false;
     if (contact) scene.add(dots);
-    const dynamics = playing ? secondaryMotion(model.scene, motion,response,contact ? point=>{
+    if (selection) seek.current = time => {
+      sample(time);
+      scene.updateMatrixWorld(true);
+      rig?.update();
+      view.render(scene, camera);
+    };
+    const dynamics = playing && !selection ? secondaryMotion(model.scene, motion,response,contact ? point=>{
       if (dots.count<128) dots.setMatrixAt(dots.count++,new THREE.Matrix4().setPosition(point));
     } : undefined,follow) : null;
     let frame = 0, last = performance.now(), buffer = 0;
     function draw(now: number) {
-      if (!dynamics || !model || !renderer.current) return;
+      if (!model || !renderer.current) return;
       if (!canvas.current?.getClientRects().length || document.hidden) {
         last = now;
         frame = requestAnimationFrame(draw);
         return;
       }
-      buffer += Math.min(0.08, (now - last) / 1000);
+      const dt = Math.min(0.08, Math.max(0, (now - last) / 1000));
       last = now;
+      if (selection && end > start) {
+        const time = playhead.current + dt;
+        seek.current?.(time >= end ? start + (time - start) % (end - start) : time);
+        frame = requestAnimationFrame(draw);
+        return;
+      }
+      if (!dynamics) return;
+      buffer += dt;
       while (buffer >= 1 / 60) {
         dynamics.restore();
         mixer.update(1 / 60);
@@ -397,12 +458,17 @@ export default function ForgePreview({ file, hero, match, result, perform, editi
       charm?.material.dispose();
       originals.forEach(([rough,metal,r,g,b],mat)=>{ mat.roughness=rough; mat.metalness=metal; mat.emissive.setRGB(r,g,b); });
       for (const mesh of muted) mesh.visible = true;
-      undoPose?.();
+      seek.current = null;
+      binding?.restore();
       mixer.stopAllAction();
       mixer.uncacheRoot(model.scene);
+      if (selection) {
+        model.scene.updateMatrixWorld(true);
+        for (const mesh of layers) if (mesh instanceof THREE.SkinnedMesh) mesh.skeleton.update();
+      }
       scene.remove(model.scene);
     };
-  }, [model, file, bones, visibleBones, layers, hidden, named, showSkeleton, editing, captureRef, onRendered, changes, yaw, elevation, crop, pose, back, playing, motion, response, follow, finish, contact, creature, surface, socket, shape, color, height, side, depth, scale, reactive, t]);
+  }, [model, file, bones, visibleBones, layers, hidden, named, selection, embedded, start, end, showSkeleton, editing, captureRef, onRendered, changes, yaw, elevation, crop, pose, back, playing, motion, response, follow, finish, contact, creature, surface, socket, shape, color, height, side, depth, scale, reactive, t]);
   return <div className="space-y-2">
     <canvas ref={canvas} aria-label={file} tabIndex={editing && piece ? 0 : undefined}
       className={`mx-auto aspect-square w-full max-w-sm rounded-md bg-surface ${model ? '' : 'invisible'} ${editing && piece?'touch-none cursor-move':''}`}
@@ -441,10 +507,42 @@ export default function ForgePreview({ file, hero, match, result, perform, editi
         </Button>
       </>}
 
-      {!!bones.length && viewRef && <ForgeNamedPose key={file} bones={bones} active={named} change={value => {
-        play(false);
-        setApplied(value ? { file, value } : undefined);
-      }} />}
+      {viewRef && !named && model.animations.length > 0 && <Select inputSize="sm"
+        aria-label={t('foundry.skin.doctor.namedPose.clip')} value={embedded?.index ?? -1}
+        onChange={e => {
+          const index = Number(e.target.value);
+          const clip = model.animations[index];
+          selectMotion(clip && { index, name: clip.name, duration: clip.duration });
+        }}>
+        <option value={-1}>{t('foundry.skin.doctor.pose')}</option>
+        {model.animations.map((clip, i) => <option key={clip.uuid} value={i}>{clip.name || i + 1}</option>)}
+      </Select>}
+      {viewRef && end > start && <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="secondary" onClick={() => play(!playing)}>
+          {t(playing ? 'foundry.skin.doctor.namedPose.pause' : 'foundry.skin.doctor.namedPose.play')}
+        </Button>
+        <input type="range" ref={scrubber} className="min-w-0 flex-1" aria-label={t('foundry.skin.doctor.namedPose.time')}
+          min={start} max={end} step="any" defaultValue={start} onChange={e => {
+            play(false);
+            seek.current?.(e.target.valueAsNumber);
+          }} />
+        <output ref={elapsed} className="tabular-nums" aria-live="off" />
+      </div>}
+      {!!bones.length && viewRef && <ForgeNamedPose key={file} bones={bones} active={named} change={frames =>
+        selectMotion(frames && { frames, keys: [...mapPose(frames[0], bones).values()] })} />}
+      {viewRef && <div className="flex flex-wrap items-center gap-2">
+        {named && named.length > 1
+          ? <Button size="sm" disabled={!!Object.keys(changes).length}
+            onClick={() => void perform({ action: 'bakeMotion', file, text: JSON.stringify(named) })}>
+            {t('foundry.skin.doctor.namedPose.bake')}
+          </Button>
+          : <Button size="sm" variant="secondary" disabled={!!Object.keys(changes).length}
+            onClick={() => void perform({ action: 'exportModel', file })}>
+            {t('foundry.skin.doctor.namedPose.export')}
+          </Button>}
+        {!named && result?.baked === file && <p role="status">{t('foundry.skin.doctor.namedPose.baked')}</p>}
+        {result?.exported === file && <p role="status">{t('foundry.skin.doctor.namedPose.exported')}</p>}
+      </div>}
       {!!bones.length && <Toggle checked={showSkeleton} onChange={setShowSkeleton} label={t('foundry.skin.doctor.showSkeleton')} />}
       {showSkeleton && canSimplify && <Toggle checked={allJoints} onChange={setAllJoints} label={t('foundry.skin.doctor.allJoints')} />}
       <details className="space-y-2">

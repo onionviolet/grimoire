@@ -1,3 +1,5 @@
+import { cancelReferenceFit, fitReference, referenceFit } from './forgeReferenceFit';
+import { pickReference } from './forgeSources';
 import { portOptions } from './forgePort';
 import { autoFit } from './forgeAutoFit';
 import { app, shell } from 'electron';
@@ -249,7 +251,7 @@ async function applyTask(task: Task, args: z.infer<typeof install>) {
 
 // Desktop actions belong to their invoking renderer. No MCP flag, token or shared job ID.
 const desktopJobs = new Map<number, Task>();
-export function forgetDesktopForge(sender: number) { desktopJobs.delete(sender); }
+export function forgetDesktopForge(sender: number) { cancelReferenceFit(sender); desktopJobs.delete(sender); }
 
 const level = z.number().min(0).max(100);
 const fileId = z.string().max(300);
@@ -266,10 +268,26 @@ async function desktopWorkspace(parent?: string, output?: string) {
     }
 }
 
+async function saveVariant(label: string, bytes: Buffer, parent?: string) {
+    if (bytes.length > 128 * 1024 * 1024) throw new Error('file');
+    const name = file.parse(label + '-' + digest(bytes).slice(0, 12) + '.glb');
+    try { await fs.writeFile(join(await directory(), name), bytes, { flag: 'wx', mode: 0o600 }); }
+    catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || !(await read(name)).equals(bytes)) throw error;
+    }
+    return { ...await desktopWorkspace(parent, name), file: name };
+}
+
 const variantLabel = z.string().trim().regex(/^[A-Za-z0-9_-][A-Za-z0-9_ -]{0,56}$/);
 const gameBananaId = z.int().positive();
 const desktopRequest = z.discriminatedUnion('action', [
     ...sourceRequests,
+    referenceFit,
+    z.strictObject({ action: z.literal('cancelReferenceFit') }),
+    z.strictObject({ action: z.literal('starterRig') }),
+    z.strictObject({ action: z.literal('bakeMotion'), file, text: z.string().min(1).max(1024 * 1024) }),
+    z.strictObject({ action: z.literal('exportModel'), file }),
+    z.strictObject({ action: z.literal('referenceImage') }),
     z.strictObject({action:z.literal('port'),...source,file:file.optional(),port:portOptions}),
     z.strictObject({action:z.literal('adjust'),file,label:variantLabel,edits:gearEdits}),
     rank.extend({ action: z.literal('rank') }),
@@ -306,6 +324,40 @@ export async function desktopForge(game: string, sender: number, input: unknown)
         const sources = await modelSources(await directory(), args);
         return sources ? { sources } : { canceled: true };
     }
+    if (args.action === 'cancelReferenceFit') return { canceled: cancelReferenceFit(sender) };
+    if (args.action === 'referenceImage') {
+        const image = await pickReference();
+        return image ? { referenceImage: image } : { canceled: true };
+    }
+    if (args.action === 'exportModel') {
+        const { showSaveDialog } = await import('./dialogs');
+        const choice = await showSaveDialog({ defaultPath: args.file, filters: [{ name: 'GLB', extensions: ['glb'] }] });
+        if (choice.canceled || !choice.filePath) return { canceled: true };
+        if (!/\.glb$/i.test(choice.filePath)) throw new Error('file');
+        const bytes = await read(args.file);
+        const { inspectGlb } = await import('./skinTemplate');
+        inspectGlb(bytes);
+        await fs.writeFile(choice.filePath, bytes, { flag: 'wx', mode: 0o600 });
+        return { exported: args.file };
+    }
+    if (args.action === 'bakeMotion') {
+        const { bakeMotion } = await import('./forgeBake');
+        const input = await read(args.file);
+        const bytes = bakeMotion(input, args.text);
+        if (!(await read(args.file)).equals(input)) throw new Error('changed');
+        const saved = await saveVariant('Motion', bytes, args.file);
+        return { ...saved, baked: saved.file };
+    }
+    if (args.action === 'starterRig' || args.action === 'referenceFit') {
+        const parent = args.action === 'referenceFit' ? args.file : undefined;
+        const input = parent && await read(parent);
+        const fit = args.action === 'referenceFit' && input ? await fitReference(sender, input, args) : undefined;
+        if (fit?.canceled) return { canceled: true };
+        if (input && parent && !(await read(parent)).equals(input)) throw new Error('changed');
+        if (fit && !fit.output) return { referenceFit: fit.result };
+        const bytes = fit?.output ?? (await import('./forgeStarter')).starterRig();
+        return { ...await saveVariant(parent ? 'Fit' : 'Mannequin', bytes, parent), referenceFit: fit?.result };
+    }
     if (args.action === 'inspectSkowt') {
         const { inspectSkowt } = await import('./skowtPage');
         return { skowt: await inspectSkowt(args.assetId) };
@@ -320,12 +372,7 @@ export async function desktopForge(game: string, sender: number, input: unknown)
         const data = args.action === 'adjust' ? (await import('./forgeAccessory')).adjustGlb(input,args.edits)
             : (await import('./forgePack')).tintGlb(input,args.material,args.color);
         const label = args.action === 'adjust' ? args.label : args.label ?? 'Tint-' + args.color.slice(1);
-        const name = label + '-' + digest(data).slice(0,12) + '.glb';
-        try { await fs.writeFile(join(await directory(),name),data,{ flag: 'wx' }); }
-        catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || !(await read(name)).equals(data)) throw error;
-        }
-        return { ...await desktopWorkspace(args.file, name), file: name };
+        return saveVariant(label, data, args.file);
     }
     if (args.action === 'preview') {
         const bytes = await read(args.file);

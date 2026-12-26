@@ -88,7 +88,23 @@ export interface SkowtDetails {
     props: { label: string; windows: { clip: string; start: number; end: number }[] }[];
 }
 
+type FitScores = { front: number; side: number; mean: number; check?: number | null };
+export interface ReferenceFit {
+    attachments?: { parts: number; samples: number; before: number; after: number; maxChange: number };
+    images?: Partial<Record<'front' | 'side' | 'check', [string, string]>>;
+    improved: boolean;
+    before: FitScores;
+    after: FitScores;
+    iterations: number;
+    vertices: number;
+    triangles: number;
+}
+
 export type ForgeRequest =
+    | { action: 'referenceFit'; file: string; front: string; side: string; check?: string }
+    | { action: 'referenceImage' | 'cancelReferenceFit' | 'starterRig' }
+    | { action: 'bakeMotion'; file: string; text: string }
+    | { action: 'exportModel'; file: string }
     | { action: 'inspectSkowt'; assetId: string }
     | { action: 'sources'; file?: string }
     | { action: 'addSource' | 'removeSource' | 'attachReference' | 'removeReference'; file?: string; url: string }
@@ -110,6 +126,10 @@ export type ForgeRequest =
     | { action: 'install'; id: string; sha256: string; expected: string | null }
     | { action: 'review'; image: string };
 export interface ForgeResult {
+    baked?: string;
+    exported?: string;
+    referenceFit?: ReferenceFit;
+    referenceImage?: string;
     skowt?: SkowtDetails;
     sources?: ForgeSource[];
     gameBananaFiles?: { id: number; fileName: string }[];

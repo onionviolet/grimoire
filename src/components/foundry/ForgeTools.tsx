@@ -8,6 +8,7 @@ import type { Mod } from '../../types/mod';
 import type { ForgeViewDirection } from './ForgePreview';
 
 const ForgeSources = lazy(() => import('./ForgeSources'));
+const ForgeReferenceFit = lazy(() => import('./ForgeReferenceFit'));
 const ForgeGameBanana = lazy(() => import('./ForgeGameBanana'));
 const ForgeLibrary = lazy(() => import('./ForgeLibrary'));
 const ForgePreview = lazy(() => import('./ForgePreview'));
@@ -71,6 +72,7 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
     setFiles(Array.from(new Set([response.file, ...response.files ?? []])));
     setFamilies(response.families ?? {});
     if (response.port) setResult({ port: response.port });
+    if (response.baked) setResult({ baked: response.baked });
   }
   async function importGameBanana(modId: number, fileId: number) {
     setBusy(true);
@@ -89,7 +91,11 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
     try {
       const response = await window.electronAPI.forge(args);
       if (args.action === 'review') return;
-      if (args.action === 'import' || args.action === 'tint' || args.action === 'adjust' || args.action === 'port') {
+      if (args.action === 'exportModel') {
+        setResult(prev => ({ ...prev, exported: response.exported }));
+        return;
+      }
+      if (args.action === 'bakeMotion' || args.action === 'import' || args.action === 'tint' || args.action === 'adjust' || args.action === 'port') {
         selectImport(response);
         return;
       }
@@ -104,7 +110,9 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
       setResult(response);
       if (response.installedHash) await useAppStore.getState().loadMods({ silent: true, force: true });
     } catch (reason) {
-      setError(String(reason));
+      if (args.action === 'bakeMotion') setError(t('foundry.skin.doctor.namedPose.bakeError'));
+      else if (args.action === 'exportModel') setError(t('foundry.skin.doctor.namedPose.exportError'));
+      else setError(String(reason));
     } finally { setBusy(false); }
   };
   const review = (image?: string) => image && <Button variant="secondary" size="sm"
@@ -221,6 +229,7 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
           </div>}
         </>}
         {library && <Suspense fallback={<p>{t('foundry.skin.doctor.working')}</p>}>
+          <ForgeReferenceFit key={'fit-' + rootOf(file)} file={file} dirty={dirty || (!!file && !previewReady)} select={selectImport} />
           <ForgeGameBanana dirty={dirty} importFile={importGameBanana} />
           <ForgeSources file={file} captureRef={captureRef}
             onViewDirection={previewReady ? pose => viewRef.current?.(pose) : undefined} />

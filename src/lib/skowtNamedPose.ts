@@ -49,33 +49,57 @@ export function mapPose(pose: NamedPose, bones: Bone[]) {
   return mapped;
 }
 
-// Pose files carry model-space deltas. Snapshot the whole rest pose before
-// changing a parent, then solve the corresponding local rotations top down.
-export function previewNamedPose(root: Object3D, pose: NamedPose, mapped: Map<Bone, string>) {
+// Each sample uses the same model-space rest transforms, including after a
+// backwards seek. Resolve parents first, even when the file lists children first.
+export function bindNamedPose(root: Object3D, mapped: Map<Bone, string>) {
   root.updateMatrixWorld(true);
-  const rest = new Map<Bone, Quaternion>();
-  const undo: (() => void)[] = [];
   const basis = root.getWorldQuaternion(new Quaternion());
-  for (const bone of mapped.keys()) rest.set(bone, bone.getWorldQuaternion(new Quaternion()));
-  root.traverse(node => {
-    if (!(node instanceof Bone) || !node.parent) return;
-    const key = mapped.get(node);
-    const original = rest.get(node);
-    if (!key || !original) return;
-    const q = node.quaternion.clone(), p = node.position.clone();
-    undo.push(() => { node.quaternion.copy(q); node.position.copy(p); });
-    const parent = node.parent.getWorldQuaternion(new Quaternion());
-    const delta = new Quaternion().fromArray(pose.joints[key]).normalize();
-    node.quaternion.copy(parent.invert()).multiply(basis).multiply(delta)
-      .multiply(basis.clone().invert()).multiply(original).normalize();
-    if (key === 'hips' && pose.hips) {
-      const hip = root.worldToLocal(node.getWorldPosition(new Vector3()));
-      if (hip.y > .05) {
-        hip.addScaledVector(new Vector3().fromArray(pose.hips), hip.y);
-        node.position.copy(node.parent.worldToLocal(root.localToWorld(hip)));
-      }
-    }
+  const inverse = basis.clone().invert();
+  const joints: {
+    bone: Bone; parent: Object3D; key: string; position: Vector3; rotation: Quaternion;
+    rest: Quaternion; hip?: Vector3;
+  }[] = [];
+  root.traverse(bone => {
+    if (!(bone instanceof Bone) || !bone.parent) return;
+    const key = mapped.get(bone);
+    if (!key) return;
+    joints.push({
+      bone, parent: bone.parent, key, position: bone.position.clone(), rotation: bone.quaternion.clone(),
+      rest: bone.getWorldQuaternion(new Quaternion()).premultiply(inverse),
+      hip: key === 'hips' ? root.worldToLocal(bone.getWorldPosition(new Vector3())) : undefined,
+    });
   });
-  root.updateMatrixWorld(true);
-  return () => { undo.forEach(restore => restore()); root.updateMatrixWorld(true); };
+  const delta = new Quaternion(), next = new Quaternion(), parentRotation = new Quaternion();
+  const offset = new Vector3(), target = new Vector3();
+  const origin = [0, 0, 0];
+  return {
+    sample(a: NamedPose, b = a, weight = 0) {
+      for (const { bone, parent, key, rest, hip, position } of joints) {
+        delta.fromArray(a.joints[key]).normalize();
+        if (weight) delta.slerp(next.fromArray(b.joints[key]).normalize(), weight);
+        parent.getWorldQuaternion(parentRotation);
+        bone.quaternion.copy(parentRotation.invert()).multiply(basis).multiply(delta).multiply(rest).normalize();
+        if (hip) bone.position.copy(position);
+        if (hip && hip.y > .05 && (a.hips || b.hips)) {
+          offset.fromArray(a.hips ?? origin).lerp(target.fromArray(b.hips ?? origin), weight);
+          target.copy(hip).addScaledVector(offset, hip.y);
+          bone.position.copy(parent.worldToLocal(root.localToWorld(target)));
+        }
+      }
+      root.updateMatrixWorld(true);
+    },
+    restore() {
+      for (const { bone, rotation, position } of joints) {
+        bone.quaternion.copy(rotation);
+        bone.position.copy(position);
+      }
+      root.updateMatrixWorld(true);
+    },
+  };
+}
+
+export function previewNamedPose(root: Object3D, pose: NamedPose, mapped: Map<Bone, string>) {
+  const binding = bindNamedPose(root, mapped);
+  binding.sample(pose);
+  return binding.restore;
 }

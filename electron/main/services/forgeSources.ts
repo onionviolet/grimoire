@@ -56,9 +56,16 @@ function dimensions(bytes: Buffer, edge: number) {
     return { width, height };
 }
 
+export function referencePng(encoded: string) {
+    const bytes = Buffer.from(encoded, 'base64');
+    if (bytes.length > previewBytes || bytes.toString('base64') !== encoded) throw new Error('fitViews');
+    dimensions(bytes, maxEdge);
+    return bytes;
+}
+
 // Only the native picker may supply a path. Normalize previews at import time
 // and keep contact sheets small enough for the existing private, atomic source library.
-async function pickReference() {
+export async function pickReference() {
     const { showOpenDialog } = await import('./dialogs');
     const choice = await showOpenDialog({ properties: ['openFile'], filters: [{ name: 'PNG', extensions: ['png'] }] });
     const path = choice.filePaths[0];

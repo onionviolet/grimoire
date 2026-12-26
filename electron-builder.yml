@@ -52,6 +52,10 @@ extraResources:
       - "**/*"
       - "!*.exe"
       - "!*.dll"
+  - from: resources/forge
+    to: forge
+    filter:
+      - "*.py"
   - from: resources/vpkmerge
     to: vpkmerge
     filter:

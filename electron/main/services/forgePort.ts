@@ -42,16 +42,16 @@ export async function preparePort(game:string, data:Buffer, opts:Options, mobile
     const settings=portSettings(opts);
     const original=inspectGlb(data);
     if(!original.skins?.length || !current()) throw new Error('source');
-    const worker = join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'), 'vpkmerge', 'skin-doctor-port.py');
+    const worker = join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'), 'forge', 'skin-doctor-port.py');
     const blender = await blenderPath();
     const tool = await fs.stat(blender).catch(() => undefined);
-    const instructions = JSON.stringify({ ...settings, mobile: mobile ?? [], native: mobile !== undefined });
+    const instructions = JSON.stringify({ ...settings, animated: !!original.animations?.length, mobile: mobile ?? [], native: mobile !== undefined });
     const convert = async () => {
         const dir = await fs.mkdtemp(join(tmpdir(), 'forge-port-'));
         try {
             await fs.writeFile(join(dir, 'input.glb'), data);
             await fs.writeFile(join(dir, 'port.json'), instructions);
-            await promisify(execFile)(blender, ['-b', '--factory-startup', '--disable-autoexec', '--python-exit-code', '1', '--python', worker],
+            await promisify(execFile)(blender, ['-b', '--factory-startup', '--disable-autoexec', '-t', '2', '--python-exit-code', '1', '--python', worker],
                 { cwd: dir, windowsHide: true, timeout: 240000, maxBuffer: 8000000 });
             const file = join(dir, 'port.glb');
             if (!current() || (await fs.stat(file)).size > 128 * 1024 * 1024) throw new Error('changed');
@@ -63,6 +63,7 @@ export async function preparePort(game:string, data:Buffer, opts:Options, mobile
     const validate = (result: { bytes: Buffer; report: unknown }) => {
         const doc = inspectGlb(result.bytes);
         const report = summary.parse(result.report);
+        if ((doc.animations?.length ?? 0) < (original.animations?.length ?? 0)) throw new Error('validation');
         if (!doc.skins?.length || !report.accessories.every(a => doc.nodes.some(n => n.name === a.piece && n.skin !== undefined && n.mesh !== undefined))) throw new Error('validation');
         return { bytes: result.bytes, report };
     };
