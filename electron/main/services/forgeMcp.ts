@@ -1,3 +1,4 @@
+import { portOptions } from './forgePort';
 import { autoFit } from './forgeAutoFit';
 import { app, shell } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
@@ -19,7 +20,7 @@ const source = {
 const clip = z.string().regex(/^[a-zA-Z0-9_]{1,100}$/);
 export const inspect = z.strictObject({ ...source, clip: clip.optional(), joint: joint.optional(), nativeMaterials: z.boolean().optional() });
 export const build = z.strictObject({
-    ...source, kind: z.enum(['rig','skin','fit','model','pose','batch']), file: file.optional(),
+    ...source, port:portOptions.optional(), kind: z.enum(['port','rig','skin','fit','model','pose','batch']), file: file.optional(),
     outfit: motionOutfit.optional(), nativeRig: z.boolean().optional(), autoFit: z.boolean().optional(), weaponModId: source.modId,
     modIds: z.array(z.string().min(1).max(300)).min(1).max(8).optional(),
     part: z.enum(['body','gun','both']).optional(), nativeMaterials: z.boolean().optional(),
@@ -36,6 +37,7 @@ export const undo = z.strictObject({ ...source, clip: clip.optional(), expected:
 type Work = z.infer<typeof build>;
 type Task = {
     game: string; id: string; created: number; state: 'running' | 'ready' | 'failed' | 'installing' | 'installed';
+    port?: Awaited<ReturnType<typeof import('./forgePort').preparePort>>['report'];
     batch?: { modId: string; review?: PoseResult['review']; flags?: number; error?: string }[];
     recipe?: Work; inputHash?: string;
     output?: string; sha256?: string; report?: PoseResult; error?: string;
@@ -151,6 +153,19 @@ async function produce(task: Task, args: Work, epoch: number, reviewOnly = false
                 return fs.readFile(out);
             } finally { await fs.rm(temp, { recursive: true, force: true }); }
         });
+    if (args.kind==='port') {
+        const { mobileNames, preparePort } = await import('./forgePort');
+        const data=args.file ? await read(file.parse(args.file)) : await exportSource(input);
+        const mobile=args.file ? undefined : await withHeroSkinSource(task.game,input.heroName,input.skinSources,async ({vpk,entry})=>{
+            const { runVpkmergeStdout }=await import('./modMerger');
+            const raw=await runVpkmergeStdout(['model','femodel','--vpk',vpk,'--entry',entry]).catch(()=>null);
+            return raw ? mobileNames(JSON.parse(raw)) : [];
+        });
+        const prepared=await preparePort(task.game,data,args.port??{},mobile,io.current);
+        task.port=prepared.report;
+        await io.save(prepared.bytes);
+        return;
+    }
     if (args.weaponModId) {
         io.weapon = await exportSource(await request(task.game, { hero: args.hero, modId: args.weaponModId }));
     }
@@ -184,15 +199,16 @@ async function produce(task: Task, args: Work, epoch: number, reviewOnly = false
 }
 function summary(task: Task) {
     return { id: task.id, state: task.state, output: task.output, sha256: task.sha256,
-        installable: task.state === 'ready' && !!task.apply, report: task.report, batch: task.batch, error: task.error };
+        port: task.port, installable: task.state === 'ready' && !!task.apply, report: task.report, batch: task.batch, error: task.error };
 }
 export function start(game: string, args: Work) {
     const pose = args.kind === 'pose';
-    if ((args.kind === 'batch') !== !!args.modIds
+    if ((args.port && args.kind!=='port') || (args.kind==='port' && (!!args.file===!!args.modId || args.part || args.outfit || args.nativeRig))
+        || (args.kind === 'batch') !== !!args.modIds
         || (args.modIds && (args.modId || new Set(args.modIds).size !== args.modIds.length))
         || (args.autoFit && (args.kind !== 'model' || args.part === 'gun'))
         || (args.weaponModId && (!['fit','model'].includes(args.kind) || args.part !== 'both' || args.nativeMaterials))
-        || pose !== !!args.clip || pose !== !!args.corrections || (args.file && !['fit','model'].includes(args.kind))
+        || pose !== !!args.clip || pose !== !!args.corrections || (args.file && !['port','fit','model'].includes(args.kind))
         || (args.nativeMaterials && (!args.modId || args.kind !== 'model'))
         || (args.corrections && new Set(args.corrections.map(c => c.joint)).size !== args.corrections.length)) throw new Error('arguments');
     for (const [id,t] of jobs) {

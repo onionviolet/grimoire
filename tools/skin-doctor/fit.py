@@ -88,7 +88,7 @@ def relax_weights(mesh, rounds):
 
 
 fitted, replaced, sizes = [], [], {}
-def compatible_weights(mesh):
+def compatible_weights(mesh, require_bind=True):
     source = mesh.find_armature()
     if not source or not mesh.vertex_groups:
         return None
@@ -96,7 +96,7 @@ def compatible_weights(mesh):
     for name in ('head', 'pelvis', 'hand_R', 'hand_L', 'ankle_R', 'ankle_L'):
         a = arm.data.bones.get(name)
         b = source.data.bones.get(name)
-        if not a or not b or (arm.matrix_world @ a.head_local - source.matrix_world @ b.head_local).length > .002:
+        if not a or not b or (require_bind and (arm.matrix_world @ a.head_local - source.matrix_world @ b.head_local).length > .002):
             return None
     mapping = {}
     for group in mesh.vertex_groups:
@@ -118,22 +118,88 @@ def compatible_weights(mesh):
     return weights
 
 
+def align_port(meshes):
+    """Warp a named humanoid bind pose using the same weights we will export."""
+    source = meshes[0].find_armature()
+    if not source or any(o.find_armature()!=source for o in meshes):
+        return None
+    src = {b.name:source.matrix_world @ b.head_local for b in source.data.bones}
+    dst = {b.name:arm.matrix_world @ b.head_local for b in arm.data.bones}
+    landmarks = ['head','pelvis','hand_L','hand_R','ankle_L','ankle_R','leg_lower_L','leg_lower_R']
+    if not all(n in src and n in dst for n in landmarks):
+        return None
+    if (src['hand_L']-src['hand_R']).normalized().dot((dst['hand_L']-dst['hand_R']).normalized()) < .85:
+        return None
+    def height(points):
+        return (points['head']-(points['ankle_L']+points['ankle_R'])*.5).length
+    if height(src)<1e-6:
+        return None
+    scale = height(dst)/height(src)
+    if not .01 < scale < 100:
+        return None
+    # The rigid gear on the original hero is not a transferable limb.
+    result, coords = [], []
+    for obj in meshes:
+        weights = compatible_weights(obj, require_bind=False)
+        if not weights:
+            return None
+        out = []
+        for v,row in zip(obj.data.vertices,weights):
+            point = obj.matrix_world @ v.co
+            target = Vector()
+            for n,w in row.items():
+                if n not in src:
+                    return None
+                target += (dst[n]+(point-src[n])*scale)*w
+            out.append(obj.matrix_world.inverted_safe() @ (target/sum(row.values())))
+        coords.append(out)
+        result.append(weights)
+    for obj,positions in zip(meshes,coords):
+        if obj.data.users>1:
+            obj.data=obj.data.copy()
+        for v,p in zip(obj.data.vertices,positions):
+            v.co=p
+        obj.data.update()
+    return result
+
+
 for part in parts:
     donor = next(o for o in rig if o.type == 'MESH' and o.name.lower() == part)
     source_objects = weapon if part == 'gun' and weapon else incoming
-    meshes = [o for o in source_objects if o.type == 'MESH']
+    meshes = [o for o in source_objects if o.type == 'MESH' and len(o.data.polygons)]
     matches = [o for o in meshes if o.name.lower().split('.')[0] == part]
     if full and not matches:
         raise ValueError('Name both body and gun meshes for a full replacement')
     if not full and part == 'body' and 'match' in sys.argv:
         import re
-        meshes = [o for o in meshes if not re.match(r'^(gun|weapon|sword|bow|prop)([._ -]|$)', o.name, re.I)]
+        meshes = [o for o in meshes if not re.search(r'(^|[._ -])(gun|weapon|sword|bow|prop|baton)([._ -]|$)', o.name, re.I)]
     elif matches:
-        meshes = matches
+        meshes = matches + [o for o in meshes if part == 'body' and o.name.startswith('Forge_')]
     if not meshes or sum(len(o.data.vertices) for o in meshes) > 300000:
         raise ValueError('No usable geometry or vertex budget exceeded')
     bpy.ops.object.select_all(action='DESELECT')
     weights = compatible_weights(meshes[0]) if len(meshes) == 1 else None
+    # Blender can reorder the joined meshes. Track each original row through the join.
+    lookup = []
+    aligned = False
+    if part=='body' and 'match' in sys.argv and any(o.name.startswith('Forge_') or o.get('forge_port') for o in meshes):
+        meshes = [o for o in meshes if not o.name.endswith('_kept')]
+        if not meshes:
+            raise ValueError('Missing body')
+        parts_weights = align_port(meshes)
+        aligned = bool(parts_weights)
+        if not aligned:
+            parts_weights = [compatible_weights(o) for o in meshes]
+        if all(parts_weights):
+            for obj, table in zip(meshes, parts_weights):
+                if obj.data.users > 1:
+                    obj.data = obj.data.copy()
+                attr = obj.data.attributes.new('forge_bind_index', 'INT', 'POINT')
+                if attr.name != 'forge_bind_index':
+                    raise ValueError('Reserved attribute name')
+                attr.data.foreach_set('value', list(range(len(lookup),len(lookup)+len(table))))
+                lookup.extend(table)
+            weights = lookup
     # Orient foreign bind poses from their left/right upper arms when available.
     yaw = 0
     if not weights and 'match' in sys.argv:
@@ -159,6 +225,13 @@ for part in parts:
     bpy.context.view_layer.objects.active = mesh = meshes[0]
     if len(meshes) > 1:
         bpy.ops.object.join()
+        if lookup:
+            attr = mesh.data.attributes['forge_bind_index']
+            order = [v.value for v in attr.data]
+            if sorted(order) != list(range(len(lookup))):
+                raise ValueError('Lost source weights')
+            weights = [lookup[i] for i in order]
+            mesh.data.attributes.remove(attr)
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     bpy.context.view_layer.update()
 
@@ -194,7 +267,7 @@ for part in parts:
             for name, weight in row.items():
                 if weight > 0:
                     groups[name].add([i], weight, 'REPLACE')
-    if not weights or part == "body":
+    if not aligned and (not weights or part == "body"):
         factor = size / extent
         mesh.scale *= factor
         mesh.location = center - origin * factor

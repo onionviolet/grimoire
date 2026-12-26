@@ -11,6 +11,7 @@ const binary = process.platform === 'win32' ? 'skin-doctor.exe' : 'skin-doctor';
 cargo('build', '--locked');
 mkdirSync(destination, { recursive: true });
 copyFileSync(join(target, 'debug', binary), join(destination, binary));
+copyFileSync(join(cwd, 'port.py'), join(destination, 'skin-doctor-port.py'));
 copyFileSync(join(cwd, 'fit.py'), join(destination, 'skin-doctor-fit.py'));
 copyFileSync(join(cwd, 'review.py'), join(destination, 'skin-doctor-review.py'));
 if (process.env.FORGE_DOTNET) {

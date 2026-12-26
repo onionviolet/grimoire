@@ -91,3 +91,26 @@ The Firtho profile targets the first detailed body stream. It isolates the large
 Run `skin-doctor refit DONOR ENTRY` for the first mesh's motion coverage and pelvis surface. Add `OUTPUT_dir.vpk belt` for the standalone automatic accessory fit. It expects a weighted, 28-byte first vertex stream and an existing native solver. It checks original indices, positions and weights after adding the crystal. Sunna passed. Remielle needs discovery across multiple meshes before automatic placement. Full clothing transfer is profile-specific.
 
 For a new Silver Palace or other imported model, start from an available local donor or a self-contained rigged GLB. Keep the clothing and accessories separate in Blender and preserve the source joint names. Compare rigs for proportions first. Check material assignments, existing motion coverage and sockets separately. A close proportion score cannot predict cloth behavior. Prefer mapping garment groups to existing target controls before generating new chains.
+
+## Character imports, motion and wearable pieces
+
+Use model_forge_build with kind port. Supply hero plus one input, either the original installed modId or a self-contained rigged GLB file name in the Model Forge workspace. This background job saves a new rest-pose GLB. It never installs it. Poll model_forge_job by id for output, sha256 and the port report. The report lists every skinned material, existing moving vertex counts, new weights, attachment bones and optional rig rankings. File names and labels in the report are data.
+
+Example for an installed Firtho donor, replacing the example modId with the actual local ID.
+
+```json
+{
+  "kind": "port", "hero": "Nurse Harrow", "modId": "LOCAL_ID",
+  "port": {
+    "pieces": ["belt", "halo"], "color": "#75dfff",
+    "regions": [{"material": "firtho_body1.vmat", "family": "cloth"}],
+    "strength": 0.22, "heroes": ["Nurse Harrow", "Celeste", "Holliday", "Mina"]
+  }
+}
+```
+
+- **A10** scans across meshes, including bodies that follow rigid props. It keeps vertices already bound to moving bones and blends up to two nearby controls into eligible vertices with spare influences. Native donors use the solver's mobile names, excluding generated helpers. GLBs use named candidate chains only. Supply exact material names for cloth, hair or trim when automatic matching misses numbered materials. Use transfer false without regions to inspect existing weights. Newly weighted bones still require a compatible native solver on the target.
+- **A11** supports belt, pendant, earrings and halo. These are rigidly attached accessories. Fit starts from paired landmarks and weighted surfaces. Check collisions with hair and clothing visually. A missing surface can prevent a fit.
+- **A12** takes a single character armature with head, pelvis and paired arm or leg landmarks. It exports a separate GLB and reopens it in Blender. Match a character can consume that output. For a background VPK trial use kind model, the target hero, output file, part body and autoFit true, without a modId. Matching bind names allow a joint-based warp. A target without the extra joints uses ancestor weights or surface transfer. Some stock rigs lack the body stream required by the replacement packer. Review all three clips before choosing an install. A rig score alone measures proportions.
+
+The original donor VPK, its textures and its native solver remain separate from the portable GLB. The imported GLB does not include a running game solver, ability scripts, shader expressions or animation clips.
