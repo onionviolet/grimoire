@@ -5920,7 +5920,7 @@
       "source": "Public GitHub repository or gameinfo.gi link",
       "help": "Enter owner/repo for a root gameinfo.gi or paste a GitHub file link. Only supported console variables are copied. No scripts, launch options or automatic updates.",
       "preview": "Preview import",
-      "summary": "{{count}} variables ready. {{skipped}} reserved or unsupported entries skipped.",
+      "summary": "Ready to import: {{count}}. Skipped (reserved or unsupported): {{skipped}}.",
       "use": "Use as draft",
       "replace": "Replace current draft",
       "cancel": "Cancel import",
