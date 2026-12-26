@@ -3640,6 +3640,9 @@ function InstalledPage({ viewportRef, toolbarRef }: {
                 {t('installed.actions.importCustomMod')}
               </Button>
               <ImportSourceMenu onImported={() => void loadMods()} />
+              <Button variant="secondary" icon={Settings} onClick={() => navigate('/settings/performance')}>
+                {t('performance.title')}
+              </Button>
               <RefreshInstalledModsButton />
             </div>
           }
@@ -3698,6 +3701,8 @@ function InstalledPage({ viewportRef, toolbarRef }: {
               <Loader2 className="h-4 w-4 animate-spin text-accent" aria-hidden />
               {t('installed.actions.bulkUndoing')}
             </span>}
+            <Button type="button" variant="toolbar" icon={Settings} className="h-[38px]! rounded-lg!"
+              onClick={() => navigate('/settings/performance')}>{t('performance.title')}</Button>
             <RefreshInstalledModsButton toolbar />
             <button type="button" onClick={() => void openModsFolder().catch(() => {})} className={installedToolbarIconClass}
               aria-label={t('installed.actions.openModsFolder')} title={t('installed.actions.openModsFolder')}>
