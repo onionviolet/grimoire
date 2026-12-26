@@ -38,11 +38,17 @@ it.skipIf(!process.env.FORGE_RIG)('simulates exported skirt and waist controls t
   let rodError=0;
   const pelvis=root.getObjectByName('pelvis')!;
   const start=pelvis.quaternion.clone();
+  const tracked=bones.filter(b=>/^(hip_chain|dress|cloak_tail)/.test(b.name))
+    .map(b=>({b,p:b.position.clone(),q:b.quaternion.clone()}));
   for(let i=0;i<360;i++){
     sim.step(CLOTH_TIMESTEP,()=>{
       pelvis.quaternion.copy(start);
       pelvis.rotateX(i<240 ? .45*Math.sin(Math.PI*i/30) : 0);
     });
+    for(const {b,p,q} of tracked){
+      const key='bone/'+b.name;
+      peak[key]=Math.max(peak[key]??0,b.position.distanceTo(p),b.quaternion.angleTo(q));
+    }
     const snap=sim.snapshot();
     for(const n of snap.nodes.filter(n=>!n.kinematic)){
       const d=new THREE.Vector3().fromArray(n.position).distanceTo(new THREE.Vector3().fromArray(n.target));
@@ -53,6 +59,16 @@ it.skipIf(!process.env.FORGE_RIG)('simulates exported skirt and waist controls t
   const {nodeCount,recoveryCount,simulationSteps}=sim.metrics();
   writeFileSync(dir+'/metrics.json',JSON.stringify({nodeCount,recoveryCount,simulationSteps,rodError,peak}));
   sim.dispose();
+  if(process.env.FORGE_FIRTHO){
+    expect(nodeCount).toBe(210);
+    expect(recoveryCount).toBe(0);
+    for(const prefix of ['hip_chain','dress','cloak_tail']){
+      const values=Object.entries(peak).filter(([key])=>key.startsWith('bone/'+prefix)).map(([,v])=>v);
+      expect(Math.max(...values)).toBeGreaterThan(0.001);
+      expect(values.every(Number.isFinite)).toBe(true);
+    }
+    return;
+  }
   expect(nodeCount).toBe(18);
   expect(recoveryCount).toBe(0);
   expect(rodError).toBeLessThan(.5);

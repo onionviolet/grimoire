@@ -131,6 +131,7 @@ mod creature;
 mod response;
 mod sound_mix;
 mod rig;
+mod refit;
 mod error { pub use morphic::DecodeError; }
 #[path = "../../../../vpkmerge/morphic/src/meshopt/vertex.rs"]
 mod vertex;
@@ -143,6 +144,9 @@ fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("sound-mix") {
         return sound_mix::run(&args);
+    }
+    if args.get(1).map(String::as_str) == Some("refit") {
+        return refit::run(&args);
     }
     if args.get(1).map(String::as_str) == Some("rig") {
         return rig::run(&args);

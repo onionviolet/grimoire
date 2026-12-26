@@ -154,7 +154,9 @@ async function produce(task: Task, args: Work, epoch: number, reviewOnly = false
     if (args.weaponModId) {
         io.weapon = await exportSource(await request(task.game, { hero: args.hero, modId: args.weaponModId }));
     }
-    if (args.kind === 'skin' || ((args.kind === 'model' || args.kind === 'fit') && !args.file)) {
+    const refit = args.hero === 'Nurse Harrow' && !!args.outfit;
+    if (refit && (args.file || args.outfit?.socket !== 'belt')) throw new Error('source');
+    if (args.kind === 'skin' || ((args.kind === 'model' || args.kind === 'fit') && !args.file && !refit)) {
         io.input = await exportSource(input);
         if (args.kind === 'skin') {
             const { inspectGlb } = await import('./skinTemplate');
@@ -163,9 +165,9 @@ async function produce(task: Task, args: Work, epoch: number, reviewOnly = false
             return;
         }
     } else if (args.file) io.input = await read(file.parse(args.file));
-    if (args.nativeRig && (!args.file || !args.modId || args.kind !== 'model' || args.part !== 'both'
+    if (args.nativeRig && ((!args.file && !refit) || !args.modId || args.kind !== 'model' || args.part !== 'both'
         || !args.nativeMaterials || args.autoFit || args.weaponModId)) throw new Error('source');
-    if (args.outfit && (!args.nativeRig || args.hero !== 'Holliday')) throw new Error('source');
+    if (args.outfit && (!args.nativeRig || (!refit && args.hero !== 'Holliday'))) throw new Error('source');
     io.outfit = args.outfit;
     io.nativeRig = args.nativeRig;
     if (args.file && io.input) {

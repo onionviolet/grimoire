@@ -238,7 +238,7 @@ fn root(parent: &mut [usize], mut i: usize) -> usize {
     }
     i
 }
-fn skirt(pos: &[[f32; 3]], idx: &[u32]) -> Result<HashSet<usize>> {
+pub(super) fn islands(pos: &[[f32; 3]], idx: &[u32]) -> Result<HashMap<usize, Vec<usize>>> {
     let mut parent: Vec<_> = (0..pos.len()).collect();
     let mut weld = HashMap::new();
     for (k, &i) in idx.iter().enumerate() {
@@ -259,6 +259,10 @@ fn skirt(pos: &[[f32; 3]], idx: &[u32]) -> Result<HashSet<usize>> {
             .or_default()
             .push(i as usize)
     }
+    Ok(groups)
+}
+fn skirt(pos: &[[f32; 3]], idx: &[u32]) -> Result<HashSet<usize>> {
+    let groups = islands(pos, idx)?;
     let mut found = groups.values().filter(|g| g.len() == 4572 * 3);
     let ids = found.next().context("skirt topology")?;
     ensure!(
@@ -272,7 +276,13 @@ fn smooth(t: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 // Clone the skinned cloth draw. The gun stream has no blend weights.
-fn jewel(bytes: &[u8], bone: u16, c: [f32; 3], size: f32, material: &str) -> Result<Vec<u8>> {
+pub(super) fn jewel(
+    bytes: &[u8],
+    bone: u16,
+    c: [f32; 3],
+    size: f32,
+    material: &str,
+) -> Result<Vec<u8>> {
     let mut vb = VertexBuffer {
         texcoords: vec![vec![]],
         ..Default::default()
@@ -315,7 +325,7 @@ fn jewel(bytes: &[u8], bone: u16, c: [f32; 3], size: f32, material: &str) -> Res
     let (pos, ji, wi, uv) = (
         at("POSITION")?,
         at("BLENDINDICES")?,
-        at("BLENDWEIGHT")?,
+        at("BLENDWEIGHT").or_else(|_| at("BLENDWEIGHTS"))?,
         at("TEXCOORD")?,
     );
     let count = src.positions.len();
@@ -326,6 +336,7 @@ fn jewel(bytes: &[u8], bone: u16, c: [f32; 3], size: f32, material: &str) -> Res
         .iter()
         .position(|&j| j == bone as usize)
         .context("socket")?;
+    ensure!(slot <= 255 && pos + 12 <= 28 && uv + 4 <= 28 && ji + 4 <= 28 && wi + 4 <= 28);
     for (i, n) in vb.normals.iter().enumerate() {
         let dot = |v: &[f32; 3]| v[0] * n[0] + v[1] * n[1] + v[2] * n[2];
         let closest = src
@@ -377,7 +388,12 @@ fn jewel(bytes: &[u8], bone: u16, c: [f32; 3], size: f32, material: &str) -> Res
     }
     output = Resource::parse(&output)?.rebuild_with_block(0, &verts)?;
     output = Resource::parse(&output)?.rebuild_with_block(1, &ib)?;
-    output = block(&output, 4, |v| {
+    let mdat = res
+        .blocks()
+        .iter()
+        .position(|b| b.kind == *b"MDAT")
+        .context("mesh")?;
+    output = block(&output, mdat, |v| {
         let calls = arr(&mut arr(v, "m_sceneObjects")?[0], "m_drawCalls")?;
         for call in calls.iter_mut() {
             let vc = field(call, "m_nVertexCount")?;
@@ -389,7 +405,16 @@ fn jewel(bytes: &[u8], bone: u16, c: [f32; 3], size: f32, material: &str) -> Res
                 }
             }
         }
-        let mut extra = calls[1].clone();
+        let mut extra = calls
+            .iter()
+            .find(|c| {
+                c.get("m_material")
+                    .or_else(|| c.get("m_pMaterial"))
+                    .and_then(V::as_str)
+                    == Some(material)
+            })
+            .context("material draw")?
+            .clone();
         ensure!(
             extra
                 .get("m_material")
@@ -413,6 +438,23 @@ fn jewel(bytes: &[u8], bone: u16, c: [f32; 3], size: f32, material: &str) -> Res
             }
         }
         calls.push(extra);
+        // The extra draw inherits the encoder's numeric tag for zero offsets.
+        // Match that one field before the full equality check, including all other draws.
+        let raw = res.get_block_by_index(mdat).context("draw metadata")?;
+        let packed = kv3::encode_v5_like(v, &kv3::decode_lossless(raw)?)?;
+        let mut readback = kv3::decode(&packed)?;
+        let offset = |tree: &mut V| -> Result<V> {
+            let call = arr(&mut arr(tree, "m_sceneObjects")?[0], "m_drawCalls")?
+                .last_mut()
+                .context("draw")?;
+            Ok(field(call, "m_nAppliedIndexOffset")?.clone())
+        };
+        if matches!(offset(&mut readback), Ok(V::UInt(0))) {
+            let call = arr(&mut arr(v, "m_sceneObjects")?[0], "m_drawCalls")?
+                .last_mut()
+                .context("draw")?;
+            *field(call, "m_nAppliedIndexOffset")? = V::UInt(0);
+        }
         Ok(())
     })?;
     let result = decode(&output)?;

@@ -194,15 +194,16 @@ export interface BackgroundForge extends ForgeIO {
 type Staging = ForgeIO & { capture: (recipe: Recipe | Replacement, bytes: Buffer) => Promise<string> };
 async function dress(source: Source, dir: string, input: string, out: string, outfit: NonNullable<ForgeIO['outfit']>) {
     const { entry, vpk } = source;
-    if (entry !== 'models/heroes_staging/astro/astro.vmdl_c') throw new Error('source');
+    const firtho = entry === 'models/heroes_wip/nurse/nurse.vmdl_c';
+    if (firtho ? outfit.socket !== 'belt' : entry !== 'models/heroes_staging/astro/astro.vmdl_c') throw new Error('source');
     const { socket, trigger, tint } = outfit;
     const rig = trigger === 'off' ? out : join(dir,'motion_dir.vpk');
-    await execute(worker(), ['rig',input,entry,rig,...(socket === 'none' ? [] : [socket])],
+    await execute(worker(), firtho ? ['refit',vpk,entry,rig] : ['rig',input,entry,rig,...(socket === 'none' ? [] : [socket])],
         { windowsHide: true, timeout: 120000 });
     if (trigger === 'off') return [];
     const { runVpkmerge } = await import('./modMerger');
     const styled = join(dir,'theme_dir.vpk');
-    const paths = ['cloth','capcap'].map(name => entry.slice(0,entry.lastIndexOf('/')) + '/materials/' + name + '.vmat_c');
+    const paths = firtho ? [1,4].map(i => `models/heroes_wip/nurse/firtho/firtho_body${i}.vmat_c`) : ['cloth','capcap'].map(name => entry.slice(0,entry.lastIndexOf('/')) + '/materials/' + name + '.vmat_c');
     const factor = {
         steady: '1', speed: 'clamp(length($ent_abs_velocity)/400,0,1)',
         health: 'clamp(1-$ent_health,0,1)', pulse: '(0.5+0.5*sin($ent_gametime*3))',
@@ -221,7 +222,7 @@ async function dress(source: Source, dir: string, input: string, out: string, ou
 }
 
 async function replacement(dl: string, source: Source, req: PoseRequest, dir: string, io?: Staging, current?: () => boolean): Promise<PoseResult> {
-    const { base, entry, fingerprint } = source;
+    const { base, entry } = source;
     const part = req.part ?? 'body';
     const mods = current ? await scanModsReadOnly(dl) : await scanMods(dl);
     if (!io && req.action !== 'modelExport') {
@@ -232,6 +233,19 @@ async function replacement(dl: string, source: Source, req: PoseRequest, dir: st
             if (active?.saved?.recipe.version !== 2) throw new Error('changed');
             return mutate(dl, req, active.saved.recipe, undefined, current);
         }
+    }
+    if (io?.outfit && req.heroName === 'Nurse Harrow') {
+        if (!io.nativeRig || !req.nativeMaterials || part !== 'both' || io.input) throw new Error('source');
+        const out = join(dir,'replacement_dir.vpk');
+        const styles = await dress(source,dir,source.vpk,out,io.outfit);
+        const entries = [entry,...styles];
+        await assertVpkSafety(out, { context: 'installation', prompt: false, name: 'Model Forge' });
+        const { runVpkmerge } = await import('./modMerger');
+        await runVpkmerge(['model','export','--vpk',source.vpk,'--entry',entry,'--max-texture','128',
+            '--clip','cloak_idle_looping','--clip','out_of_combat_run_n','--clip','ability_lurking_terror','--out',join(dir,'rig.glb')]);
+        const review = await reviewModel(dir,source.vpk,entry,out,current,false,true);
+        if (!review.rows || review.independent === 'unavailable') throw new Error('review '+review.failedAt);
+        return packageReplacement(dl,req,source,dir,out,entries,{state:'validated',review},io);
     }
     const report = await buildHeroTemplate(source, req, dir, io);
     if (report.state === 'cancelled') return report;
@@ -266,6 +280,12 @@ async function replacement(dl: string, source: Source, req: PoseRequest, dir: st
         return saved.exported ? { ...result, state: 'exported', path: saved.path } : { state: 'cancelled' };
     }
     if (req.action !== 'modelInstall') throw new Error('action');
+    return packageReplacement(dl,req,source,dir,out,entries,result,io);
+}
+
+async function packageReplacement(dl:string, req:PoseRequest, source:Source, dir:string, out:string, entries:string[], result:PoseResult, io?: Staging):Promise<PoseResult> {
+    const {base,entry,fingerprint} = source;
+    const part = req.part ?? 'body';
     const payload = new Map(entries.map(path => [path, readVpkEntryBytes(out, path)!]));
     payload.set('model_forge/revision.json', Buffer.from(JSON.stringify({ revision: randomUUID() })));
     const bytes = writeNativeVpk(payload);
