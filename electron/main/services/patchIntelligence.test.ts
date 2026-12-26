@@ -20,15 +20,25 @@ test('watch refreshes inventory on unchanged build and retains prior report offl
     const warn=vi.spyOn(console,'warn').mockImplementation(()=>{});
     vi.useFakeTimers({toFake:['setInterval','clearInterval']});
     try{
-        startPatchWatch(root,()=>root);
+        const watch=startPatchWatch(root,()=>root);
+        // Wait for the actual automatic check, including its final rename. Do
+        // not start a manual refresh or race a fixed timeout on a busy disk.
+        async function waitForCheck() {
+            while ((await watch(undefined)).busy) {
+                await new Promise(resolve=>setTimeout(resolve,10));
+            }
+        }
         const report=()=>JSON.parse(readFileSync(target,'utf8'));
-        await vi.waitFor(()=>expect(report().inventory.winner).toBe('A'));
+        await waitForCheck();
+        expect(report().inventory.winner).toBe('A');
         vi.advanceTimersByTime(3600000);
-        await vi.waitFor(()=>expect(report().inventory.winner).toBe('B'));
+        await waitForCheck();
+        expect(report().inventory.winner).toBe('B');
         expect(report().files).toEqual(['panorama/layout/hud.vxml_c']);
         fetcher.mockRejectedValueOnce(Error('offline'));
         vi.advanceTimersByTime(3600000);
-        await vi.waitFor(()=>expect(warn).toHaveBeenCalled());
+        await waitForCheck();
+        expect(warn).toHaveBeenCalled();
         expect(report().inventory.winner).toBe('B');
     }finally{
         vi.clearAllTimers();vi.useRealTimers();vi.unstubAllGlobals();vi.restoreAllMocks();
