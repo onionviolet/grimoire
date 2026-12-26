@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { invalidateAssetClaims } from '../../lib/inspectedAssetClaims';
 import i18n from '../../i18n';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -112,6 +113,7 @@ describe('SoundChangeDetails sound trim/gain badge lane', () => {
   });
 
   afterEach(() => {
+    invalidateAssetClaims();
     act(() => root.unmount());
     host.remove();
     vi.restoreAllMocks();
@@ -131,6 +133,25 @@ describe('SoundChangeDetails sound trim/gain badge lane', () => {
       );
     });
   };
+
+  it('mixes a competing installed source by ID and retains choices on save cancellation', async () => {
+    const exportMix = vi.fn().mockResolvedValue({ exported: false });
+    window.electronAPI.exportSoundMix = exportMix;
+    inspectAssetSources.mockResolvedValue(buildInspection({
+      paths: [WRITE_SET_PATH],
+      sources: [{ modId: 'external', modName: 'Other Zap', enabled: false, entries: [WRITE_SET_PATH], priority: 1, provenance: 'Imported', wins: [], managed: false, lockerManaged: false, auditionable: [] }],
+    }));
+    await renderDetails(tunedMod);
+    await act(async () => expandButton().click());
+    const field = host.querySelector<HTMLInputElement>('fieldset input[type=checkbox]')!;
+    expect(field).toBeTruthy();
+    act(() => field.click());
+    const button = host.querySelector<HTMLButtonElement>('fieldset button')!;
+    await act(async () => button.click());
+    expect(exportMix).toHaveBeenCalledWith(tunedMod.id, [tunedMod.id, 'external']);
+    expect(field.checked).toBe(true);
+    expect(button.disabled).toBe(false);
+  });
 
   const badgeSpans = (): HTMLSpanElement[] => {
     const container = document.querySelector<HTMLSpanElement>(

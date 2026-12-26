@@ -109,6 +109,9 @@ import { buildStockVfx } from '../services/stockVfx';
 import { buildSoulContainerVpk, cleanupSoulContainerBuild, previewSoulContainerGlb } from '../services/soulContainerImport';
 import { buildSpiritUrnVpk, cleanupSpiritUrnBuild, previewSpiritUrnGlb } from '../services/spiritUrnImport';
 import { resolveModVpk, clearSoulModelCache } from '../services/soulContainerModels';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { getCitadelPath } from '../services/deadlock';
 import { exportVpkViaDialog, exportVpkFileName } from '../services/foundryExport';
 import { getMainWindow } from '../index';
 import { planLocalVariantGroup, resolveLocalVariantGroupProfile, type LocalVariantGroupProfile } from '../services/localVariantGroup';
@@ -1992,6 +1995,43 @@ ipcMain.handle(
         return { mods: result, results };
     }
 );
+
+ipcMain.handle('export-sound-mix', async (_, anchor: string, ids: string[]) => {
+    const root = getActiveDeadlockPath();
+    if (!root || !Array.isArray(ids) || ids.length < 2 || ids.length > 16 ||
+        new Set(ids).size !== ids.length || !ids.includes(anchor) || ids.some(id => typeof id !== 'string')) {
+        throw new Error('Select 2 to 16 different installed sound mods.');
+    }
+    const dir = await fs.mkdtemp(join(tmpdir(), 'grimoire-mix-'));
+    const output = join(dir, 'mix_dir.vpk');
+    try {
+        const { worker } = await import('../services/skinDoctor');
+        const result = await runExclusiveModMutation(async () => {
+            if (getActiveDeadlockPath() !== root) throw new Error('Game path changed.');
+            const mods = await scanModsReadOnly(root);
+            const sources = ids.map(id => {
+                const matches = mods.filter(mod => mod.id === id);
+                if (matches.length !== 1) throw new Error('Sound source changed. Refresh your mods.');
+                return matches[0];
+            });
+            const swap = getModMetadata(sources[ids.indexOf(anchor)].metaKey)?.soundSwap;
+            const event = swap?.reforge?.event || swap?.event;
+            const entry = swap?.reforge?.soundeventsEntry || 'soundevents/hero/' + swap?.heroCodename + '.vsndevts_c';
+            if (!event || event.length > 256 || /[/\\\p{Cc}]/u.test(event) ||
+                !/^soundevents\/[\w./-]+\.vsndevts_c$/i.test(entry) || entry.includes('..')) {
+                throw new Error('Select a named game sound event.');
+            }
+            const stock = join(getCitadelPath(root), 'pak01_dir.vpk');
+            const files = sources.map(source => source.path);
+            await promisify(execFile)(worker(), ['sound-mix', stock, entry, event, output,
+                randomUUID().replaceAll('-', ''), ...files], { windowsHide: true, timeout: 60000, maxBuffer: 65536 });
+            return { event, protectedPaths: [stock, ...mods.map(mod => mod.path)] };
+        });
+        return await exportVpkViaDialog(output, exportVpkFileName(result.event + '_mix'), result.protectedPaths);
+    } finally {
+        await fs.rm(dir, { recursive: true, force: true });
+    }
+});
 
 /** Inspect every installed VPK (enabled and disabled) by its directory-tree
  * paths. This intentionally does not use soundSwap metadata as the source of

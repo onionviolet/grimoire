@@ -1594,6 +1594,7 @@ export interface ElectronAPI {
     getPerformanceConfigStatus: () => Promise<PerformanceConfigStatus>;
     /** Null when the game's libraries cannot be read. */
     getGameConvarAvailability: () => Promise<Record<string, GameConvarAvailability> | null>;
+    exportSoundMix: (anchor: string, ids: string[]) => Promise<import('./foundry').VpkExportResult>;
     validatePersonalSettings: (text: string) => Promise<{ line: number; reason: 'syntax' | 'reserved' | 'duplicate' | 'limit' | 'nested' }[]>;
     getConfigKeyIndex: (id?: string, version?: string | null) => Promise<readonly ConfigKeyDefinition[]>;
     getConfigWorkspace: () => Promise<import('./configWorkspace').ConfigWorkspaceSnapshot>;

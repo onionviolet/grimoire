@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Button } from '../common/ui';
 import { useConfirm } from '../common/confirmContext';
 import { AlertTriangle, Check, ChevronDown, ExternalLink, Loader2, Pencil, RefreshCw, SlidersHorizontal, Upload } from 'lucide-react';
 import { useAppStore } from '../../stores/appStore';
@@ -47,6 +48,46 @@ function writeSetFor(mod: Mod): string[] {
 /** Per-change detail: who actually wins each recorded clip path right now, a
  *  jump to the conflicting owner, the personal annotation for the event, and a
  *  re-forge from the recorded assignments. */
+function SoundMix({ mod, inspection }: { mod: Mod; inspection: FoundryAssetSourcesInspection | null }) {
+  const { t } = useTranslation();
+  const installed = useAppStore(state => state.mods);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const swap = mod.soundSwap;
+  if (!swap?.event || /[\\/]/.test(swap.event)) return null;
+  const candidates = new Map(inspection?.sources.map(source => [source.modId, source.modName]));
+  for (const other of installed ?? []) {
+    if (other.soundSwap?.event === swap.event && other.soundSwap.heroCodename === swap.heroCodename &&
+        other.soundSwap.reforge?.soundeventsEntry === swap.reforge?.soundeventsEntry) candidates.set(other.id, other.name);
+  }
+  candidates.delete(mod.id);
+  if (!candidates.size) return null;
+  const selected = picked.filter(id => candidates.has(id));
+  const exportMix = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const result = await window.electronAPI.exportSoundMix(mod.id, [mod.id, ...selected]);
+      if (result.exported) showToast(t('foundry.myChanges.mixSaved'), { tone: 'success' });
+    } catch (cause) { setError(String(cause)); } finally { setBusy(false); }
+  };
+  return <fieldset className="space-y-2 rounded-sm border border-border p-3 text-xs text-text-primary" disabled={busy}>
+    <legend className="px-1 font-medium">{t('foundry.myChanges.mix')}</legend>
+    <p className="text-text-secondary">{t('foundry.myChanges.mixHint', { name: mod.name, event: swap.event })}</p>
+    {[...candidates].map(([id, name]) => <label key={id} className="flex items-center gap-2 break-all">
+      <input type="checkbox" checked={selected.includes(id)} disabled={selected.length >= 15 && !selected.includes(id)}
+        onChange={e => { setPicked(e.target.checked ? [...selected, id] : selected.filter(key => key !== id)); setError(''); }} />
+      {name}
+    </label>)}
+    <p className="text-text-secondary">{t('foundry.myChanges.mixScope')}</p>
+    <Button size="sm" onClick={() => void exportMix()} disabled={!selected.length || busy}>
+      {t('foundry.myChanges.mixExport', { count: selected.length + 1 })}
+    </Button>
+    {error && <p role="alert" className="break-all text-state-warning">{error}</p>}
+  </fieldset>;
+}
+
 export function SoundChangeDetails({
   mod,
   annotations,
@@ -216,6 +257,7 @@ export function SoundChangeDetails({
       )}
       {expanded && (
         <div className="mt-1 space-y-1.5 rounded-sm border border-border bg-bg-tertiary/40 p-2">
+          <SoundMix key={mod.id} mod={mod} inspection={inspection} />
           {writeSet.length === 0 ? (
             <p>{t('foundry.myChanges.noWriteSet')}</p>
           ) : inspecting ? (
