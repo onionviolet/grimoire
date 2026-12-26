@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented here. Format is loosely based on [Keep a Changelog](https://keepachangelog.com/), and the project adheres to semantic versioning.
 
+## [1.36.70] - 2026-12-26
+
+### Mods and outfits
+- Queue mod switches while Deadlock is running and review them after the game closes.
+- Edit saved outfits in Model Forge and preview accessories together before applying changes.
+
+### Customization
+- Search performance presets by value or note, preview changes and restore saved local settings.
+- Choose a local wallpaper and adjust its blur, opacity and shading.
+- Audition sound loops and export mixes built from installed replacements.
+
+Upstream reference: 1.36.0 (13194dbd). This fork includes selected changes from that release.
+
+Close Deadlock and Grimoire before running the Windows installer.
+
 ## [1.36.69] - 2026-12-21
 
 ### Speed
