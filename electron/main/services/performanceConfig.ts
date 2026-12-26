@@ -76,6 +76,36 @@ export function setPersonalPresetReader(reader: () => Personal[]) {
     readPersonal = reader;
 }
 
+export function parsePersonalSettings(text: string, nested = new Set<string>()) {
+    const values = new Map<string, string>();
+    const errors: { line: number; reason: 'syntax' | 'reserved' | 'duplicate' | 'limit' | 'nested' }[] = [];
+    if (typeof text !== 'string' || text.length > 16384) {
+        errors.push({ line: 1, reason: 'limit' });
+        return { values, errors };
+    }
+    text.split(/\r?\n/).forEach((raw, i) => {
+        if (!raw.trim()) return;
+        const line = i + 1;
+        const parts = /^([a-z_][\w.]*)(?:\s*=\s*|\s+)([a-z0-9_.+-]+)$/i.exec(raw.trim());
+        if (!parts) { errors.push({ line, reason: 'syntax' }); return; }
+        const key = parts[1].toLowerCase();
+        if (key in Object.prototype || USER_FACING_KEYS.has(key) || keyExcluded(key, CLASSIFICATION) ||
+            CLASSIFICATION.optInKeys.some(control => control.key === key)) errors.push({ line, reason: 'reserved' });
+        else if (nested.has(key)) errors.push({ line, reason: 'nested' });
+        else if (values.has(key)) errors.push({ line, reason: 'duplicate' });
+        else if (values.size >= 256) errors.push({ line, reason: 'limit' });
+        else values.set(key, parts[2]);
+    });
+    if (!values.size && !errors.length) errors.push({ line: 1, reason: 'syntax' });
+    return { values, errors };
+}
+
+export function validatePersonalSettings(text: string, root: string | null) {
+    const path = root && getGameinfoPath(root);
+    const nested = path && existsSync(path) ? nestedConvarNames(readFileSync(path, 'utf8')) : undefined;
+    return parsePersonalSettings(text, nested).errors;
+}
+
 function personalFamilies(): PerformancePresetFamily[] {
     const stored = readPersonal();
     if (!Array.isArray(stored)) return [];
@@ -84,18 +114,8 @@ function personalFamilies(): PerformancePresetFamily[] {
         if (!item || typeof item.id !== 'string' || !/^local-[a-f0-9-]{36}$/.test(item.id) ||
             typeof item.name !== 'string' || !/^[\p{L}\p{N} ._()-]{1,60}$/u.test(item.name) || !item.name.trim() ||
             typeof item.text !== 'string' || item.text.length > 16384 || families.some(f => f.id === item.id)) continue;
-        const values = new Map<string, string>();
-        const valid = item.text.split(/\r?\n/).every(line => {
-            if (!line.trim()) return true;
-            const parts = /^([a-z_][\w.]*)(?:\s*=\s*|\s+)([a-z0-9_.+-]+)$/i.exec(line.trim());
-            if (!parts) return false;
-            const key = parts[1].toLowerCase();
-            if (key in Object.prototype || values.has(key) || USER_FACING_KEYS.has(key) ||
-                keyExcluded(key, CLASSIFICATION) || CLASSIFICATION.optInKeys.some(control => control.key === key)) return false;
-            values.set(key, parts[2]);
-            return true;
-        });
-        if (!valid || !values.size || values.size > 256) continue;
+        const { values, errors } = parsePersonalSettings(item.text);
+        if (errors.length) continue;
         const hash = sha256(JSON.stringify([...values]));
         families.push({
             id: item.id, name: item.name.trim(), author: 'Local', tier: 'light',

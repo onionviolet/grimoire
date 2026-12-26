@@ -5889,6 +5889,14 @@
       "local": "Saved on this device",
       "count": "{{count}} custom settings",
       "hint": "Start from stock settings. Enter one name and value per line, like fps_max 144. Global pins and HUD controls still apply. Save, then select the preset above to use it.",
+      "line": "Line {{line}}. {{detail}}",
+      "errors": {
+        "syntax": "Enter one variable and a simple value, like fps_max 144.",
+        "reserved": "This variable is reserved or has a dedicated control.",
+        "duplicate": "This variable already appears above.",
+        "limit": "Use up to 256 variables and 16,384 characters.",
+        "nested": "This name belongs to a gameinfo block."
+      },
       "name": "Unique preset name",
       "values": "Console variables",
       "save": "Save new preset",

@@ -28,6 +28,7 @@ import {
     clearPerformanceConvars,
     setExtraPresetResolver,
     setPersonalPresetReader,
+    parsePersonalSettings,
     setPerformanceConvarOverride,
     setPerformanceConvarOverrideEnabled,
     setPerformanceKeepObjectDetail,
@@ -1968,6 +1969,13 @@ describe('object detail switch', () => {
 });
 
 describe('personal performance presets', () => {
+    it('reports every bad line before save, including blank lines in numbering', () => {
+        expect(parsePersonalSettings('a 1\r\n\r\nA=2\nbad\nx 3\nconstructor 4', new Set(['x'])).errors).toEqual([
+            { line: 3, reason: 'duplicate' }, { line: 4, reason: 'syntax' },
+            { line: 5, reason: 'nested' }, { line: 6, reason: 'reserved' },
+        ]);
+        expect(parsePersonalSettings('a 1\nb=2').errors).toEqual([]);
+    });
     const id = 'local-00000000-1111-2222-3333-444444444444';
     it('applies only local values, reopens and restores the original file', () => {
         setPersonalPresetReader(() => [{ id, name: 'Practice', text: 'fps_max 144\nmy_local_setting = 2' }]);

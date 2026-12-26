@@ -619,6 +619,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     fixGameinfo: (token) => ipcRenderer.invoke('fix-gameinfo', token),
     getPerformanceConfigStatus: () => ipcRenderer.invoke('get-performance-config-status'),
     getGameConvarAvailability: () => ipcRenderer.invoke('get-game-convar-availability'),
+    validatePersonalSettings: text => ipcRenderer.invoke('validate-personal-settings', text),
     getConfigKeyIndex: () => ipcRenderer.invoke('get-config-key-index'),
     getConfigWorkspace: () => ipcRenderer.invoke('config-workspace:read'),
     applyConfigWorkspace: (update) => ipcRenderer.invoke('config-workspace:apply', update),

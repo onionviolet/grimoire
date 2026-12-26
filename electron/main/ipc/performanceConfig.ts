@@ -6,6 +6,7 @@ import { listEditorCandidates, openInEditor } from '../services/externalEditor';
 import {
     applyPerformanceConfig,
     setPersonalPresetReader,
+    validatePersonalSettings,
     getPerformanceConfigStatus,
     listPerformancePresets,
     reapplyWipedPerformanceConfig,
@@ -78,6 +79,8 @@ ipcMain.handle('get-performance-config-status', (): PerformanceConfigStatus => {
 
 // Metadata only. Keeping this behind IPC makes the Config workspace read the
 // same index the main-process resolver uses, without creating another writer.
+ipcMain.handle('validate-personal-settings', (_event, text: string) =>
+    validatePersonalSettings(text, getActiveDeadlockPath()));
 ipcMain.handle('get-config-key-index', (): readonly ConfigKeyDefinition[] => CONFIG_KEY_INDEX);
 
 // list-performance-presets

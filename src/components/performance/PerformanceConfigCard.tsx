@@ -85,6 +85,7 @@ export default function PerformanceConfigCard() {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [localName, setLocalName] = useState('');
   const [localText, setLocalText] = useState('');
+  const [problems, setProblems] = useState<Awaited<ReturnType<typeof window.electronAPI.validatePersonalSettings>>>([]);
   const [localError, setLocalError] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
@@ -464,6 +465,14 @@ export default function PerformanceConfigCard() {
     const next = removeId ? personalPresets.filter(p => p.id !== removeId) : [...personalPresets, entry];
     setBusy(true);
     try {
+      if (!removeId) {
+        const errors = await window.electronAPI.validatePersonalSettings(localText);
+        setProblems(errors);
+        if (errors.length || !/^[\p{L}\p{N} ._()-]{1,60}$/u.test(entry.name)) {
+          setLocalError(!errors.length);
+          return;
+        }
+      }
       await saveSettings({ ...settings, personalPerformancePresets: next });
       const updated = await listPerformancePresets();
       if (removeId ? updated.some(p => p.id === removeId) : !updated.some(p => p.id === entry.id)) {
@@ -594,9 +603,21 @@ export default function PerformanceConfigCard() {
           </label>
           <label className="grid gap-1">{t('performance.personal.values')}
             <textarea value={localText} maxLength={16384} rows={4} spellCheck={false}
-              onChange={e => setLocalText(e.target.value)}
+              disabled={busy} aria-invalid={problems.length > 0} id="personal-config-lines"
+              onChange={e => { setLocalText(e.target.value); setProblems([]); setLocalError(false); }}
               className="min-w-0 rounded-sm border border-border bg-bg-primary px-3 py-2 font-mono text-sm" />
           </label>
+          {problems.length > 0 && <ul role="alert" className="space-y-1 text-state-warning">
+            {problems.map(({ line, reason }) => <li key={line}>
+              <button type="button" className="cursor-pointer text-left underline" onClick={() => {
+                const field = document.querySelector<HTMLTextAreaElement>('#personal-config-lines');
+                const lines = localText.split('\n');
+                const start = lines.slice(0, line - 1).reduce((n, row) => n + row.length + 1, 0);
+                field?.focus();
+                field?.setSelectionRange(start, start + lines[line - 1].length);
+              }}>{t('performance.personal.line', { line, detail: t('performance.personal.errors.' + reason) })}</button>
+            </li>)}
+          </ul>}
           {localError && <p role="alert" className="text-state-warning">{t('performance.personal.invalid')}</p>}
           <div><Button size="sm" disabled={busy || !settings || !localText.trim() || !localName.trim() ||
             personalPresets.length >= 50 || personalPresets.some(p => p.name.toLowerCase() === localName.trim().toLowerCase())}
@@ -606,7 +627,7 @@ export default function PerformanceConfigCard() {
           {personalPresets.map(item => <div key={item.id} className="flex flex-wrap items-center gap-2">
             <span className="min-w-0 flex-1 break-all">{item.name}</span>
             <Button size="sm" variant="secondary" disabled={busy}
-              onClick={() => { setLocalName(item.name); setLocalText(item.text); setLocalError(false); }}>
+              onClick={() => { setLocalName(item.name); setLocalText(item.text); setLocalError(false); setProblems([]); }}>
               {t('performance.personal.copy')}
             </Button>
             <Button size="sm" variant="ghost" disabled={busy || item.id === selectedId || item.id === status?.appliedPresetId}
