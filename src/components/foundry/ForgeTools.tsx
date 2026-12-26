@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Select } from '../common/forms';
 import { Button, Toggle } from '../common/ui';
 import { useAppStore } from '../../stores/appStore';
-import type { ForgeRequest, ForgeResult } from '../../types/skinDoctor';
+import type { ForgeRequest, ForgeResult, MotionOutfit } from '../../types/skinDoctor';
 import type { Mod } from '../../types/mod';
 
 const ForgePreview = lazy(() => import('./ForgePreview'));
@@ -23,6 +23,9 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
   const [result, setResult] = useState<ForgeResult>();
   const [repair, setRepair] = useState(true);
   const wardrobe = mode === 'wardrobe';
+  const [motion, setMotion] = useState(false);
+  const [outfit, setOutfit] = useState<MotionOutfit>({ socket: 'none', trigger: 'off', tint: '#75dfff' });
+  const available = wardrobe && hero === 'Holliday';
   const match = mode === 'match';
   const visual = wardrobe || match;
   const batch = mode === 'batch';
@@ -113,6 +116,37 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
           </label>
           <Toggle label={t('foundry.skin.doctor.autoFit')} checked={repair} onChange={on => { reset(); setRepair(on); }} />
         </>}
+        {available && <>
+          <Toggle label={t('foundry.skin.doctor.motionRig')} checked={motion}
+            onChange={on => { reset(); setMotion(on); }} />
+          {motion && <div className="space-y-2">
+            <p>{t('foundry.skin.doctor.motionNote')}</p>
+            <label className="block space-y-1">{t('foundry.skin.doctor.crystal')}
+              <Select inputSize="sm" value={outfit.socket} onChange={e => {
+                reset(); setOutfit({ ...outfit, socket: e.target.value as MotionOutfit['socket'] });
+              }}>
+                <option value="none">{t('foundry.skin.doctor.noCrystal')}</option>
+                <option value="belt">{t('foundry.skin.doctor.beltCrystal')}</option>
+                <option value="ear">{t('foundry.skin.doctor.earCrystal')}</option>
+              </Select>
+            </label>
+            <label className="block space-y-1">{t('foundry.skin.doctor.tintMode')}
+              <Select inputSize="sm" value={outfit.trigger} onChange={e => {
+                reset(); setOutfit({ ...outfit, trigger: e.target.value as MotionOutfit['trigger'] });
+              }}>
+                <option value="off">{t('foundry.skin.doctor.untinted')}</option>
+                <option value="steady">{t('foundry.skin.doctor.steadyTint')}</option>
+                <option value="speed">{t('foundry.skin.doctor.speedTint')}</option>
+                <option value="health">{t('foundry.skin.doctor.healthTint')}</option>
+                <option value="pulse">{t('foundry.skin.doctor.pulseTint')}</option>
+              </Select>
+            </label>
+            {outfit.trigger !== 'off' && <label className="flex items-center justify-between gap-2">
+              {t('foundry.skin.doctor.outfitTint')}
+              <input type="color" value={outfit.tint} onChange={e => { reset(); setOutfit({ ...outfit, tint: e.target.value }); }} />
+            </label>}
+          </div>}
+        </>}
         {visual && file && <Suspense fallback={<p>{t('foundry.skin.doctor.working')}</p>}>
           <ForgePreview key={hero + file + mode} file={file} hero={hero} match={match} result={result} perform={perform} />
         </Suspense>}
@@ -121,7 +155,7 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
       </>}
       <Button size="sm" variant="secondary" disabled={!canBuild || busy}
         onClick={() => void perform(batch ? { action: 'batch', hero, modIds: validIds }
-          : { action: 'stage', hero, modId: body, file: mix ? undefined : file || undefined, nativeRig: wardrobe, match,
+          : { action: 'stage', hero, modId: body, file: mix ? undefined : file || undefined, nativeRig: wardrobe, match, outfit: available && motion ? outfit : undefined,
             autoFit: !wardrobe && (!mix || repair), nativeMaterials: !match && !mix, weaponModId: mix ? weapon : undefined })}>
         {t(batch ? 'foundry.skin.doctor.scanSkins' : 'foundry.skin.doctor.stage')}
       </Button>

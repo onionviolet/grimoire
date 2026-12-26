@@ -192,6 +192,34 @@ export interface BackgroundForge extends ForgeIO {
     capture: (record: Recipe | Replacement, data: Buffer, apply: (bytes: Buffer, expected: string | null) => Promise<PoseResult>) => Promise<string>;
 }
 type Staging = ForgeIO & { capture: (recipe: Recipe | Replacement, bytes: Buffer) => Promise<string> };
+async function dress(source: Source, dir: string, input: string, out: string, outfit: NonNullable<ForgeIO['outfit']>) {
+    const { entry, vpk } = source;
+    if (entry !== 'models/heroes_staging/astro/astro.vmdl_c') throw new Error('source');
+    const { socket, trigger, tint } = outfit;
+    const rig = trigger === 'off' ? out : join(dir,'motion_dir.vpk');
+    await execute(worker(), ['rig',input,entry,rig,...(socket === 'none' ? [] : [socket])],
+        { windowsHide: true, timeout: 120000 });
+    if (trigger === 'off') return [];
+    const { runVpkmerge } = await import('./modMerger');
+    const styled = join(dir,'theme_dir.vpk');
+    const paths = ['cloth','capcap'].map(name => entry.slice(0,entry.lastIndexOf('/')) + '/materials/' + name + '.vmat_c');
+    const factor = {
+        steady: '1', speed: 'clamp(length($ent_abs_velocity)/400,0,1)',
+        health: 'clamp(1-$ent_health,0,1)', pulse: '(0.5+0.5*sin($ent_gametime*3))',
+    }[trigger];
+    const rgb = [1,3,5].map(i => (parseInt(tint.slice(i,i+2),16)/255).toFixed(4)).join(',');
+    const expr = 'g_vColorTint1=lerp(float3(1,1,1),float3(' + rgb + '),' + factor + ')';
+    await runVpkmerge(['vmat','--vpk',vpk,...paths.flatMap(path => ['--entry',path]),'--set-expr',expr,'--encode-vpk',styled]);
+    const payload = new Map<string,Buffer>();
+    for (const path of [entry,...paths]) {
+        const bytes = readVpkEntryBytes(path === entry ? rig : styled,path);
+        if (!bytes?.length) throw new Error('validation');
+        payload.set(path,bytes);
+    }
+    await fs.writeFile(out,writeNativeVpk(payload),{flag:'wx'});
+    return paths;
+}
+
 async function replacement(dl: string, source: Source, req: PoseRequest, dir: string, io?: Staging, current?: () => boolean): Promise<PoseResult> {
     const { base, entry, fingerprint } = source;
     const part = req.part ?? 'body';
@@ -209,9 +237,11 @@ async function replacement(dl: string, source: Source, req: PoseRequest, dir: st
     if (report.state === 'cancelled') return report;
     const out = join(dir, 'replacement_dir.vpk');
     const nativeRig = io?.nativeRig === true;
+    if (io?.outfit && !nativeRig) throw new Error('source');
+    const intermediate = io?.outfit ? join(dir,'wardrobe_dir.vpk') : out;
     if (nativeRig && (!req.nativeMaterials || part !== 'both')) throw new Error('source');
     const { stdout } = await execute(worker(), nativeRig
-        ? ['wardrobe', source.vpk, entry, join(dir, 'input.glb'), out, join(dir, 'repair.txt')]
+        ? ['wardrobe', source.vpk, entry, join(dir, 'input.glb'), intermediate, join(dir, 'repair.txt')]
         : ['replace', base, entry, part, join(dir,'fit.glb'), out, ...(req.nativeMaterials ? [source.vpk] : [])],
         { windowsHide: true, timeout: 180000, maxBuffer: 65536 });
     const stats = stdout.trim().split(/\s+/).map(Number);
@@ -222,7 +252,8 @@ async function replacement(dl: string, source: Source, req: PoseRequest, dir: st
     const prefix = entry.slice(0,entry.lastIndexOf('/')) + '/materials/forge_';
     const parts = part === 'both' ? ['body', 'gun'] : [part];
     const extras = parts.flatMap(p => [prefix + p + '.vmat_c', prefix + p + '.vtex_c', prefix + p + '_surface.vtex_c']);
-    const expected = req.nativeMaterials ? [entry] : [entry, ...extras];
+    const styles = io?.outfit ? await dress(source,dir,intermediate,out,io.outfit) : [];
+    const expected = req.nativeMaterials ? [entry,...styles] : [entry, ...extras];
     const entries = parseVpkDirectoryCached(out);
     if (entries?.length !== expected.length || !expected.every(path =>
         entries.includes(path) && readVpkEntryBytes(out, path)?.length)) throw new Error('validation');

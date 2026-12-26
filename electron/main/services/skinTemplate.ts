@@ -60,6 +60,7 @@ export interface ForgeIO {
     weapon?: Buffer;
     passes?: number;
     nativeRig?: boolean;
+    outfit?: import('../../../src/types/skinDoctor').MotionOutfit;
     save: (data: Buffer) => Promise<string>;
 }
 export async function buildHeroTemplate(source: { base: string; entry: string }, req: PoseRequest, dir: string, io?: ForgeIO): Promise<PoseResult> {

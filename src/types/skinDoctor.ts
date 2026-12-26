@@ -1,6 +1,14 @@
 import { z } from 'zod';
 import { skinEditSourceSchema } from '../lib/skinEditSchema';
 
+import { z as v4 } from 'zod/v4';
+export const motionOutfit = v4.strictObject({
+    socket: v4.enum(['none','belt','ear']),
+    tint: v4.string().regex(/^#[a-fA-F0-9]{6}$/),
+    trigger: v4.enum(['off','steady','speed','health','pulse']),
+});
+export type MotionOutfit = v4.infer<typeof motionOutfit>;
+
 export const poseActions = ['status', 'install', 'export', 'undo', 'rebuild', 'template', 'fit', 'modelStatus', 'modelExport', 'modelInstall', 'modelUndo'] as const;
 export const jointName = z.string().regex(/^(spine_[0-3]|(?:clavicle|hand|arm_upper|arm_lower|leg_upper|leg_lower|ankle)_[LR])$/);
 export const correctionList = z.array(z.object({
@@ -68,7 +76,7 @@ export type ForgeRequest =
     | { action: 'preview'; file: string }
     | { action: 'import' }
     | { action: 'portrait'; png: string }
-    | { action: 'stage'; match?: boolean; nativeRig?: boolean; file?: string; hero: string; modId: string; weaponModId?: string; autoFit: boolean; nativeMaterials: boolean }
+    | { action: 'stage'; outfit?: MotionOutfit; match?: boolean; nativeRig?: boolean; file?: string; hero: string; modId: string; weaponModId?: string; autoFit: boolean; nativeMaterials: boolean }
     | { action: 'batch'; hero: string; modIds: string[] }
     | { action: 'install'; id: string; sha256: string; expected: string | null }
     | { action: 'review'; image: string };

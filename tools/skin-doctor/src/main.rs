@@ -130,15 +130,22 @@ mod wardrobe;
 mod creature;
 mod response;
 mod sound_mix;
+mod rig;
 mod error { pub use morphic::DecodeError; }
 #[path = "../../../../vpkmerge/morphic/src/meshopt/vertex.rs"]
 mod vertex;
+#[allow(dead_code)]
+#[path = "../../../../vpkmerge/morphic/src/meshopt/index.rs"]
+mod index;
 fn main() -> Result<()> {
     use anyhow::ensure;
     use morphic::kv3::Seg::{Index, Key};
     let args: Vec<_> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("sound-mix") {
         return sound_mix::run(&args);
+    }
+    if args.get(1).map(String::as_str) == Some("rig") {
+        return rig::run(&args);
     }
     if args.get(1).map(String::as_str) == Some("response") {
         return response::run(&args);

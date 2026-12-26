@@ -6,7 +6,7 @@ import { basename, join } from 'node:path';
 import { z } from 'zod/v4';
 import { hasPendingMetadataRecovery, scanModsReadOnly } from './mods';
 import { getActiveDeadlockPath, loadSettings } from './settings';
-import type { ForgeResult, PoseResult } from '../../../src/types/skinDoctor';
+import { motionOutfit, type ForgeResult, type PoseResult } from '../../../src/types/skinDoctor';
 import type { BackgroundForge } from './skinDoctor';
 
 const file = z.string().regex(/^[a-zA-Z0-9_-][a-zA-Z0-9 _.-]{0,115}\.glb$/i);
@@ -20,7 +20,7 @@ const clip = z.string().regex(/^[a-zA-Z0-9_]{1,100}$/);
 export const inspect = z.strictObject({ ...source, clip: clip.optional(), joint: joint.optional(), nativeMaterials: z.boolean().optional() });
 export const build = z.strictObject({
     ...source, kind: z.enum(['rig','skin','fit','model','pose','batch']), file: file.optional(),
-    nativeRig: z.boolean().optional(), autoFit: z.boolean().optional(), weaponModId: source.modId,
+    outfit: motionOutfit.optional(), nativeRig: z.boolean().optional(), autoFit: z.boolean().optional(), weaponModId: source.modId,
     modIds: z.array(z.string().min(1).max(300)).min(1).max(8).optional(),
     part: z.enum(['body','gun','both']).optional(), nativeMaterials: z.boolean().optional(),
     clip: clip.optional(), corrections: z.array(z.strictObject({ joint, degrees: z.number().positive().max(15) })).min(1).max(19).optional(),
@@ -165,6 +165,8 @@ async function produce(task: Task, args: Work, epoch: number, reviewOnly = false
     } else if (args.file) io.input = await read(file.parse(args.file));
     if (args.nativeRig && (!args.file || !args.modId || args.kind !== 'model' || args.part !== 'both'
         || !args.nativeMaterials || args.autoFit || args.weaponModId)) throw new Error('source');
+    if (args.outfit && (!args.nativeRig || args.hero !== 'Holliday')) throw new Error('source');
+    io.outfit = args.outfit;
     io.nativeRig = args.nativeRig;
     if (args.file && io.input) {
         task.recipe = args;
@@ -244,7 +246,7 @@ const desktopRequest = z.discriminatedUnion('action', [
     z.strictObject({ action: z.literal('review'), image: z.string().regex(/^[a-f0-9]{64}\.png$/) }),
     install.extend({ action: z.literal('install') }),
     z.strictObject({ action: z.literal('stage'), match: z.boolean().optional(), hero: source.hero, modId: z.string().max(300),
-        nativeRig: z.boolean().optional(), file: file.optional(), weaponModId: source.modId, autoFit: z.boolean(), nativeMaterials: z.boolean() }),
+        outfit: motionOutfit.optional(), nativeRig: z.boolean().optional(), file: file.optional(), weaponModId: source.modId, autoFit: z.boolean(), nativeMaterials: z.boolean() }),
     z.strictObject({ action:z.literal('creature'), hero:z.enum(['Rem','Pocket','Calico']),
         mode:z.enum(['list','preview','export','library','check']),
         gravity:z.enum(['normal','light','heavy']).optional(), name:z.string().trim().max(48).optional(), target:z.enum(['body','pet']),
@@ -349,7 +351,7 @@ export async function desktopForge(game: string, sender: number, input: unknown)
         const work: Work = args.action === 'batch'
             ? { hero: args.hero, modIds: args.modIds, kind: 'batch', part: 'both' }
             : args.match ? { hero: args.hero, file: file.parse(args.file), autoFit: true, kind: 'model', part: 'body' }
-            : { hero: args.hero, modId: args.modId, nativeRig: args.nativeRig, file: args.file, weaponModId: args.weaponModId, autoFit: args.autoFit,
+            : { hero: args.hero, modId: args.modId, outfit: args.outfit, nativeRig: args.nativeRig, file: args.file, weaponModId: args.weaponModId, autoFit: args.autoFit,
                 nativeMaterials: args.nativeMaterials, kind: 'model', part: 'both' };
         let status: PoseResult | undefined;
         if (args.action === 'stage') {

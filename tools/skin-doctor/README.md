@@ -42,6 +42,14 @@ Match a character imports a self-contained GLB from disk. Use an upright neutral
 
 Select Portrait in either preview to save a square PNG from the current input pose and background. Use the existing Portrait editor to crop and apply it. Shader effects can differ from the game.
 
+## Cool Mita native motion
+
+In Holliday's wardrobe, choose Cool Mita as the linked skin and Cool-Mita-flared.glb. Enable skirt and waist physics. Build for review, then install. Leave the crystal off and keep original colors for a motion-only test. Use Model Forge undo to restore the previous overlay. Keep the source skin enabled.
+
+For model_forge_build use kind model, part both, nativeRig and nativeMaterials true with the source modId and GLB file. Add `"outfit":{"socket":"none","trigger":"off","tint":"#75dfff"}`. Belt and ear sockets use the pelvis and head respectively. The trigger can be off, steady, speed, health or pulse. The cloth, crystal and cap share a tint multiplier. The source preview and portrait omit these compiled effects.
+
+This experimental layout targets Cool Mita's detailed mesh. Four pinned controls and four moving controls extend the existing hair solver. Only the high detail mesh receives the extra weights. Inspect the hem on stops, the waist in crouch, and changes at camera distance. A clean readback cannot verify engine behavior or which shader attributes Deadlock binds.
+
 ## Creature Workshop
 
 Open the default skin for Calico, Pocket or Rem. Creature Workshop inspects the available VPKs for hero and companion models separately. Matching uses a single hero source for available unlocked parts. Lock any picks to keep them during shuffles and saved set changes. Save set updates the same name locally. Random saved set chooses a coordinated look. Shuffle unlocked chooses each part independently, including no override. Use original model explicitly includes the stock model to override a bundled replacement. The stock preview shows the base model, while no override in an export leaves installed mods in control.
