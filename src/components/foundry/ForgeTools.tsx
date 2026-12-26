@@ -6,6 +6,7 @@ import { useAppStore } from '../../stores/appStore';
 import type { ForgeRequest, ForgeResult, MotionOutfit } from '../../types/skinDoctor';
 import type { Mod } from '../../types/mod';
 
+const ForgeSources = lazy(() => import('./ForgeSources'));
 const ForgeLibrary = lazy(() => import('./ForgeLibrary'));
 const ForgePreview = lazy(() => import('./ForgePreview'));
 
@@ -15,6 +16,11 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
   const { t } = useTranslation();
   const [files, setFiles] = useState<string[]>([]);
   const [file, setFile] = useState('');
+  const [families, setFamilies] = useState<Record<string, string>>({});
+  const rootOf = (name: string) => families[name] || name;
+  const roots = [...new Set(files.map(rootOf))];
+  const siblings = files.filter(name => rootOf(name) === rootOf(file));
+  const choose = (name: string) => { reset(); setDirty(false); setFile(name); };
   const [mode, setMode] = useState(skins.length ? 'fit' : 'match');
   const [body, setBody] = useState(skins.find(s => s.metaKey === initial)?.id ?? skins[0]?.id ?? '');
   const [weapon, setWeapon] = useState('');
@@ -46,6 +52,7 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
         if (response.file) {
           reset();
           setFiles(Array.from(new Set([response.file, ...response.files ?? []])));
+          setFamilies(response.families ?? {});
           setFile(response.file);
           setDirty(false);
           if (response.port) setResult({port:response.port});
@@ -76,6 +83,7 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
   return <details onToggle={event => {
     if (event.currentTarget.open) void window.electronAPI.forge({ action: 'files' }).then(data => {
       setFiles(data.files ?? []);
+      setFamilies(data.families ?? {});
       if (file && !data.files?.includes(file)) { reset(); setFile(''); }
     }).catch(reason => setError(String(reason)));
   }} className="min-w-0 border-b border-border py-2 text-xs text-text-secondary">
@@ -105,9 +113,25 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
         </label>}
         {visual && <>
           <p>{library ? t('foundry.skin.doctor.libraryHint') : match ? t('foundry.skin.doctor.matchHint', { hero }) : t('foundry.skin.doctor.wardrobeHint')}</p>
-          <Button size="sm" variant="secondary" onClick={() => void perform({ action: 'import' })}>{t('foundry.skin.doctor.importGlb')}</Button>
+          <Button size="sm" variant="secondary" disabled={dirty} onClick={() => void perform({ action: 'import' })}>{t('foundry.skin.doctor.importGlb')}</Button>
         </>}
-        {!mix && !!files.length && <label className="block space-y-1">{t('foundry.skin.doctor.variant')}
+        {library && !!files.length && <>
+          <label className="block space-y-1">{t('foundry.skin.doctor.character')}
+            <Select inputSize="sm" disabled={dirty} value={rootOf(file)} onChange={e => {
+              const root = e.target.value;
+              choose(files.includes(root) ? root : files.find(f => rootOf(f) === root) ?? '');
+            }}>
+              <option value="">{t('foundry.skin.doctor.choose')}</option>
+              {roots.map(root => <option key={root} value={root}>{root}</option>)}
+            </Select>
+          </label>
+          {file && <label className="block space-y-1">{t('foundry.skin.doctor.outfits', { total: siblings.length })}
+            <Select inputSize="sm" disabled={dirty} value={file} onChange={e => choose(e.target.value)}>
+              {siblings.map(name => <option key={name} value={name}>{name}</option>)}
+            </Select>
+          </label>}
+        </>}
+        {!library && !mix && !!files.length && <label className="block space-y-1">{t('foundry.skin.doctor.variant')}
           <Select inputSize="sm" value={file} onChange={e => { reset(); setDirty(false); setFile(e.target.value); }}>
             <option value="">{t(visual ? 'foundry.skin.doctor.choose' : 'foundry.skin.doctor.fromSkin')}</option>
             {files.map(f => <option key={f} value={f}>{f}</option>)}
@@ -154,6 +178,7 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
           </div>}
         </>}
         {library && <Suspense fallback={<p>{t('foundry.skin.doctor.working')}</p>}>
+          <ForgeSources file={file} />
           <ForgeLibrary key={file} {...{hero,file,perform,skins,result,dirty}} />
         </Suspense>}
         {visual && file && <Suspense fallback={<p>{t('foundry.skin.doctor.working')}</p>}>

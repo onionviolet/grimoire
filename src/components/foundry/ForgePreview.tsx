@@ -5,7 +5,7 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { disposePreviewModel } from '../locker/useOwnedGltf';
 import { neutral, pieceMatrix, type Adjustment } from '../../lib/forgeAccessory';
 import { forgePieces, type ForgePiece } from '../../types/skinDoctor';
-import { Select } from '../common/forms';
+import { Input, Select } from '../common/forms';
 import { accessoryContacts, defaultMotion, secondaryMotion } from '../../lib/forgePhysics';
 import { Button } from '../common/ui';
 
@@ -47,6 +47,7 @@ export default function ForgePreview({ file, hero, match, result, perform, editi
   const [back, setBack] = useState('#24303c');
   const [color, setColor] = useState('#99dfff');
   const [material, setMaterial] = useState(0);
+  const [lookName, nameLook] = useState('');
   const [extra, setExtra] = useState('Vindicta');
   const materials: { name?: string }[] = model?.parser.json.materials ?? [];
   const [playing, play] = useState(false);
@@ -374,12 +375,17 @@ export default function ForgePreview({ file, hero, match, result, perform, editi
       {match && <>
         {!!materials.length && <details className="space-y-2">
           <summary className="cursor-pointer text-sm text-text-primary">{t('foundry.skin.doctor.recolor')}</summary>
+          {editing && <label className="block space-y-1">{t('foundry.skin.doctor.outfitName')}
+            <Input inputSize="sm" maxLength={57} value={lookName} onChange={event => nameLook(event.target.value)} />
+          </label>}
           <Select inputSize="sm" aria-label={t('foundry.skin.doctor.material')} value={material} onChange={e => setMaterial(Number(e.target.value))}>
             {materials.map((m,i) => <option key={i} value={i}>{m.name || i + 1}</option>)}
           </Select>
           <div className="flex items-center gap-2">
             <input type="color" aria-label={t('foundry.skin.doctor.tint')} value={color} onChange={e => setColor(e.target.value)} />
-            <Button size="sm" variant="secondary" onClick={() => void perform({ action: 'tint', file, material, color })}>
+            <Button size="sm" variant="secondary"
+              disabled={!!Object.keys(changes).length || (!!lookName.trim() && !/^[A-Za-z0-9_-][A-Za-z0-9_ -]{0,56}$/.test(lookName.trim()))}
+              onClick={() => void perform({ action: 'tint', file, material, color, label: lookName.trim() || undefined })}>
               {t('foundry.skin.doctor.tintCopy')}
             </Button>
           </div>

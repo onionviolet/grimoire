@@ -74,13 +74,20 @@ export const gearEdits = v4.array(v4.strictObject({
     piece:v4.enum(forgePieces), x:cm, y:cm, z:cm, angle:v4.number().min(-180).max(180), size:v4.number().min(25).max(300),
 })).max(5);
 export type Gear = 'belt'|'earrings'|'pendant'|'halo';
+export type ForgeSource = {
+    url: string;
+    provider: 'skowt' | 'vroidHub' | 'vroidStudio' | 'sketchfab' | 'quaternius' | 'other';
+};
 export type ForgeRequest =
+    | { action: 'sources'; file?: string }
+    | { action: 'addSource' | 'removeSource'; file?: string; url: string }
+    | { action: 'openSource'; url: string }
     | {action:'port';hero:string;modId?:string;file?:string;port:{pieces:Gear[];color:string;transfer:boolean;strength:number;regions?:{material:string;family:'hair'|'cloth'|'trim'}[]}}
     | {action:'adjust';file:string;label:string;edits:v4.infer<typeof gearEdits>}
     | CreatureRequest
     | { action: 'rank'; file: string; heroes: string[] }
     | { action: 'pack'; id: string; sha256: string; png: string; motion: import('../lib/forgePhysics').Motion }
-    | { action: 'tint'; file: string; material: number; color: string }
+    | { action: 'tint'; file: string; label?: string; material: number; color: string }
     | { action: 'files' }
     | { action: 'preview'; file: string }
     | { action: 'import' }
@@ -90,6 +97,8 @@ export type ForgeRequest =
     | { action: 'install'; id: string; sha256: string; expected: string | null }
     | { action: 'review'; image: string };
 export interface ForgeResult {
+    sources?: ForgeSource[];
+    families?: Record<string, string>;
     port?: {changed:number;preserved:number;controls:number};
     catalog?: CreatureSource[];
     weightedEars?: number;

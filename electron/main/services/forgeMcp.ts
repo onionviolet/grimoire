@@ -10,7 +10,8 @@ import { getActiveDeadlockPath, loadSettings } from './settings';
 import { gearEdits, motionOutfit, type ForgeResult, type PoseResult } from '../../../src/types/skinDoctor';
 import type { BackgroundForge } from './skinDoctor';
 
-const file = z.string().regex(/^[a-zA-Z0-9_-][a-zA-Z0-9 _.-]{0,115}\.glb$/i);
+import { forgeFile as file, inheritSources, modelFamilies, modelSources, sourcePage, sourceRequests } from './forgeSources';
+
 const sha = z.string().regex(/^[0-9a-f]{64}$/);
 const joint = z.string().regex(/^(head|spine_[0-3]|(?:clavicle|hand|arm_upper|arm_lower|leg_upper|leg_lower|ankle)_[LR])$/);
 const source = {
@@ -252,13 +253,28 @@ export function forgetDesktopForge(sender: number) { desktopJobs.delete(sender);
 
 const level = z.number().min(0).max(100);
 const fileId = z.string().max(300);
+async function desktopWorkspace(parent?: string, output?: string) {
+    const view = await workspace();
+    try {
+        const root = await directory();
+        if (parent && output) await inheritSources(root, parent, output);
+        return { ...view, families: await modelFamilies(root, output ? [...view.files, output] : view.files) };
+    } catch {
+        // Damaged reference metadata must not block access to the local models.
+        console.warn('[Model Forge] Source metadata unavailable');
+        return view;
+    }
+}
+
+const variantLabel = z.string().trim().regex(/^[A-Za-z0-9_-][A-Za-z0-9_ -]{0,56}$/);
 const desktopRequest = z.discriminatedUnion('action', [
+    ...sourceRequests,
     z.strictObject({action:z.literal('port'),...source,file:file.optional(),port:portOptions}),
-    z.strictObject({action:z.literal('adjust'),file,label:z.string().trim().regex(/^[A-Za-z0-9_-][A-Za-z0-9_ -]{0,56}$/),edits:gearEdits}),
+    z.strictObject({action:z.literal('adjust'),file,label:variantLabel,edits:gearEdits}),
     rank.extend({ action: z.literal('rank') }),
     job.extend({ action: z.literal('pack'), sha256: sha, png: z.string().max(6000000),
         motion: z.strictObject({ hair: level, accessory: level, skirt: level, stiffness: level, damping: level, wind: level, collision: z.boolean() }) }),
-    z.strictObject({ action: z.literal('tint'), file, material: z.number().int().min(0).max(999), color: z.string().regex(/^#[a-f0-9]{6}$/i) }),
+    z.strictObject({ action: z.literal('tint'), file, label: variantLabel.optional(), material: z.number().int().min(0).max(999), color: z.string().regex(/^#[a-f0-9]{6}$/i) }),
     z.strictObject({ action: z.literal('files') }),
     z.strictObject({ action: z.literal('preview'), file }),
     z.strictObject({ action: z.literal('import') }),
@@ -281,19 +297,26 @@ export async function desktopForge(game: string, sender: number, input: unknown)
         const { workshop } = await import('./creatureWorkshop');
         return workshop(game,args);
     }
-    if (args.action === 'files') return workspace();
+    if (args.action === 'files') return desktopWorkspace();
+    if (args.action === 'sources' || args.action === 'addSource' || args.action === 'removeSource') {
+        return { sources: await modelSources(await directory(), args) };
+    }
+    if (args.action === 'openSource') {
+        await shell.openExternal(sourcePage(args.url).url);
+        return {};
+    }
     if (args.action === 'rank') return rankModels(game,args);
     if (args.action === 'tint' || args.action === 'adjust') {
         const input = await read(args.file);
         const data = args.action === 'adjust' ? (await import('./forgeAccessory')).adjustGlb(input,args.edits)
             : (await import('./forgePack')).tintGlb(input,args.material,args.color);
-        const label = args.action === 'adjust' ? args.label : 'Tint-' + args.color.slice(1);
+        const label = args.action === 'adjust' ? args.label : args.label ?? 'Tint-' + args.color.slice(1);
         const name = label + '-' + digest(data).slice(0,12) + '.glb';
         try { await fs.writeFile(join(await directory(),name),data,{ flag: 'wx' }); }
         catch (error) {
             if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || !(await read(name)).equals(data)) throw error;
         }
-        return { ...await workspace(), file: name };
+        return { ...await desktopWorkspace(args.file, name), file: name };
     }
     if (args.action === 'preview') {
         const bytes = await read(args.file);
@@ -315,7 +338,7 @@ export async function desktopForge(game: string, sender: number, input: unknown)
         catch (error) {
             if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || !(await read(name)).equals(data)) throw error;
         }
-        return { ...await workspace(), file: name };
+        return { ...await desktopWorkspace(undefined, name), file: name };
     }
     if (args.action === 'portrait') {
         const { showSaveDialog } = await import('./dialogs');
@@ -385,7 +408,7 @@ export async function desktopForge(game: string, sender: number, input: unknown)
         }
         await produce(task, work, generation, false, current);
         task.state = 'ready';
-        if (args.action === 'port') return { ...await workspace(), file:task.output, port:task.port };
+        if (args.action === 'port') return { ...await desktopWorkspace(args.file, task.output), file:task.output, port:task.port };
         return { ...summary(task), status };
     } catch (error) {
         task.state = 'failed';
