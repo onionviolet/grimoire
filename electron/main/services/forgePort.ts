@@ -1,3 +1,4 @@
+import { portKey, resumePort } from './forgePortCheckpoint';
 import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
@@ -41,22 +42,35 @@ export async function preparePort(game:string, data:Buffer, opts:Options, mobile
     const settings=portSettings(opts);
     const original=inspectGlb(data);
     if(!original.skins?.length || !current()) throw new Error('source');
-    const dir=await fs.mkdtemp(join(tmpdir(),'forge-port-'));
-    try {
-        await fs.writeFile(join(dir,'input.glb'),data);
-        await fs.writeFile(join(dir,'port.json'),JSON.stringify({...settings,mobile:mobile??[],native:mobile!==undefined}));
-        const worker=join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(),'resources'),'vpkmerge','skin-doctor-port.py');
-        await promisify(execFile)(await blenderPath(),['-b','--factory-startup','--disable-autoexec','--python-exit-code','1','--python',worker],
-            {cwd:dir, windowsHide:true, timeout:240000, maxBuffer:8000000});
-        const file=join(dir,'port.glb');
-        if(!current() || (await fs.stat(file)).size>128*1024*1024) throw new Error('changed');
-        const bytes=await fs.readFile(file);
-        const doc=inspectGlb(bytes);
-        const report=summary.parse(JSON.parse(await fs.readFile(join(dir,'port-report.json'),'utf8')));
-        if (!doc.skins?.length || !report.accessories.every(a=>doc.nodes.some(n=>n.name===a.piece && n.skin!==undefined && n.mesh!==undefined))) throw new Error('validation');
-        const ranking=opts.heroes ? await rankRigs(game,bytes,opts.heroes) : undefined;
-        return {bytes,report:{...report,ranking}};
-    } finally {
-        await fs.rm(dir,{recursive:true,force:true});
-    }
+    const worker = join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'), 'vpkmerge', 'skin-doctor-port.py');
+    const blender = await blenderPath();
+    const tool = await fs.stat(blender).catch(() => undefined);
+    const instructions = JSON.stringify({ ...settings, mobile: mobile ?? [], native: mobile !== undefined });
+    const convert = async () => {
+        const dir = await fs.mkdtemp(join(tmpdir(), 'forge-port-'));
+        try {
+            await fs.writeFile(join(dir, 'input.glb'), data);
+            await fs.writeFile(join(dir, 'port.json'), instructions);
+            await promisify(execFile)(blender, ['-b', '--factory-startup', '--disable-autoexec', '--python-exit-code', '1', '--python', worker],
+                { cwd: dir, windowsHide: true, timeout: 240000, maxBuffer: 8000000 });
+            const file = join(dir, 'port.glb');
+            if (!current() || (await fs.stat(file)).size > 128 * 1024 * 1024) throw new Error('changed');
+            return { bytes: await fs.readFile(file), report: JSON.parse(await fs.readFile(join(dir, 'port-report.json'), 'utf8')) };
+        } finally {
+            await fs.rm(dir, { recursive: true, force: true });
+        }
+    };
+    const validate = (result: { bytes: Buffer; report: unknown }) => {
+        const doc = inspectGlb(result.bytes);
+        const report = summary.parse(result.report);
+        if (!doc.skins?.length || !report.accessories.every(a => doc.nodes.some(n => n.name === a.piece && n.skin !== undefined && n.mesh !== undefined))) throw new Error('validation');
+        return { bytes: result.bytes, report };
+    };
+    // Skip reuse when Blender is resolved only through PATH and its version is unknown.
+    const { bytes, report } = tool ? await resumePort(app.getPath('userData'),
+        portKey(data, instructions, await fs.readFile(worker), JSON.stringify([blender, tool.size, tool.mtimeMs, app.getVersion()])),
+        current, convert, validate) : validate(await convert());
+    const ranking = opts.heroes ? await rankRigs(game, bytes, opts.heroes) : undefined;
+    if (!current()) throw new Error('changed');
+    return { bytes, report: { ...report, ranking } };
 }
