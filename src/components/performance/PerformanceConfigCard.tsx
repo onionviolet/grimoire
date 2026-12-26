@@ -602,7 +602,7 @@ export default function PerformanceConfigCard() {
             <input value={localName} maxLength={60} onChange={e => setLocalName(e.target.value)}
               className="min-w-0 rounded-sm border border-border bg-bg-primary px-3 py-2" />
           </label>
-          <VariableSearch id={selectedId} version={trackedRelease && !pinned ? 'latest' : selectedVersion}
+          <VariableSearch key={[selectedId, selectedVersion, trackedRelease?.ref].join(':')} id={selectedId} version={trackedRelease && !pinned ? 'latest' : selectedVersion}
             text={localText} disabled={busy} onEdit={text => { setLocalText(text); setProblems([]); setLocalError(false); }} />
           <label className="grid gap-1">{t('performance.personal.values')}
             <textarea value={localText} maxLength={16384} rows={4} spellCheck={false}
@@ -618,7 +618,13 @@ export default function PerformanceConfigCard() {
                 const start = lines.slice(0, line - 1).reduce((n, row) => n + row.length + 1, 0);
                 field?.focus();
                 field?.setSelectionRange(start, start + lines[line - 1].length);
-              }}>{t('performance.personal.line', { line, detail: t('performance.personal.errors.' + reason) })}</button>
+              }}>{t('performance.personal.line', { line, detail: {
+                syntax: t('performance.personal.errors.syntax'),
+                duplicate: t('performance.personal.errors.duplicate'),
+                nested: t('performance.personal.errors.nested'),
+                reserved: t('performance.personal.errors.reserved'),
+                limit: t('performance.personal.errors.limit'),
+              }[reason] })}</button>
             </li>)}
           </ul>}
           {localError && <p role="alert" className="text-state-warning">{t('performance.personal.invalid')}</p>}

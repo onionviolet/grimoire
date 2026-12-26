@@ -234,7 +234,7 @@ export default function ConvarOverrides({
             value={key}
             onChange={(e) => setKey(e.target.value)}
             placeholder={t('performance.overrides.keyPlaceholder')}
-            className="font-mono"
+            className="font-mono placeholder:text-text-secondary!"
             spellCheck={false}
             autoComplete="off"
             disabled={busy}
@@ -250,7 +250,7 @@ export default function ConvarOverrides({
               if (e.key === 'Enter') void add();
             }}
             placeholder={t('performance.overrides.valuePlaceholder')}
-            className="font-mono"
+            className="font-mono placeholder:text-text-secondary!"
             spellCheck={false}
             autoComplete="off"
             disabled={busy}

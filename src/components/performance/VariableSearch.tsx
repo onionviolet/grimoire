@@ -13,8 +13,6 @@ export default function VariableSearch({ id, version, text, disabled, onEdit }: 
   const [limit, setLimit] = useState(10);
   useEffect(() => {
     let current = true;
-    setRows([]);
-    setFailed(false);
     if (!window.electronAPI.getConfigKeyIndex) return;
     window.electronAPI.getConfigKeyIndex(id, version).then(result => {
       if (current) setRows(result);
