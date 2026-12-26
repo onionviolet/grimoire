@@ -216,6 +216,9 @@ export interface PerformanceConvarState {
 /** Describes a ConVar Grimoire knows how to manage.  This is data rather than
  * a writer: edits still go through the file-specific services. */
 export interface ConfigKeyDefinition {
+    presetValue?: string;
+    notes?: string[];
+    reserved?: boolean;
     key: string;
     file: 'gameinfo.gi';
     type: 'boolean' | 'enum' | 'numeric' | 'string';
@@ -1592,7 +1595,7 @@ export interface ElectronAPI {
     /** Null when the game's libraries cannot be read. */
     getGameConvarAvailability: () => Promise<Record<string, GameConvarAvailability> | null>;
     validatePersonalSettings: (text: string) => Promise<{ line: number; reason: 'syntax' | 'reserved' | 'duplicate' | 'limit' | 'nested' }[]>;
-    getConfigKeyIndex: () => Promise<readonly ConfigKeyDefinition[]>;
+    getConfigKeyIndex: (id?: string, version?: string | null) => Promise<readonly ConfigKeyDefinition[]>;
     getConfigWorkspace: () => Promise<import('./configWorkspace').ConfigWorkspaceSnapshot>;
     applyConfigWorkspace: (update: import('./configWorkspace').ConfigWorkspaceUpdate) => Promise<import('./configWorkspace').ConfigWorkspaceSnapshot>;
     parseConfigBundle: (text: string) => Promise<import('./configWorkspace').ConfigBundle>;

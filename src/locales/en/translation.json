@@ -5884,6 +5884,18 @@
     }
   },
   "performance": {
+    "lookup": {
+      "search": "Search variables and author notes",
+      "matches": "Browse settings ({{count}})",
+      "values": "Selected preset {{preset}} · Default {{stock}}",
+      "unset": "not set",
+      "unknown": "unknown",
+      "reserved": "Reserved. Check Game Configuration or the preset’s Advanced settings.",
+      "add": "Add to draft",
+      "update": "Update draft",
+      "more": "Show more",
+      "failed": "Could not load the variable index. You can still enter values below."
+    },
     "personal": {
       "title": "Create a custom preset",
       "local": "Saved on this device",

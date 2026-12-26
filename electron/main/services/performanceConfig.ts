@@ -893,13 +893,33 @@ function videoStatus(
 
 // Tracked releases can also supply these strings. Render only bounded,
 // single-line comments, never config syntax or our own control markers.
-function authorLines(preset: PerformancePreset, key: string, indent: string): string[] {
+function authorLines(preset: PerformancePreset, key: string, indent: string) {
+    return authorNotes(preset, key).map(text => indent + '// ' + text + ' [' + MARKER + ']');
+}
+
+export function describePerformanceKeys(id?: string, version?: string | null) {
+    const preset = resolvePreset(id, version);
+    const values = new Map(preset.convars);
+    for (const control of preset.optIn) values.set(control.key, control.value);
+    const keys = new Set([...values.keys(), ...CONFIG_KEY_INDEX.map(row => row.key)]);
+    return [...keys].map(key => ({
+        ...(CONFIG_KEY_BY_NAME.get(key) ?? {
+            key, file: 'gameinfo.gi' as const, type: 'string' as const, label: key, description: '',
+            surfaces: ['performance-preset'] as const, gameDefault: null, engineDefault: null,
+        }),
+        presetValue: values.get(key), notes: authorNotes(preset, key),
+        reserved: USER_FACING_KEYS.has(key) || keyExcluded(key, CLASSIFICATION) ||
+            CLASSIFICATION.optInKeys.some(control => control.key === key),
+    }));
+}
+
+function authorNotes(preset: PerformancePreset, key: string): string[] {
     const notes = preset.authorNotes?.[key];
     if (!Array.isArray(notes)) return [];
     return notes.slice(0, 4).flatMap(note => {
         if (typeof note !== 'string' || /grimoire-perf|Grimoire Performance Config|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/iu.test(note.replace(/\t/g, ' '))) return [];
         const text = note.trim().slice(0, 360);
-        return text ? [indent + '// ' + text + ' [' + MARKER + ']'] : [];
+        return text ? [text] : [];
     });
 }
 

@@ -29,6 +29,7 @@ import {
     setExtraPresetResolver,
     setPersonalPresetReader,
     parsePersonalSettings,
+    describePerformanceKeys,
     setPerformanceConvarOverride,
     setPerformanceConvarOverrideEnabled,
     setPerformanceKeepObjectDetail,
@@ -1969,6 +1970,13 @@ describe('object detail switch', () => {
 });
 
 describe('personal performance presets', () => {
+    it('shows the resolved release values and protects dedicated controls', () => {
+        const preset = getPreset('sqooky-default');
+        const rows = describePerformanceKeys(preset.id, preset.version);
+        const annotated = rows.find(row => row.notes.length && row.presetValue !== undefined)!;
+        expect(annotated.notes[0]).toBe(preset.authorNotes![annotated.key][0].trim().slice(0, 360));
+        expect(rows.find(row => row.key === CLASSIFICATION.optInKeys[0].key)?.reserved).toBe(true);
+    });
     it('reports every bad line before save, including blank lines in numbering', () => {
         expect(parsePersonalSettings('a 1\r\n\r\nA=2\nbad\nx 3\nconstructor 4', new Set(['x'])).errors).toEqual([
             { line: 3, reason: 'duplicate' }, { line: 4, reason: 'syntax' },

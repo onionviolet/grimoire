@@ -6,6 +6,7 @@ import { Card, Button, SegmentedControl, Toggle } from '../common/ui';
 import { useSegmentedTabs } from '../common/useSegmentedTabs';
 import EditorPickerModal from './EditorPickerModal';
 import VersionPicker from './VersionPicker';
+import VariableSearch from './VariableSearch';
 import GameplayOptIns from './GameplayOptIns';
 import ConvarOverrides from './ConvarOverrides';
 import { useAppStore, type BrowseArtistRef } from '../../stores/appStore';
@@ -601,6 +602,8 @@ export default function PerformanceConfigCard() {
             <input value={localName} maxLength={60} onChange={e => setLocalName(e.target.value)}
               className="min-w-0 rounded-sm border border-border bg-bg-primary px-3 py-2" />
           </label>
+          <VariableSearch id={selectedId} version={trackedRelease && !pinned ? 'latest' : selectedVersion}
+            text={localText} disabled={busy} onEdit={text => { setLocalText(text); setProblems([]); setLocalError(false); }} />
           <label className="grid gap-1">{t('performance.personal.values')}
             <textarea value={localText} maxLength={16384} rows={4} spellCheck={false}
               disabled={busy} aria-invalid={problems.length > 0} id="personal-config-lines"

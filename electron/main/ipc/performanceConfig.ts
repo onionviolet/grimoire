@@ -21,7 +21,7 @@ import {
     setPerformanceKeepObjectDetail,
 } from '../services/performanceConfig';
 import { CLASSIFICATION } from '../services/performanceConfigData';
-import { CONFIG_KEY_INDEX } from '../services/configKeyIndex';
+import { describePerformanceKeys } from '../services/performanceConfig';
 import { getGameConvarAvailability } from '../services/gameConvarAvailability';
 import { ADVANCED_GAMEINFO_CONVARS, HUD_CONVARS } from '../services/performanceUserControls';
 // Importing the service also registers its preset resolver with
@@ -81,7 +81,8 @@ ipcMain.handle('get-performance-config-status', (): PerformanceConfigStatus => {
 // same index the main-process resolver uses, without creating another writer.
 ipcMain.handle('validate-personal-settings', (_event, text: string) =>
     validatePersonalSettings(text, getActiveDeadlockPath()));
-ipcMain.handle('get-config-key-index', (): readonly ConfigKeyDefinition[] => CONFIG_KEY_INDEX);
+ipcMain.handle('get-config-key-index', (_event, id?: string, version?: string): readonly ConfigKeyDefinition[] =>
+    describePerformanceKeys(id, version));
 
 // list-performance-presets
 ipcMain.handle('list-performance-presets', (): PerformancePresetSummary[] => {
