@@ -83,6 +83,15 @@ it('shows both contributors, a verified current replacement and a privacy-aware 
   expect(after.textContent).not.toContain('Prior Look');
 });
 
+it('rejects the wrong replacement part even when the displayed name matches', () => {
+  const name = forgeReplacementName('Rain coat', 'Test', 'both');
+  const staged = (part: 'both' | 'gun') => render({ result: {
+    status: { state: 'ready' }, report: { state: 'validated', replacement: { name, part } },
+  } });
+  expect(staged('both').textContent).not.toContain('mismatch');
+  expect(staged('gun').textContent).toContain('mismatch');
+});
+
 it('flags conflicts and differing staged output without claiming an unverified active model', () => {
   const view = render({ result: { status: { state: 'conflict' }, report: {
     state: 'validated', replacement: { name: 'Different', part: 'gun' },
