@@ -5,6 +5,8 @@ import { promises as fs, constants } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { app } from 'electron';
+import { forgeReplacementName } from '../../../src/lib/forgeReplacementName';
+import { forgeFileLabel } from '../../../src/lib/forgeIdentity';
 import { z } from 'zod';
 import { correctionList, jointName, poseRequest, type PoseRequest, type PoseResult } from '../../../src/types/skinDoctor';
 import { withHeroSkinSource, heroSkinSourceFingerprint } from './heroPoseModels';
@@ -33,6 +35,7 @@ const modelRecipe = z.object({
     fingerprint: hash, stock: hash, model: hash,
 }).strict();
 type Recipe = z.infer<typeof recipe>;
+type Identity = NonNullable<PoseResult['replacement']>;
 type Replacement = z.infer<typeof modelRecipe>;
 type Source = { vpk: string; base: string; entry: string; fingerprint: string };
 type Receipt = { recipe: Recipe | Replacement; previous?: string; metadata?: ModMetadata };
@@ -148,7 +151,39 @@ async function commitBytes(dest: string, data: Buffer, metadata: ModMetadata, pr
     } finally { await fs.rm(tmp, { force: true }); }
 }
 
-async function mutate(dl: string, req: PoseRequest, r: Recipe | Replacement, bytes?: Buffer, current?: () => boolean): Promise<PoseResult> {
+function installedIdentity(active: NonNullable<Awaited<ReturnType<typeof mounted>>>): Identity | undefined {
+    const saved = active.saved?.recipe;
+    if (saved?.version !== 2) return;
+    const metadata = getModMetadata(active.mod.metaKey);
+    if (metadata?.sha256 !== active.id || !metadata.modName) return;
+    const image = metadata.thumbnailUrl;
+    const thumbnailUrl = image && image.length <= 128 * 1024 && /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(image)
+        ? image : undefined;
+    return { name: metadata.modName, part: saved.part, thumbnailUrl, nsfw: metadata.nsfw };
+}
+
+// skin-doctor-review.py renders two columns at 200 px per world unit.
+// Crop the PACKED subject of the first row, excluding stock and captions.
+async function packedThumbnail(dir: string, review: PoseResult['review']) {
+    if (!review?.image || !review.rows?.length || review.rows.length > 3) return;
+    const file = join(dir, 'review.png');
+    const stat = await fs.lstat(file);
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size < 24 || stat.size > 12 * 1024 * 1024) return;
+    const bytes = await fs.readFile(file);
+    const height = review.rows.length * 630;
+    if (digest(bytes) + '.png' !== review.image || bytes.subarray(0, 16).toString('hex') !== '89504e470d0a1a0a0000000d49484452'
+        || bytes.readUInt32BE(16) !== 1000 || bytes.readUInt32BE(20) !== height) return;
+    const { nativeImage } = await import('electron');
+    const sheet = nativeImage.createFromBuffer(bytes);
+    if (sheet.isEmpty() || sheet.getSize().width !== 1000 || sheet.getSize().height !== height) return;
+    const thumb = sheet.crop({ x: 500, y: 55, width: 480, height: 480 }).resize({ width: 192, height: 192 });
+    if (thumb.isEmpty()) return;
+    const png = thumb.toPNG();
+    if (png.length && png.length <= 90 * 1024) return 'data:image/png;base64,' + png.toString('base64');
+}
+
+async function mutate(dl: string, req: PoseRequest, r: Recipe | Replacement, bytes?: Buffer, current?: () => boolean,
+    replacement?: Identity): Promise<PoseResult> {
     const result = await runExclusiveModMutation(async (): Promise<PoseResult> => {
         if (await isDeadlockRunning()) throw new Error('running');
         const active = await mounted(await scanMods(dl), r.path, bytes && r.version === 2 ? req : undefined);
@@ -166,7 +201,10 @@ async function mutate(dl: string, req: PoseRequest, r: Recipe | Replacement, byt
         }
         if (await heroSkinSourceFingerprint(dl, req.skinSources, r.entry) !== r.fingerprint) throw new Error('changed');
         const id = digest(bytes);
-        if (active?.id === id || (active?.saved && JSON.stringify(active.saved.recipe) === JSON.stringify(r))) return { state: 'installed', hash: active.id, degrees: r.version === 1 ? r.degrees : undefined };
+        if (active?.id === id || (active?.saved && JSON.stringify(active.saved.recipe) === JSON.stringify(r))) {
+            return { state: 'installed', hash: active.id, degrees: r.version === 1 ? r.degrees : undefined,
+                replacement: installedIdentity(active) };
+        }
         const dest = active?.mod.path ?? (r.version === 2 && req.nativeMaterials
             ? await allocateGlobalOverlayPath(dl) : await allocateEnabledVpkPath(dl));
         await fs.mkdir(archive(), { recursive: true });
@@ -177,10 +215,14 @@ async function mutate(dl: string, req: PoseRequest, r: Recipe | Replacement, byt
         await fs.writeFile(pending, JSON.stringify(record), { flag: 'wx' });
         await fs.rename(pending, file);
         if (current && !current()) throw new Error('changed');
-        await commitBytes(dest, bytes, { modUid: record.metadata?.modUid, priorityMod: isPriorityFolderPath(dest) || undefined, modName: r.version === 2
-            ? req.heroName + ' · Model Forge · ' + r.part
-            : req.heroName + ' · Skin Doctor · ' + r.degrees + '° ' + (req.joint ?? 'head') + ' ' + req.clip }, active);
-        return { state: 'installed', hash: id, degrees: r.version === 1 ? r.degrees : undefined };
+        const identity: ModMetadata = r.version === 2
+            ? { modName: replacement?.name ?? forgeReplacementName(undefined, req.heroName, r.part),
+                thumbnailUrl: replacement?.thumbnailUrl, nsfw: replacement?.nsfw,
+                lockerHero: req.heroName, lockerHeroSource: 'manual' }
+            : { modName: req.heroName + ' · Skin Doctor · ' + r.degrees + '° ' + (req.joint ?? 'head') + ' ' + req.clip };
+        await commitBytes(dest, bytes, { ...identity, modUid: record.metadata?.modUid,
+            priorityMod: isPriorityFolderPath(dest) || undefined }, active);
+        return { state: 'installed', hash: id, degrees: r.version === 1 ? r.degrees : undefined, replacement };
     }, { healPath: dl });
     notifyModChanges();
     return result;
@@ -188,10 +230,14 @@ async function mutate(dl: string, req: PoseRequest, r: Recipe | Replacement, byt
 
 // The renderer cannot supply these capabilities through the strict IPC schema.
 export interface BackgroundForge extends ForgeIO {
+    replacementSource?: string;
+    replacementNsfw?: boolean;
     current: () => boolean;
     capture: (record: Recipe | Replacement, data: Buffer, apply: (bytes: Buffer, expected: string | null) => Promise<PoseResult>) => Promise<string>;
 }
-type Staging = ForgeIO & { capture: (recipe: Recipe | Replacement, bytes: Buffer) => Promise<string> };
+type Staging = Omit<BackgroundForge, 'capture'> & {
+    capture: (recipe: Recipe | Replacement, bytes: Buffer, identity?: Identity) => Promise<string>;
+};
 async function dress(source: Source, dir: string, input: string, out: string, outfit: NonNullable<ForgeIO['outfit']>) {
     const { entry, vpk } = source;
     const firtho = entry === 'models/heroes_wip/nurse/nurse.vmdl_c';
@@ -227,7 +273,8 @@ async function replacement(dl: string, source: Source, req: PoseRequest, dir: st
     const mods = current ? await scanModsReadOnly(dl) : await scanMods(dl);
     if (!io && req.action !== 'modelExport') {
         const active = await mounted(mods, entry, req.action === 'modelUndo' ? undefined : req);
-        if (req.action === 'modelStatus') return active ? { state: 'installed', hash: active.id } : { state: 'ready' };
+        if (req.action === 'modelStatus') return active
+            ? { state: 'installed', hash: active.id, replacement: installedIdentity(active) } : { state: 'ready' };
         if ((active?.id ?? null) !== req.expected) throw new Error('changed');
         if (req.action === 'modelUndo') {
             if (active?.saved?.recipe.version !== 2) throw new Error('changed');
@@ -247,7 +294,8 @@ async function replacement(dl: string, source: Source, req: PoseRequest, dir: st
         if (!review.rows || review.independent === 'unavailable') throw new Error('review '+review.failedAt);
         return packageReplacement(dl,req,source,dir,out,entries,{state:'validated',review},io);
     }
-    const report = await buildHeroTemplate(source, req, dir, io);
+    let picked: string | undefined;
+    const report = await buildHeroTemplate(source, req, dir, io, name => { picked = forgeFileLabel(name); });
     if (report.state === 'cancelled') return report;
     const out = join(dir, 'replacement_dir.vpk');
     const nativeRig = io?.nativeRig === true;
@@ -280,10 +328,10 @@ async function replacement(dl: string, source: Source, req: PoseRequest, dir: st
         return saved.exported ? { ...result, state: 'exported', path: saved.path } : { state: 'cancelled' };
     }
     if (req.action !== 'modelInstall') throw new Error('action');
-    return packageReplacement(dl,req,source,dir,out,entries,result,io);
+    return packageReplacement(dl,req,source,dir,out,entries,result,io,picked);
 }
 
-async function packageReplacement(dl:string, req:PoseRequest, source:Source, dir:string, out:string, entries:string[], result:PoseResult, io?: Staging):Promise<PoseResult> {
+async function packageReplacement(dl:string, req:PoseRequest, source:Source, dir:string, out:string, entries:string[], result:PoseResult, io?: Staging, picked?: string):Promise<PoseResult> {
     const {base,entry,fingerprint} = source;
     const part = req.part ?? 'body';
     const payload = new Map(entries.map(path => [path, readVpkEntryBytes(out, path)!]));
@@ -298,8 +346,15 @@ async function packageReplacement(dl:string, req:PoseRequest, source:Source, dir
         if (!readVpkEntryBytes(staged, path)?.equals(data)) throw new Error('validation');
     }
     const record: Replacement = { version: 2, entry, path: entry, part, fingerprint, stock: digest(stock), model: digest(await fs.readFile(out)) };
-    if (io) return { ...result, state: 'exported', path: await io.capture(record, bytes) };
-    return { ...result, ...await mutate(dl, req, record, bytes) };
+    const sources = req.skinSources.map(s => getModMetadata(s.metaKey));
+    const label = picked || io?.replacementSource || sources.map(s => s?.modName).filter(Boolean).join(' + ');
+    const identity: Identity = {
+        name: forgeReplacementName(label, req.heroName, part), part,
+        nsfw: io?.replacementNsfw || sources.some(s => s?.nsfw) || undefined,
+        thumbnailUrl: await packedThumbnail(dir, result.review).catch(() => undefined),
+    };
+    if (io) return { ...result, state: 'exported', replacement: identity, path: await io.capture(record, bytes, { ...identity }) };
+    return { ...result, ...await mutate(dl, req, record, bytes, undefined, identity) };
 }
 
 export async function runSkinDoctor(dl: string, input: unknown, background?: BackgroundForge): Promise<PoseResult> {
@@ -311,9 +366,9 @@ export async function runSkinDoctor(dl: string, input: unknown, background?: Bac
             if (source.fingerprint !== req.fingerprint) throw new Error('changed');
             const stage: Staging | undefined = background && {
                 ...background,
-                capture: (record, data) => background.capture(record, data, async (bytes, expected) => {
+                capture: (record, data, identity) => background.capture(record, data, async (bytes, expected) => {
                     if (!background.current()) throw new Error('changed');
-                    return mutate(dl, { ...req, expected }, record, bytes, background.current);
+                    return mutate(dl, { ...req, expected }, record, bytes, background.current, identity);
                 }),
             };
             if (req.action === 'template' || req.action === 'fit') return buildHeroTemplate(source, req, dir, stage);

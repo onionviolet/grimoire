@@ -6,6 +6,8 @@ import { useAppStore } from '../../stores/appStore';
 import type { ForgeRequest, ForgeResult, MotionOutfit } from '../../types/skinDoctor';
 import type { Mod } from '../../types/mod';
 import type { ForgeViewDirection } from './ForgePreview';
+import ForgeReplacement from './ForgeReplacement';
+import { forgeFileLabel, forgeSelectionMismatch } from '../../lib/forgeIdentity';
 
 const ForgeSources = lazy(() => import('./ForgeSources'));
 const ForgeReferenceFit = lazy(() => import('./ForgeReferenceFit'));
@@ -13,7 +15,8 @@ const ForgeGameBanana = lazy(() => import('./ForgeGameBanana'));
 const ForgeLibrary = lazy(() => import('./ForgeLibrary'));
 const ForgePreview = lazy(() => import('./ForgePreview'));
 
-export type ForgeSkin = Pick<Mod, 'id' | 'name' | 'metaKey'>;
+export type ForgeSkin = Pick<Mod, 'id' | 'name' | 'metaKey'> & Partial<Pick<Mod, 'thumbnailUrl' | 'nsfw' |
+  'merged' | 'forgeInstall' | 'enabled' | 'activationDormant' | 'lockerHero' | 'mountOrder' | 'sha256'>>;
 
 export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero: string; initial?: string }) {
   const { t } = useTranslation();
@@ -22,6 +25,7 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
   const [families, setFamilies] = useState<Record<string, string>>({});
   const rootOf = (name: string) => families[name] || name;
   const roots = [...new Set(files.map(rootOf))];
+  const display = (file: string) => /[a-f0-9]{12}/i.test(file) ? forgeFileLabel(file, rootOf(file)) : file;
   const siblings = files.filter(name => rootOf(name) === rootOf(file));
   const [comparison, setComparison] = useState('');
   const alternatives = siblings.filter(name => name !== file);
@@ -65,7 +69,16 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
   const batch = mode === 'batch';
   const mix = mode === 'mix';
   const name = (id: string) => skins.find(s => s.id === id)?.name ?? id;
-  const reset = () => { setResult(undefined); setError(''); };
+  const [reviewed, setReviewed] = useState<string>();
+  const sourceKey = (id: string) => {
+    const skin = skins.find(s => s.id === id);
+    return [id, skin?.sha256, skin?.metaKey, skin?.name];
+  };
+  const selection = JSON.stringify([fitHero, mode, !match && sourceKey(body), mix && sourceKey(weapon),
+    !mix && file, !mix && rootOf(file), available && motion && outfit, mix && repair]);
+  const replacement = { hero: fitHero, mode, skins, body, weapon, file, result, family: rootOf(file) };
+  const mismatch = !!result?.report?.replacement && forgeSelectionMismatch(replacement);
+  const reset = () => { setResult(undefined); setError(''); setReviewed(undefined); };
   function selectImport(response: ForgeResult) {
     if (!response.file) return;
     choose(response.file);
@@ -107,7 +120,9 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
         setResult(prev => prev && { ...prev, saved: response.saved });
         return;
       }
-      setResult(response);
+      if (args.action === 'stage') setReviewed(selection);
+      if (args.action === 'install') setResult(prev => ({ ...prev, ...response }));
+      else setResult(response);
       if (response.installedHash) await useAppStore.getState().loadMods({ silent: true, force: true });
     } catch (reason) {
       if (args.action === 'bakeMotion') setError(t('foundry.skin.doctor.namedPose.bakeError'));
@@ -173,19 +188,19 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
               choose(files.includes(root) ? root : files.find(f => rootOf(f) === root) ?? '');
             }}>
               <option value="">{t('foundry.skin.doctor.choose')}</option>
-              {roots.map(root => <option key={root} value={root}>{root}</option>)}
+              {roots.map(root => <option key={root} value={root} title={root}>{display(root)}</option>)}
             </Select>
           </label>
           {file && <label className="block space-y-1">{t('foundry.skin.doctor.outfits', { total: siblings.length })}
             <Select inputSize="sm" disabled={dirty} value={file} onChange={e => choose(e.target.value)}>
-              {siblings.map(name => <option key={name} value={name}>{name}</option>)}
+              {siblings.map(name => <option key={name} value={name} title={name}>{display(name)}</option>)}
             </Select>
           </label>}
         </>}
         {!library && !mix && !!files.length && <label className="block space-y-1">{t('foundry.skin.doctor.variant')}
           <Select inputSize="sm" value={file} onChange={e => { reset(); setDirty(false); setTarget(undefined); setFile(e.target.value); }}>
             <option value="">{t(visual ? 'foundry.skin.doctor.choose' : 'foundry.skin.doctor.fromSkin')}</option>
-            {files.map(f => <option key={f} value={f}>{f}</option>)}
+            {files.map(f => <option key={f} value={f} title={f}>{display(f)}</option>)}
           </Select>
         </label>}
         {mix && <>
@@ -238,7 +253,7 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
         {library && file && other && <div className="space-y-2">
           <label className="block space-y-1">{t('foundry.skin.doctor.compareWith')}
             <Select inputSize="sm" disabled={dirty} value={other} onChange={e => setComparison(e.target.value)}>
-              {alternatives.map(name => <option key={name} value={name}>{name}</option>)}
+              {alternatives.map(name => <option key={name} value={name} title={name}>{display(name)}</option>)}
             </Select>
           </label>
           <div className="flex flex-wrap items-center gap-2">
@@ -246,7 +261,7 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
               {t('foundry.skin.doctor.swapOutfits')}
             </Button>
             <output className="min-w-0 flex-1 break-all text-text-primary">
-              {previewReady ? t('foundry.skin.doctor.currentOutfit', { file }) : file}
+              {previewReady ? t('foundry.skin.doctor.currentOutfit', { file: display(file) }) : display(file)}
             </output>
           </div>
         </div>}
@@ -259,6 +274,7 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
         {!visual && !mix && file && <p>{t('foundry.skin.doctor.variantHint')}</p>}
         {!visual && <p>{t(mix ? 'foundry.skin.doctor.mixHint' : 'foundry.skin.doctor.autoHint')}</p>}
       </>}
+      {!library && !batch && <ForgeReplacement {...replacement} />}
       {library ? <Button size="sm" disabled={!previewReady || dirty || busy} onClick={() => fitTo(hero)}>
         {t('foundry.skin.doctor.continueFit',{hero})}
       </Button> : <Button size="sm" variant="secondary" disabled={!canBuild || busy}
@@ -283,13 +299,17 @@ export function ForgeTools({ skins, hero, initial }: { skins: ForgeSkin[]; hero:
         {report.physics && <p>{t('foundry.skin.doctor.hair', report.physics)}</p>}
         {report.autoFit && <p>{t('foundry.skin.doctor.fitResult', { passes: report.autoFit.selected,
           before: report.autoFit.trials[0].worst, after: report.autoFit.trials.find(x => x.passes === report.autoFit?.selected)?.worst })}</p>}
-        <p className="break-all">{result?.output}</p>
+        {result?.output && <details>
+          <summary className="cursor-pointer">{t('foundry.skin.doctor.replacement.filename')}</summary>
+          <p className="break-all">{result.output}</p>
+        </details>}
         <p>{warnings ? (warnings.length ? t('foundry.skin.doctor.checkClips', { clips: warnings.join(', ') })
           : t('foundry.skin.doctor.clean')) : t('foundry.skin.doctor.noReview')}</p>
-        {result?.status?.state === 'conflict' && <p className="text-state-warning">{t('foundry.skin.doctor.modelConflict')}</p>}
+        {!mismatch && !result?.installedHash && result?.id && selection !== reviewed &&
+          <p className="text-state-warning">{t('foundry.skin.doctor.replacement.mismatch')}</p>}
         {result?.installedHash && <p className="text-state-success">{t('foundry.skin.doctor.modelActive')}</p>}
         <div className="flex flex-wrap gap-2">{review(report.review?.image)}
-          {result?.id && result.sha256 && !result.installedHash && result.status && ['ready','installed'].includes(result.status.state) &&
+          {!mismatch && selection === reviewed && result?.id && result.sha256 && !result.installedHash && result.status && ['ready','installed'].includes(result.status.state) &&
             <Button size="sm" onClick={() => void perform({ action: 'install', id: result.id!, sha256: result.sha256!,
               expected: result.status?.hash ?? null })}>{t('foundry.skin.doctor.installFit')}</Button>}
         </div>

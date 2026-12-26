@@ -2,7 +2,7 @@ import { app } from 'electron';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { promises as fs } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { z } from 'zod';
 import { showOpenDialog, showSaveDialog } from './dialogs';
 import { runVpkmerge, runVpkmergeStdout } from './modMerger';
@@ -63,7 +63,8 @@ export interface ForgeIO {
     outfit?: import('../../../src/types/skinDoctor').MotionOutfit;
     save: (data: Buffer) => Promise<string>;
 }
-export async function buildHeroTemplate(source: { base: string; entry: string }, req: PoseRequest, dir: string, io?: ForgeIO): Promise<PoseResult> {
+export async function buildHeroTemplate(source: { base: string; entry: string }, req: PoseRequest, dir: string, io?: ForgeIO,
+    onPicked?: (fileName: string) => void): Promise<PoseResult> {
     const { base, entry } = source;
     const packing = req.action === 'modelExport' || req.action === 'modelInstall';
     const part = req.part ?? 'body';
@@ -74,6 +75,7 @@ export async function buildHeroTemplate(source: { base: string; entry: string },
             if (canceled || !filePaths[0]) return { state: 'cancelled' };
             if ((await fs.stat(filePaths[0])).size > 128 * 1024 * 1024) throw new Error('glb');
             data = await fs.readFile(filePaths[0]);
+            onPicked?.(basename(filePaths[0]));
         }
         if (!data || data.length > 128 * 1024 * 1024) throw new Error('glb');
         inspectGlb(data);

@@ -4,6 +4,7 @@ import { Button, SegmentedControl, Toggle } from '../common/ui';
 import { useAppStore } from '../../stores/appStore';
 import type { PoseResult } from '../../types/skinDoctor';
 import type { DoctorSource } from './DoctorActions';
+import { ForgeReplacementCard } from './ForgeReplacement';
 
 export function ModelReplacement({ source }: { source: DoctorSource }) {
   const { t } = useTranslation();
@@ -43,9 +44,15 @@ export function ModelReplacement({ source }: { source: DoctorSource }) {
     } catch (reason) { setError(String(reason)); }
     finally { setBusy(false); }
   };
-  return <details onToggle={e => setOpen(e.currentTarget.open)}>
+  const installed = status?.state === 'installed' ? status.replacement : undefined;
+  return <details onToggle={e => {
+    setOpen(e.currentTarget.open);
+    if (!e.currentTarget.open) setStatus(undefined);
+  }}>
     <summary className="cursor-pointer text-sm text-text-primary">{t('foundry.skin.doctor.template')}</summary>
     <fieldset className="min-w-0 space-y-2 pt-2" disabled={busy}>
+      {installed && <ForgeReplacementCard hero={heroName} label={t('foundry.skin.doctor.replacement.installed')}
+        name={installed.name} thumbnailUrl={installed.thumbnailUrl} nsfw={installed.nsfw} />}
       <p>{t('foundry.skin.doctor.transfer')}</p>
       <SegmentedControl label={t('foundry.skin.doctor.part')} value={part} onChange={next => { setPart(next); setResult(undefined); }}
         options={[{ value: 'body', label: t('foundry.skin.doctor.body') }, { value: 'gun', label: t('foundry.skin.doctor.gun') }, { value: 'both', label: t('foundry.skin.doctor.both') }]} />

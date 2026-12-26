@@ -1021,6 +1021,22 @@
       "doctor": {
         "title": "Skin Doctor",
         "scope": "Model Forge",
+        "replacement": {
+          "current": "Current model",
+          "proposed": "Proposed replacement",
+          "installed": "Installed replacement",
+          "stock": "Original {{hero}} model",
+          "existing": "Existing {{hero}} replacement",
+          "unverified": "Build to check the active model.",
+          "enabled": "Enabled skins",
+          "bodyOnly": "Replaces the body and keeps the hero's weapon.",
+          "gunOnly": "Replaces the weapon and keeps the hero's body.",
+          "both": "Replaces the body and weapon.",
+          "mismatch": "The reviewed model differs from your selection. Build again before installing.",
+          "comparison": "{{hero}} model comparison from the staged build",
+          "filename": "Generated VPK filename",
+          "outfit": "Outfit"
+        },
         "studio": "Physics Studio",
         "characterPackHint": "Your current view becomes the portrait. The ZIP includes the reviewed VPK, source GLB, available materials, comparison and settings. Keep the source skin enabled for native builds.",
         "savePack": "Export character pack",

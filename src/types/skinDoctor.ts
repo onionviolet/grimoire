@@ -29,6 +29,7 @@ export const poseRequest = skinEditSourceSchema.extend({
 }).strict();
 export type PoseRequest = z.infer<typeof poseRequest>;
 export interface PoseResult {
+    replacement?: { name: string; part: 'body' | 'gun' | 'both'; thumbnailUrl?: string; nsfw?: boolean };
     state: 'ready' | 'installed' | 'updated' | 'conflict' | 'unsupported' | 'cancelled' | 'exported' | 'undone' | 'stale' | 'validated';
     hash?: string;
     degrees?: number;
@@ -126,6 +127,7 @@ export type ForgeRequest =
     | { action: 'install'; id: string; sha256: string; expected: string | null }
     | { action: 'review'; image: string };
 export interface ForgeResult {
+    comparisonPng?: string;
     baked?: string;
     exported?: string;
     referenceFit?: ReferenceFit;

@@ -1,3 +1,5 @@
+import { forgeSourceLabel } from '../../../src/lib/forgeIdentity';
+import type { Mod } from '../../../src/types/mod';
 import { cancelReferenceFit, fitReference, referenceFit } from './forgeReferenceFit';
 import { pickReference } from './forgeSources';
 import { portOptions } from './forgePort';
@@ -74,9 +76,10 @@ export async function workspace() {
     return { folder: 'Grimoire user data/Model Forge', files: entries.filter(e => e.isFile() && file.safeParse(e.name).success)
         .map(e => e.name).sort().slice(0, 100), clips: ['movement_cornerLean','movement_weaponRun','movement_standing'] };
 }
-async function request(game: string, args: z.infer<typeof inspect>) {
+async function request(game: string, args: z.infer<typeof inspect>, selected?: (mod: Mod) => void) {
     const mod = args.modId ? (await scanModsReadOnly(game)).find(m => m.id === args.modId) : undefined;
     if (args.modId && (!mod || mod.metaKey.startsWith('grimoire/'))) throw new Error('source');
+    if (mod) selected?.(mod);
     return { heroName: args.hero, skinSources: mod ? [{ metaKey: mod.metaKey, priority: mod.priority }] : [],
         clip: args.clip ?? 'none', joint: args.joint === 'head' ? undefined : args.joint,
         nativeMaterials: args.nativeMaterials, fingerprint: '0'.repeat(64), degrees: 0, peak: 0, expected: null };
@@ -126,7 +129,8 @@ async function produce(task: Task, args: Work, epoch: number, reviewOnly = false
     }
     const io = capabilities(task.game, epoch);
     if (desktop) io.current = desktop;
-    const input = await request(task.game, args);
+    let body: Mod | undefined, weapon: Mod | undefined;
+    const input = await request(task.game, args, mod => { body = mod; });
     const root = await directory();
     const save = async (data: Buffer, suffix: string) => {
         if (!io.current() || (!desktop && jobs.get(task.id) !== task)) throw new Error('changed');
@@ -170,7 +174,8 @@ async function produce(task: Task, args: Work, epoch: number, reviewOnly = false
         return;
     }
     if (args.weaponModId) {
-        io.weapon = await exportSource(await request(task.game, { hero: args.hero, modId: args.weaponModId }));
+        io.weapon = await exportSource(await request(task.game, { hero: args.hero, modId: args.weaponModId },
+            mod => { weapon = mod; }));
     }
     const refit = args.hero === 'Nurse Harrow' && !!args.outfit;
     if (refit && (args.file || args.outfit?.socket !== 'belt')) throw new Error('source');
@@ -186,6 +191,12 @@ async function produce(task: Task, args: Work, epoch: number, reviewOnly = false
     if (args.nativeRig && ((!args.file && !refit) || !args.modId || args.kind !== 'model' || args.part !== 'both'
         || !args.nativeMaterials || args.autoFit || args.weaponModId)) throw new Error('source');
     if (args.outfit && (!args.nativeRig || (!refit && args.hero !== 'Holliday'))) throw new Error('source');
+    if (args.kind === 'model') {
+        const family = args.file ? (await modelFamilies(root, [args.file]).catch(() => undefined))?.[args.file] : undefined;
+        io.replacementSource = forgeSourceLabel({ file: args.file, family, body: body?.name,
+            weapon: weapon?.name, match: !args.modId });
+        io.replacementNsfw = !!(body?.nsfw || weapon?.nsfw);
+    }
     io.outfit = args.outfit;
     io.nativeRig = args.nativeRig;
     if (args.file && io.input) {
@@ -243,6 +254,8 @@ async function applyTask(task: Task, args: z.infer<typeof install>) {
         const bytes = await read(task.output);
         if (digest(bytes) !== args.sha256) throw new Error('changed');
         const value = await task.apply(bytes, args.expected);
+        // An identical recipe can return a previously installed, renamed model.
+        if (task.report && value.replacement) task.report.replacement = value.replacement;
         task.state = 'installed';
         task.apply = undefined;
         return { ...summary(task), installedHash: value.hash };
@@ -311,6 +324,19 @@ const desktopRequest = z.discriminatedUnion('action', [
         repair:z.boolean() }),
     z.strictObject({ action: z.literal('batch'), hero: source.hero, modIds: build.shape.modIds.unwrap() }),
 ]);
+
+// Only the selected trial's locally generated review may be inlined. Keep the
+// original full-resolution comparison available through the existing review action.
+async function comparisonPreview(image?: string) {
+    if (!image || !/^[a-f0-9]{64}\.png$/.test(image)) return;
+    try {
+        const bytes = await read(image);
+        if (bytes.length > 6 * 1024 * 1024 || digest(bytes) + '.png' !== image
+            || bytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a'
+            || bytes.readUInt32BE(16) !== 1000 || bytes.readUInt32BE(20) > 630 * 3) return;
+        return bytes.toString('base64');
+    } catch { return undefined; }
+}
 
 export async function desktopForge(game: string, sender: number, input: unknown): Promise<ForgeResult> {
     const args = desktopRequest.parse(input);
@@ -471,7 +497,7 @@ export async function desktopForge(game: string, sender: number, input: unknown)
         await produce(task, work, generation, false, current);
         task.state = 'ready';
         if (args.action === 'port') return { ...await desktopWorkspace(args.file, task.output), file:task.output, port:task.port };
-        return { ...summary(task), status };
+        return { ...summary(task), status, comparisonPng: await comparisonPreview(task.report?.review?.image) };
     } catch (error) {
         task.state = 'failed';
         throw error;
