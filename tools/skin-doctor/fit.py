@@ -12,7 +12,10 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 def load(name):
     old = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=str(root / name), import_pack_images=True)
-    return [o for o in bpy.data.objects if o not in old]
+    objects = [o for o in bpy.context.scene.objects if o not in old]
+    # The glTF importer adds a visible mesh datablock for bone widgets.
+    widgets = {b.custom_shape for o in objects if o.type == 'ARMATURE' for b in o.pose.bones}
+    return [o for o in objects if o not in widgets]
 
 rig = load('template.glb')
 arm = next(o for o in rig if o.type == 'ARMATURE')
@@ -24,7 +27,7 @@ weapon = load('weapon.glb') if (root / 'weapon.glb').exists() else None
 passes = int(sys.argv[sys.argv.index('--') + 2]) if len(sys.argv) > sys.argv.index('--') + 2 else 0
 
 
-def relax_weights(mesh, rounds):
+def relax_weights(mesh, rounds, aligned=False):
     '''Blend across strained edges only. Treat matching UV seam copies as one vertex.'''
     import numpy as np
     data = mesh.data
@@ -58,7 +61,9 @@ def relax_weights(mesh, rounds):
                 scene.frame_set(int(time), subframe=float(time % 1))
                 posed = points(mesh.evaluated_get(bpy.context.evaluated_depsgraph_get()).data)
                 worst = np.maximum(worst, np.linalg.norm(posed[left] - posed[right], axis=1))
-        bad = worst > np.maximum(2.55 * lengths, lengths + .042)
+        # On ported rigs, redistribute stress before it concentrates at the next seam.
+        bad = worst > (np.maximum(1.9 * lengths, lengths + .024) if aligned
+                       else np.maximum(2.55 * lengths, lengths + .042))
         if not bad.any():
             break
         neighbors = {}
@@ -66,14 +71,23 @@ def relax_weights(mesh, rounds):
             if a != b:
                 neighbors.setdefault(a, set()).add(b)
                 neighbors.setdefault(b, set()).add(a)
+        if aligned:
+            # Smooth a one-ring collar around the failing edges. Keep UV copies welded.
+            core = set(neighbors)
+            adjacent = np.isin(index[left], list(core)) | np.isin(index[right], list(core))
+            for a,b in zip(index[left[adjacent]], index[right[adjacent]]):
+                if a != b:
+                    neighbors.setdefault(a,set()).add(b)
+                    neighbors.setdefault(b,set()).add(a)
         affected = [v for v in data.vertices if index[v.index] in neighbors]
         rows = {index[v.index]: {g.group: g.weight for g in v.groups} for v in affected}
         for v in affected:
             key = index[v.index]
-            row = {g: w * .58 for g, w in rows[key].items()}
+            blend = (.70 if key in core else .20) if aligned else .42
+            row = {g: w * (1-blend) for g, w in rows[key].items()}
             for other in neighbors[key]:
                 for g, w in rows[other].items():
-                    row[g] = row.get(g, 0) + w * .42 / len(neighbors[key])
+                    row[g] = row.get(g, 0) + w * blend / len(neighbors[key])
             best = sorted(row, key=row.get, reverse=True)[:4]
             total = sum(row[g] for g in best)
             for g in [item.group for item in v.groups]:
@@ -267,7 +281,12 @@ for part in parts:
             for name, weight in row.items():
                 if weight > 0:
                     groups[name].add([i], weight, 'REPLACE')
-    if not aligned and (not weights or part == "body"):
+    if aligned:
+        # The replacement format requires exact floor and crown. Preserve lateral joint spacing.
+        for v in mesh.data.vertices:
+            v.co.z = center.z + (v.co.z - origin.z) * size / extent
+        mesh.data.update()
+    elif not weights or part == "body":
         factor = size / extent
         mesh.scale *= factor
         mesh.location = center - origin * factor
@@ -293,7 +312,7 @@ for part in parts:
     mesh.parent = arm
     mesh.matrix_parent_inverse = arm.matrix_world.inverted()
     if part == 'body' and passes:
-        relax_weights(mesh, passes)
+        relax_weights(mesh, passes, aligned)
         if native:
             with (root / 'repair.txt').open('w') as stream:
                 print(factor, *(-origin*factor+center), file=stream)

@@ -24,7 +24,7 @@ The optional Windows integration test reads the local game and writes only to te
 
 ## Desktop Model Forge
 
-Open Door Stuck, Appearance, Skin parts and expand Model Forge above Skin Doctor. Match a character can start without a donor. The other build modes need an installed skin source. Auto Fit can use a compatible workspace GLB in place of the source mesh. Skin Mixer uses a second skin for the weapon. Batch Doctor reviews up to eight source skins. Build for review before installing. Open comparison shows the packed poses. The staged model belongs to the originating window for 30 minutes or until another build starts. Undo model remains in Skin Doctor under Replace hero model. Desktop builds work with MCP disabled.
+Open Door Stuck, Appearance, Skin parts and expand Model Forge above Skin Doctor. Match a character and Character library can start without a donor. The other build modes need an installed skin source. Auto Fit can use a compatible workspace GLB in place of the source mesh. Skin Mixer uses a second skin for the weapon. Batch Doctor reviews up to eight source skins. Build for review before installing. Open comparison shows the packed poses. The staged model belongs to the originating window for 30 minutes or until another build starts. Undo model remains in Skin Doctor under Replace hero model. Desktop builds work with MCP disabled.
 
 ## Cool Mita wardrobe experiment
 
@@ -114,3 +114,11 @@ Example for an installed Firtho donor, replacing the example modId with the actu
 - **A12** takes a single character armature with head, pelvis and paired arm or leg landmarks. It exports a separate GLB and reopens it in Blender. Match a character can consume that output. For a background VPK trial use kind model, the target hero, output file, part body and autoFit true, without a modId. Matching bind names allow a joint-based warp. A target without the extra joints uses ancestor weights or surface transfer. Some stock rigs lack the body stream required by the replacement packer. Review all three clips before choosing an install. A rig score alone measures proportions.
 
 The original donor VPK, its textures and its native solver remain separate from the portable GLB. The imported GLB does not include a running game solver, ability scripts, shader expressions or animation clips.
+
+## Character library and fitting
+
+Open Model Forge on the target hero. Choose Character library, then import a self-contained GLB, select a saved variant, or leave the variant empty and select an installed skin.
+
+- **A13** fits prepared bodies at the target joints when the bind landmarks and weight tables agree. Blender bone widgets and detached equipment are excluded. The fitter preserves horizontal joint spacing, matches floor and crown and smooths strained seams and their direct neighbors. Unmatched rigs can still fall back to surface weights. Review the exported poses.
+- **A14** edits the belt, pendant, earrings and halo created by Prepare outfit. Select one, drag in the view or focus the canvas and use arrows. Adjust depth, scale and rotation with the sliders. Save outfit copy writes a named GLB with a content suffix. Reset edits clears all pending piece changes.
+- **A15** combines library selection with automatic fitting. Fit accessories and clothing prepares a copy from weighted surfaces. Choose the whole accessory set, or leave it empty to retain existing pieces. Contact and shader effects in the motion preview are separate from saved geometry. Continue to fit opens compatibility, portrait and build controls. Review the three poses before installation. Matching changes the target body and keeps its weapon.

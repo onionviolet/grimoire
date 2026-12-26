@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { disposePreviewModel } from '../locker/useOwnedGltf';
+import { neutral, pieceMatrix, type Adjustment } from '../../lib/forgeAccessory';
+import { forgePieces, type ForgePiece } from '../../types/skinDoctor';
 import { Select } from '../common/forms';
 import { accessoryContacts, defaultMotion, secondaryMotion } from '../../lib/forgePhysics';
 import { Button } from '../common/ui';
@@ -11,7 +13,8 @@ import type { ForgeRequest, ForgeResult } from '../../types/skinDoctor';
 import { allHeroIdentities } from '../../lib/heroIdentity';
 
 const roster = allHeroIdentities().filter(h => h.status !== 'unreleased').map(h => h.displayName);
-export default function ForgePreview({ file, hero, match, result, perform, supplied, creature = false }: {
+export default function ForgePreview({ file, hero, match, result, perform, editing, supplied, creature = false }: {
+  editing?:(dirty:boolean)=>void;
   creature?: boolean;
   supplied?: Uint8Array;
   file: string; hero: string; match: boolean; result?: ForgeResult; perform: (args: ForgeRequest) => Promise<void>;
@@ -21,6 +24,24 @@ export default function ForgePreview({ file, hero, match, result, perform, suppl
   const [model, setModel] = useState<GLTF>();
   const [error, setError] = useState(false);
   const [yaw, setYaw] = useState(20);
+  const [changes,update] = useState<Partial<Record<ForgePiece,Adjustment>>>({});
+  const [selected,pick]=useState<ForgePiece>();
+  const [label,rename]=useState('Outfit');
+  const pieces=forgePieces.filter(key=>model?.scene.getObjectByName(key) instanceof THREE.SkinnedMesh);
+  const piece=selected ?? pieces[0];
+  const current=changes[piece] ?? neutral;
+  const drag=useRef<{x:number;y:number;start:Adjustment;factor:number}|undefined>(undefined);
+  const radiusRef=useRef(0);
+  const change=(edit:Partial<Adjustment>)=>{
+    if(!editing || !piece) return;
+    editing(true);
+    update({...changes,[piece]:{...current,...edit}});
+  };
+  const offset=(start:Adjustment,dx:number,dy:number)=>{
+    const angle=yaw*Math.PI/180;
+    const cm=(n:number)=>Math.round(Math.min(50,Math.max(-50,n)));
+    change({x:cm(start.x+dx*Math.cos(angle)),z:cm(start.z-dx*Math.sin(angle)),y:cm(start.y-dy)});
+  };
   const [crop, setCrop] = useState('full');
   const [pose, setPose] = useState(-1);
   const [back, setBack] = useState('#24303c');
@@ -55,6 +76,16 @@ export default function ForgePreview({ file, hero, match, result, perform, suppl
       const asset = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '');
       if (!active) { disposePreviewModel(asset); return; }
       loaded = asset;
+      // Match only exports the body. Keep detached props out of the camera bounds too.
+      if (match) {
+        const props: THREE.Object3D[]=[];
+        asset.scene.traverse(o=>{
+          if ((o instanceof THREE.Mesh || o instanceof THREE.Group) && (/(^|[._ -])(gun|weapon|sword|bow|prop|baton)([._ -]|$)/i.test(o.name)
+              || (o.userData.forge_port && o.name.endsWith('_kept')))) props.push(o);
+        });
+        for (const prop of props) prop.removeFromParent();
+        if (props.length) asset.scenes.push(new THREE.Group().add(...props));
+      }
       const view = new THREE.WebGLRenderer({ canvas: canvas.current!, antialias: true, preserveDrawingBuffer: true });
       view.setSize(768, 768, false);
       renderer.current = view;
@@ -68,7 +99,7 @@ export default function ForgePreview({ file, hero, match, result, perform, suppl
       renderer.current?.dispose();
       renderer.current = null;
     };
-  }, [file,supplied]);
+  }, [file,supplied,match]);
   useEffect(() => {
     if (!model || !renderer.current) return;
     const scene = new THREE.Scene();
@@ -107,6 +138,20 @@ export default function ForgePreview({ file, hero, match, result, perform, suppl
       if (head) head.getWorldPosition(center);
       radius = size.y * 0.19;
     } else if (crop === 'waist') radius = size.y * 0.23;
+    radiusRef.current=radius;
+    const restore: (()=>void)[]=[];
+    for (const name of forgePieces) {
+      const edit=changes[name];
+      const mesh=model.scene.getObjectByName(name);
+      if (!edit || !(mesh instanceof THREE.SkinnedMesh)) continue;
+      const original=mesh.geometry;
+      const copy=original.clone();
+      copy.computeBoundingBox();
+      copy.applyMatrix4(pieceMatrix(copy.boundingBox!.getCenter(new THREE.Vector3()),edit));
+      mesh.geometry=copy;
+      mesh.computeBoundingSphere();
+      restore.push(()=>{mesh.geometry=original;mesh.computeBoundingSphere();copy.dispose();});
+    }
     const anchor=socket ? model.scene.getObjectByName(socket) : undefined;
     const charm=anchor ? new THREE.Mesh(shape==='halo' ? new THREE.TorusGeometry(1,.13,10,36)
       : shape==='orb' ? new THREE.SphereGeometry(1,24,16) : new THREE.OctahedronGeometry(),
@@ -184,6 +229,7 @@ export default function ForgePreview({ file, hero, match, result, perform, suppl
     return () => {
       cancelAnimationFrame(frame);
       dynamics?.reset();
+      restore.forEach(fn=>fn());
       dots.dispose();
       dots.geometry.dispose();
       dots.material.dispose();
@@ -194,14 +240,62 @@ export default function ForgePreview({ file, hero, match, result, perform, suppl
       mixer.uncacheRoot(model.scene);
       scene.remove(model.scene);
     };
-  }, [model, yaw, crop, pose, back, playing, motion, response, follow, finish, contact, creature, surface, socket, shape, color, height, side, depth, scale, reactive, t]);
+  }, [model, changes, yaw, crop, pose, back, playing, motion, response, follow, finish, contact, creature, surface, socket, shape, color, height, side, depth, scale, reactive, t]);
   return <div className="space-y-2">
-    <canvas ref={canvas} aria-label={file} className="mx-auto aspect-square w-full max-w-sm rounded-md bg-surface" />
+    <canvas ref={canvas} aria-label={file} tabIndex={editing && piece ? 0 : undefined}
+      className={`mx-auto aspect-square w-full max-w-sm rounded-md bg-surface ${editing && piece?'touch-none cursor-move':''}`}
+      onPointerDown={e=>{
+        if (!editing || !piece || e.button!==0 || e.currentTarget.closest('fieldset:disabled')) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current={x:e.clientX,y:e.clientY,start:current,factor:200*radiusRef.current/e.currentTarget.clientWidth};
+      }}
+      onPointerMove={e=>{
+        const d=drag.current;
+        if(d && e.currentTarget.hasPointerCapture(e.pointerId)) offset(d.start,(e.clientX-d.x)*d.factor,(e.clientY-d.y)*d.factor);
+      }}
+      onLostPointerCapture={()=>{drag.current=undefined;}}
+      onKeyDown={e=>{
+        if(!editing || !piece || !e.key.startsWith('Arrow')) return;
+        e.preventDefault();
+        offset(current,Number(e.key==='ArrowRight')-Number(e.key==='ArrowLeft'),Number(e.key==='ArrowDown')-Number(e.key==='ArrowUp'));
+      }}/>
     {error ? <p role="alert">{t('foundry.skin.doctor.failed')}</p> : !model ? <p role="status">{t('foundry.skin.doctor.working')}</p> : <>
       <div className="flex flex-wrap gap-1">
         {(['full','waist','face'] as const).map(key => <Button key={key} size="sm" aria-pressed={crop === key}
           variant={crop === key ? 'primary' : 'secondary'} onClick={() => setCrop(key)}>{t(`foundry.skin.doctor.${key}`)}</Button>)}
       </div>
+      <label className="flex items-center gap-2">{t('foundry.skin.doctor.angle')}
+        <input type="range" className="min-w-0 flex-1" min="-180" max="180" value={yaw} onChange={e => setYaw(Number(e.target.value))} />
+        <output>{yaw}°</output>
+      </label>
+
+      {editing ? <>
+        {!!piece && <>
+          <Select inputSize="sm" aria-label={t('foundry.skin.doctor.prepareGear')} value={piece} onChange={e=>pick(e.target.value as ForgePiece)}>
+            {pieces.map(k=><option key={k} value={k}>{t(`foundry.skin.doctor.gear.${k}`)}</option>)}
+          </Select>
+          <p>{t('foundry.skin.doctor.dragGear')}</p>
+          {(['x','y','z','angle','size'] as const).map(k=>{
+            const max=k==='size'?300:k==='angle'?180:50;
+            return <label key={k} className="flex items-center gap-2">{t(`foundry.skin.doctor.gear.${k}`)}
+              <input type="range" className="min-w-0 flex-1" min={k==='size'?25:-max} max={max} value={current[k]} onChange={e=>change({[k]:+e.target.value})}/>
+              <output className="w-14 text-right tabular-nums">{current[k]}{k==='size'?'%':k==='angle'?'°':' cm'}</output>
+            </label>;
+          })}
+        </>}
+        <label className="block">{t('foundry.skin.doctor.outfitName')}
+          <input value={label} maxLength={57} onChange={e=>rename(e.target.value)} className="w-full rounded border border-border bg-surface p-2"/>
+        </label>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" disabled={!/^[A-Za-z0-9_-][A-Za-z0-9_ -]{0,56}$/.test(label.trim())}
+            onClick={()=>void perform({action:'adjust',file,label,edits:pieces.flatMap(p=>changes[p]?[{piece:p,...changes[p]}]:[])})}>
+            {t('foundry.skin.doctor.saveOutfit')}
+          </Button>
+          {!!Object.keys(changes).length && <Button size="sm" variant="secondary" onClick={()=>{update({});editing(false);}}>
+            {t('foundry.skin.doctor.resetGear')}
+          </Button>}
+        </div>
+      </> : <>
       {model.animations.length > 0 && <Select inputSize="sm" aria-label={t('foundry.skin.doctor.pose')} value={pose} onChange={e => setPose(Number(e.target.value))}>
         <option value={-1}>{t('foundry.skin.doctor.pose')}</option>
         {model.animations.map((clip,i) => <option key={clip.uuid} value={i}>{clip.name || i+1}</option>)}
@@ -265,10 +359,6 @@ export default function ForgePreview({ file, hero, match, result, perform, suppl
         {!creature && <label className="flex items-center gap-2"><input type="checkbox" checked={motion.collision}
           onChange={e => tune({ ...motion, collision: e.target.checked })} />{t('foundry.skin.doctor.collide')}</label>}
       </details>
-      <label className="flex items-center gap-2">{t('foundry.skin.doctor.angle')}
-        <input type="range" className="min-w-0 flex-1" min="-180" max="180" value={yaw} onChange={e => setYaw(Number(e.target.value))} />
-        <output>{yaw}°</output>
-      </label>
       <div className="flex flex-wrap items-center gap-2">
         <input type="color" aria-label={t('foundry.skin.doctor.backdrop')} value={back} onChange={e => setBack(e.target.value)} />
         <Button variant="secondary" size="sm" onClick={() => void window.electronAPI.forge({ action: 'portrait',
@@ -311,6 +401,7 @@ export default function ForgePreview({ file, hero, match, result, perform, suppl
           </div>)}
           {!!result?.skipped?.length && <p>{t('foundry.skin.doctor.skippedRigs',{ heroes: result.skipped.join(', ') })}</p>}
         </details>
+      </>}
       </>}
     </>}
   </div>;

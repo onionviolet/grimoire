@@ -67,7 +67,16 @@ export type CreatureSlots = Record<'body'|'pet'|'portrait'|'effects'|'sound',str
 export type CreatureSource = { id:string; name:string; slots:(keyof CreatureSlots)[] };
 export type CreatureRequest = {action:'creature';hero:'Rem'|'Calico'|'Pocket';target:'pet'|'body';
     mode:'list'|'preview'|'export'|'library'|'check';slots:CreatureSlots;repair:boolean;gravity?:'normal'|'light'|'heavy';name?:string};
+export const forgePieces = ['Forge_belt','Forge_pendant','Forge_ear_L','Forge_ear_R','Forge_halo'] as const;
+export type ForgePiece = typeof forgePieces[number];
+const cm = v4.number().min(-50).max(50);
+export const gearEdits = v4.array(v4.strictObject({
+    piece:v4.enum(forgePieces), x:cm, y:cm, z:cm, angle:v4.number().min(-180).max(180), size:v4.number().min(25).max(300),
+})).max(5);
+export type Gear = 'belt'|'earrings'|'pendant'|'halo';
 export type ForgeRequest =
+    | {action:'port';hero:string;modId?:string;file?:string;port:{pieces:Gear[];color:string;transfer:boolean;strength:number;regions?:{material:string;family:'hair'|'cloth'|'trim'}[]}}
+    | {action:'adjust';file:string;label:string;edits:v4.infer<typeof gearEdits>}
     | CreatureRequest
     | { action: 'rank'; file: string; heroes: string[] }
     | { action: 'pack'; id: string; sha256: string; png: string; motion: import('../lib/forgePhysics').Motion }
@@ -81,6 +90,7 @@ export type ForgeRequest =
     | { action: 'install'; id: string; sha256: string; expected: string | null }
     | { action: 'review'; image: string };
 export interface ForgeResult {
+    port?: {changed:number;preserved:number;controls:number};
     catalog?: CreatureSource[];
     weightedEars?: number;
     tuned?: number;

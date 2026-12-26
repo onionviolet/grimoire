@@ -17,6 +17,13 @@ if len(rigs) != 1:
     raise ValueError('Choose a single character rig')
 arm = rigs[0]
 arm.data.pose_position = 'REST'
+widgets = {b.custom_shape for b in arm.pose.bones}
+objects = [o for o in objects if o not in widgets]
+if settings['pieces']:
+    for obj in objects[:]:
+        if obj.type == 'MESH' and obj.name in {'Forge_belt','Forge_pendant','Forge_ear_L','Forge_ear_R','Forge_halo'}:
+            objects.remove(obj)
+            bpy.data.objects.remove(obj, do_unlink=True)
 meshes = [o for o in objects if o.type == 'MESH' and len(o.data.polygons)]
 if not meshes or sum(len(o.data.vertices) for o in meshes) > 350000:
     raise ValueError('Empty or oversized character')

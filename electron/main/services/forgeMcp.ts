@@ -7,7 +7,7 @@ import { basename, join } from 'node:path';
 import { z } from 'zod/v4';
 import { hasPendingMetadataRecovery, scanModsReadOnly } from './mods';
 import { getActiveDeadlockPath, loadSettings } from './settings';
-import { motionOutfit, type ForgeResult, type PoseResult } from '../../../src/types/skinDoctor';
+import { gearEdits, motionOutfit, type ForgeResult, type PoseResult } from '../../../src/types/skinDoctor';
 import type { BackgroundForge } from './skinDoctor';
 
 const file = z.string().regex(/^[a-zA-Z0-9_-][a-zA-Z0-9 _.-]{0,115}\.glb$/i);
@@ -253,6 +253,8 @@ export function forgetDesktopForge(sender: number) { desktopJobs.delete(sender);
 const level = z.number().min(0).max(100);
 const fileId = z.string().max(300);
 const desktopRequest = z.discriminatedUnion('action', [
+    z.strictObject({action:z.literal('port'),...source,file:file.optional(),port:portOptions}),
+    z.strictObject({action:z.literal('adjust'),file,label:z.string().trim().regex(/^[A-Za-z0-9_-][A-Za-z0-9_ -]{0,56}$/),edits:gearEdits}),
     rank.extend({ action: z.literal('rank') }),
     job.extend({ action: z.literal('pack'), sha256: sha, png: z.string().max(6000000),
         motion: z.strictObject({ hair: level, accessory: level, skirt: level, stiffness: level, damping: level, wind: level, collision: z.boolean() }) }),
@@ -281,10 +283,12 @@ export async function desktopForge(game: string, sender: number, input: unknown)
     }
     if (args.action === 'files') return workspace();
     if (args.action === 'rank') return rankModels(game,args);
-    if (args.action === 'tint') {
-        const { tintGlb } = await import('./forgePack');
-        const data = tintGlb(await read(args.file),args.material,args.color);
-        const name = 'Tint-' + args.color.slice(1) + '-' + digest(data).slice(0,12) + '.glb';
+    if (args.action === 'tint' || args.action === 'adjust') {
+        const input = await read(args.file);
+        const data = args.action === 'adjust' ? (await import('./forgeAccessory')).adjustGlb(input,args.edits)
+            : (await import('./forgePack')).tintGlb(input,args.material,args.color);
+        const label = args.action === 'adjust' ? args.label : 'Tint-' + args.color.slice(1);
+        const name = label + '-' + digest(data).slice(0,12) + '.glb';
         try { await fs.writeFile(join(await directory(),name),data,{ flag: 'wx' }); }
         catch (error) {
             if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || !(await read(name)).equals(data)) throw error;
@@ -366,7 +370,9 @@ export async function desktopForge(game: string, sender: number, input: unknown)
     const current = () => desktopJobs.get(sender) === task && getActiveDeadlockPath() === game && !hasPendingMetadataRecovery(game);
     try {
         if (!current()) throw new Error('changed');
-        const work: Work = args.action === 'batch'
+        if (args.action === 'port' && !!args.modId === !!args.file) throw new Error('source');
+        const work: Work = args.action === 'port' ? {kind:'port',hero:args.hero,modId:args.modId,file:args.file,port:args.port}
+            : args.action === 'batch'
             ? { hero: args.hero, modIds: args.modIds, kind: 'batch', part: 'both' }
             : args.match ? { hero: args.hero, file: file.parse(args.file), autoFit: true, kind: 'model', part: 'body' }
             : { hero: args.hero, modId: args.modId, outfit: args.outfit, nativeRig: args.nativeRig, file: args.file, weaponModId: args.weaponModId, autoFit: args.autoFit,
@@ -379,6 +385,7 @@ export async function desktopForge(game: string, sender: number, input: unknown)
         }
         await produce(task, work, generation, false, current);
         task.state = 'ready';
+        if (args.action === 'port') return { ...await workspace(), file:task.output, port:task.port };
         return { ...summary(task), status };
     } catch (error) {
         task.state = 'failed';
